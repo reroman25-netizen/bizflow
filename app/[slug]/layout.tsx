@@ -23,7 +23,7 @@ export async function generateMetadata({
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  let fullName = "TIYIN Space";
+  let fullName = "TIYIN OS";
   let shortName = "TIYIN";
   let description = "Онлайн-витрина";
   let logoUrl = "";
@@ -40,7 +40,7 @@ export async function generateMetadata({
       .maybeSingle();
 
     if (data) {
-      fullName = (data.name || "TIYIN Space").trim();
+      fullName = (data.name || "TIYIN OS").trim();
       const customShort = (data.pwa_short_name || "").trim();
       shortName = customShort || fullName.slice(0, 12).trim();
       description = (data.tagline || fullName).trim();

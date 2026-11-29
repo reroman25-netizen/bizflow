@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { LegalDocumentView } from "@/components/LegalDocumentView";
 
 export const metadata: Metadata = {
-  title: "Пользовательское соглашение — TIYIN Space",
+  title: "Пользовательское соглашение — TIYIN OS",
 };
 
 export default function Page() {
