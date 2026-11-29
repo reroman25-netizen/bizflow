@@ -659,24 +659,32 @@ export function VisualStorefrontEditor({
       {/* TOP EDITOR HEADER */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-neutral-950">Витрина и каталог</h1>
-          <p className="text-xs sm:text-sm text-slate-500">
-            Редактируйте витрину прямо здесь — нажимайте на <strong>+</strong> или на любой элемент.
+          <h1 className="text-[24px] font-extrabold tracking-[-0.025em] text-[#08090D]">Витрина и каталог</h1>
+          <p className="text-xs sm:text-sm text-[#858B98] font-medium mt-0.5">
+            Редактируйте витрину прямо здесь — нажимайте на <strong className="text-[#08090D]">+</strong> или на любой элемент.
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <div className="inline-flex p-1 rounded-2xl bg-white border border-slate-200 shadow-sm">
+          {/* Wolt-style animated segmented control */}
+          <div className="relative grid grid-cols-2 p-1 rounded-[16px] bg-[#ECEFF4]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[12px] bg-white shadow-tiyin-card transition-transform duration-300 ease-spring"
+              style={{
+                transform: viewMode === "shop" ? "translateX(0%)" : "translateX(100%)",
+              }}
+            />
             <button
               type="button"
               onClick={() => {
                 setViewMode("shop");
                 setCatalogDrillCat(null);
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              className={`relative z-10 px-3.5 py-1.5 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 viewMode === "shop"
-                  ? "bg-neutral-950 text-white"
-                  : "text-slate-600 hover:text-neutral-950"
+                  ? "text-[#08090D]"
+                  : "text-[#858B98] hover:text-[#08090D]"
               }`}
             >
               <Store className="w-3.5 h-3.5" />
@@ -685,10 +693,10 @@ export function VisualStorefrontEditor({
             <button
               type="button"
               onClick={() => setViewMode("catalog")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition ${
+              className={`relative z-10 px-3.5 py-1.5 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 viewMode === "catalog"
-                  ? "bg-neutral-950 text-white"
-                  : "text-slate-600 hover:text-neutral-950"
+                  ? "text-[#08090D]"
+                  : "text-[#858B98] hover:text-[#08090D]"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -699,7 +707,7 @@ export function VisualStorefrontEditor({
           <Link
             href={`/${business.slug}`}
             target="_blank"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-neutral-900 shadow-sm transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[14px] bg-[#E8F3FF] hover:bg-[#D7EBFF] text-xs font-bold text-[#0B6FD6] tiyin-press"
           >
             <ExternalLink className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Как видит клиент</span>
@@ -708,9 +716,9 @@ export function VisualStorefrontEditor({
       </div>
 
       {/* LIVE VISUAL STOREFRONT CANVAS */}
-      <div className="bg-[#F7F8FA] rounded-3xl border border-slate-200/90 overflow-hidden shadow-sm">
+      <div className="bg-[#F7F8FA] rounded-[26px] border border-[#E9ECF1] overflow-hidden shadow-tiyin-card">
         {/* Mini App Header Preview */}
-        <div className="bg-white px-4 py-2.5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="bg-white px-4 py-3 border-b border-[#F1F3F6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="w-8 h-8 rounded-xl text-white text-[11px] font-extrabold overflow-hidden flex items-center justify-center shrink-0"

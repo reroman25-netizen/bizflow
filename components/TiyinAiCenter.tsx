@@ -245,7 +245,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
         setSubscriptionRequests((prev) => [json.request, ...prev]);
         setSubComment("");
         showToast(
-          "Заявка отправлена! Команда TIYIN Space свяжется с вами для запуска тарифа."
+          "Заявка отправлена! Команда TIYIN OS свяжется с вами для запуска тарифа."
         );
       } else {
         setErrorMsg(json.error || "Ошибка отправки заявки.");
@@ -600,7 +600,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
             <div className="flex items-start gap-2.5 text-xs text-slate-600 bg-slate-50 border border-slate-200/70 rounded-2xl p-3.5">
               <Lock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
               <span>
-                Основную логику продаж настраивает команда TIYIN Space. Здесь вы можете
+                Основную логику продаж настраивает команда TIYIN OS. Здесь вы можете
                 вписать быстрые обновления на сегодня — агент учтет их мгновенно.
               </span>
             </div>
@@ -675,7 +675,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
           <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-5">
             <div>
               <h2 className="text-lg font-bold text-neutral-950">
-                Тарифы TIYIN Space и TIYIN AI
+                Тарифы TIYIN OS и TIYIN AI
               </h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-1">
                 Мы не берем процент с ваших продаж (0% комиссии). Брендированное приложение

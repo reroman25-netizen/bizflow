@@ -442,7 +442,7 @@ function AuthForm() {
                 <p className="text-xs sm:text-sm text-slate-500 mt-1">
                   Этот Telegram{" "}
                   {pendingTgChoice.username ? `(@${pendingTgChoice.username}) ` : ""}
-                  ещё не привязан к кабинету TIYIN Space. Выберите, как продолжить:
+                  ещё не привязан к кабинету TIYIN OS. Выберите, как продолжить:
                 </p>
               </div>
 
@@ -554,7 +554,7 @@ function AuthForm() {
                   ? roleMode === "business"
                     ? "Создать платформу бизнеса"
                     : "Регистрация клиента"
-                  : "Вход в TIYIN Space"}
+                  : "Вход в TIYIN OS"}
               </h1>
               <p className="text-sm text-slate-500 mb-5">
                 {roleMode === "business"

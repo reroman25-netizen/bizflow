@@ -1190,9 +1190,9 @@ export default function BusinessStorefrontPage() {
       <div
         key={product.id}
         onClick={() => openProductModal(product)}
-        className="group bg-white rounded-2xl overflow-hidden border border-slate-100 hover:border-slate-200 transition flex flex-col cursor-pointer"
+        className="group bg-white rounded-[22px] overflow-hidden border border-[#E9ECF1]/80 shadow-tiyin-card hover:shadow-tiyin-card-hover tiyin-press flex flex-col cursor-pointer"
       >
-        <div className="relative aspect-square bg-[#F4F5F7] overflow-hidden">
+        <div className="relative aspect-square bg-[#F1F3F6] overflow-hidden">
           {mainPhoto ? (
             <img
               src={mainPhoto}
@@ -1208,7 +1208,7 @@ export default function BusinessStorefrontPage() {
           {/* Top-left badges */}
           <div className="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[82%]">
             {hasDiscount && discountPct > 0 && (
-              <span className="px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-bold leading-none">
+              <span className="px-2 py-1 rounded-full bg-[#F04438] text-white text-[10px] font-bold leading-none shadow-sm">
                 -{discountPct}%
               </span>
             )}
@@ -1219,7 +1219,7 @@ export default function BusinessStorefrontPage() {
               return (
                 <span
                   key={b}
-                  className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold leading-none ${meta.className}`}
+                  className={`px-2 py-1 rounded-full text-[10px] font-bold leading-none shadow-sm ${meta.className}`}
                 >
                   {meta.label}
                 </span>
@@ -1239,19 +1239,19 @@ export default function BusinessStorefrontPage() {
             {(cashback > 0 || hasInStockBadge) && (
               <div className="flex flex-wrap items-center gap-1">
                 {cashback > 0 && (
-                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-[#48B81A] text-white text-[10px] font-extrabold leading-none">
-                    {cashback}% Б
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#027A48] text-[10px] font-bold leading-none">
+                    +{cashback}% бонус
                   </span>
                 )}
                 {hasInStockBadge && (
-                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-semibold leading-none">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#E8F3FF] text-[#0B6FD6] text-[10px] font-semibold leading-none">
                     В наличии
                   </span>
                 )}
               </div>
             )}
 
-            <div className="font-medium text-[13px] text-neutral-900 line-clamp-2 leading-snug">
+            <div className="font-semibold text-[13.5px] text-[#08090D] line-clamp-2 leading-snug tracking-[-0.01em]">
               {product.name}
             </div>
             {product.description && (
@@ -1268,7 +1268,7 @@ export default function BusinessStorefrontPage() {
                   {formatKZT(product.old_price)}
                 </div>
               )}
-              <div className="font-extrabold text-[16px] text-neutral-950 tracking-tight leading-none">
+              <div className="font-extrabold text-[16px] text-[#08090D] tracking-[-0.02em] leading-none tiyin-price">
                 {formatKZT(product.price)}
               </div>
             </div>
@@ -1280,11 +1280,11 @@ export default function BusinessStorefrontPage() {
                 addToCart(product, e.currentTarget);
               }}
               aria-label="Добавить в корзину"
-              style={{ backgroundColor: qty > 0 ? "#10b981" : brandColor }}
-              className="relative w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-sm transition-transform duration-150 active:scale-90 hover:opacity-95"
+              style={{ backgroundColor: qty > 0 ? "#12B76A" : brandColor }}
+              className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white shadow-tiyin-card tiyin-press hover:opacity-95"
             >
               <ShoppingCart className="w-4 h-4" />
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-neutral-950 text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white">
+              <span className="absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-[#08090D] text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white tiyin-price">
                 {qty > 0 ? qty : "+"}
               </span>
             </button>
@@ -1338,24 +1338,24 @@ export default function BusinessStorefrontPage() {
         </div>
       ))}
 
-      {/* CLEAN MINIMAL TOP BAR (NO COVER BANNER) */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-100">
+      {/* CLEAN MINIMAL TOP BAR (TIYIN OS GLASS) */}
+      <header className="sticky top-0 z-30 tiyin-glass border-b border-[#E9ECF1]/80">
         <div className="max-w-2xl mx-auto px-3.5 h-14 flex items-center justify-between gap-2">
           <Link
             href="/"
             aria-label="Назад к поиску"
-            className="w-9 h-9 rounded-xl hover:bg-slate-100 flex items-center justify-center text-neutral-800 transition shrink-0"
+            className="w-9 h-9 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] flex items-center justify-center text-[#08090D] tiyin-press shrink-0"
           >
-            <ArrowLeft className="w-5 h-5" />
+            <ArrowLeft className="w-4 h-4" />
           </Link>
 
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
-            className="flex items-center gap-2.5 min-w-0 hover:opacity-80 transition"
+            className="flex items-center gap-2.5 min-w-0 tiyin-press"
           >
             <div
-              className="w-8 h-8 rounded-xl text-white text-[11px] font-extrabold overflow-hidden flex items-center justify-center shrink-0"
+              className="w-8 h-8 rounded-[12px] text-white text-[11px] font-extrabold overflow-hidden flex items-center justify-center shrink-0 shadow-tiyin-card"
               style={{ backgroundColor: brandColor }}
             >
               {business.logo_url ? (
@@ -1368,7 +1368,7 @@ export default function BusinessStorefrontPage() {
                 businessInitials
               )}
             </div>
-            <span className="font-bold text-[15px] text-neutral-950 truncate tracking-tight">
+            <span className="font-extrabold text-[15px] text-[#08090D] truncate tracking-[-0.02em]">
               {business.pwa_short_name || business.name}
             </span>
           </button>
@@ -1377,9 +1377,9 @@ export default function BusinessStorefrontPage() {
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label="О магазине и меню"
-            className="w-9 h-9 rounded-xl bg-slate-100/90 hover:bg-slate-200/80 text-neutral-900 flex items-center justify-center transition shrink-0"
+            className="w-9 h-9 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] text-[#08090D] flex items-center justify-center tiyin-press shrink-0"
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-4 h-4" />
           </button>
         </div>
       </header>
@@ -1387,7 +1387,7 @@ export default function BusinessStorefrontPage() {
       {/* Quick Toast */}
       {addedToast && (
         <div className="fixed top-16 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
-          <div className="bg-neutral-950/90 backdrop-blur text-white text-xs font-medium px-4 py-2 rounded-full shadow-lg">
+          <div className="bg-[#08090D]/92 backdrop-blur-md text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-tiyin-float">
             {addedToast}
           </div>
         </div>
@@ -1410,7 +1410,7 @@ export default function BusinessStorefrontPage() {
                         setSlideMuted(false);
                         setActiveSlide(slide);
                       }}
-                      className="relative w-[82%] sm:w-[300px] h-36 sm:h-40 rounded-2xl overflow-hidden shrink-0 snap-start bg-neutral-900 text-left group"
+                      className="relative w-[84%] sm:w-[310px] h-40 sm:h-44 rounded-[22px] overflow-hidden shrink-0 snap-start bg-[#08090D] text-left group shadow-tiyin-card tiyin-press"
                     >
                       {slide.media_type === "video" ? (
                         <video
@@ -1489,12 +1489,12 @@ export default function BusinessStorefrontPage() {
                             prev === cat.name ? "Все" : cat.name
                           )
                         }
-                        className="flex flex-col items-center gap-1.5 shrink-0 w-[66px]"
+                        className="flex flex-col items-center gap-1.5 shrink-0 w-[70px] tiyin-press"
                       >
                         <div
-                          className="w-16 h-16 rounded-2xl overflow-hidden flex items-center justify-center transition border-2"
+                          className="w-[66px] h-[66px] rounded-[20px] overflow-hidden flex items-center justify-center transition-all duration-200 border-2 shadow-tiyin-card"
                           style={{
-                            borderColor: active ? brandColor : "#F1F5F9",
+                            borderColor: active ? brandColor : "rgba(233,236,241,0.9)",
                             backgroundColor:
                               !cat.imageUrl && preset ? preset.bg : "#FFFFFF",
                           }}
@@ -1532,7 +1532,7 @@ export default function BusinessStorefrontPage() {
             {/* UPFRONT DELIVERY CONDITIONS PILL (VISIBLE WHILE BROWSING) */}
             {!isServiceMode && deliveryEval.enabled && deliveryEval.shortBadge && (
               <div className="px-3.5">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-slate-200/80 text-[11px] font-semibold text-neutral-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#E9ECF1] text-[12px] font-semibold text-[#08090D] shadow-tiyin-card">
                   <Truck className="w-3.5 h-3.5 shrink-0" style={{ color: brandColor }} />
                   <span>{deliveryEval.shortBadge}</span>
                 </div>
@@ -1938,26 +1938,26 @@ export default function BusinessStorefrontPage() {
       </div>
 
       {/* BOTTOM NAVIGATION BAR (4 TABS: МАГАЗИН | КАТАЛОГ | КОРЗИНА | МОИ ЗАКАЗЫ) */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200/80 pb-[max(0.4rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-2xl mx-auto grid grid-cols-4 h-14 px-2">
+      <nav className="fixed bottom-0 inset-x-0 z-30 tiyin-glass border-t border-[#E9ECF1]/90 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-2xl mx-auto grid grid-cols-4 h-[58px] px-2">
           <button
             type="button"
             onClick={() => setBottomTab("shop")}
-            className="flex flex-col items-center justify-center gap-0.5 transition"
-            style={{ color: bottomTab === "shop" ? brandColor : "#94a3b8" }}
+            className="flex flex-col items-center justify-center gap-1 tiyin-press"
+            style={{ color: bottomTab === "shop" ? brandColor : "#858B98" }}
           >
-            <Store className="w-5 h-5" />
-            <span className="text-[10px] font-semibold leading-none">Магазин</span>
+            <Store className="w-[21px] h-[21px]" />
+            <span className="text-[10px] font-bold leading-none">Магазин</span>
           </button>
 
           <button
             type="button"
             onClick={() => setBottomTab("catalog")}
-            className="flex flex-col items-center justify-center gap-0.5 transition"
-            style={{ color: bottomTab === "catalog" ? brandColor : "#94a3b8" }}
+            className="flex flex-col items-center justify-center gap-1 tiyin-press"
+            style={{ color: bottomTab === "catalog" ? brandColor : "#858B98" }}
           >
-            <LayoutGrid className="w-5 h-5" />
-            <span className="text-[10px] font-semibold leading-none">Каталог</span>
+            <LayoutGrid className="w-[21px] h-[21px]" />
+            <span className="text-[10px] font-bold leading-none">Каталог</span>
           </button>
 
           <button
@@ -1967,23 +1967,23 @@ export default function BusinessStorefrontPage() {
               setOrderError("");
               setCheckoutOpen(true);
             }}
-            className={`relative flex flex-col items-center justify-center gap-0.5 transition-transform duration-200 ${
+            className={`relative flex flex-col items-center justify-center gap-1 tiyin-press ${
               cartBounce ? "scale-110" : "scale-100"
             }`}
-            style={{ color: cartCount > 0 ? brandColor : "#94a3b8" }}
+            style={{ color: cartCount > 0 ? brandColor : "#858B98" }}
           >
             <div className="relative">
-              <ShoppingCart className="w-5 h-5" />
+              <ShoppingCart className="w-[21px] h-[21px]" />
               {cartCount > 0 && (
                 <span
-                  className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 rounded-full text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white"
+                  className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white tiyin-price"
                   style={{ backgroundColor: brandColor }}
                 >
                   {cartCount}
                 </span>
               )}
             </div>
-            <span className="text-[10px] font-semibold leading-none">Корзина</span>
+            <span className="text-[10px] font-bold leading-none">Корзина</span>
           </button>
 
           <button
@@ -1992,11 +1992,11 @@ export default function BusinessStorefrontPage() {
               setBottomTab("orders");
               loadMyOrders(business.id);
             }}
-            className="flex flex-col items-center justify-center gap-0.5 transition"
-            style={{ color: bottomTab === "orders" ? brandColor : "#94a3b8" }}
+            className="flex flex-col items-center justify-center gap-1 tiyin-press"
+            style={{ color: bottomTab === "orders" ? brandColor : "#858B98" }}
           >
-            <ClipboardList className="w-5 h-5" />
-            <span className="text-[10px] font-semibold leading-none">Мои заказы</span>
+            <ClipboardList className="w-[21px] h-[21px]" />
+            <span className="text-[10px] font-bold leading-none">Мои заказы</span>
           </button>
         </div>
       </nav>
@@ -2370,12 +2370,12 @@ export default function BusinessStorefrontPage() {
 
       {/* FLOATING AI CHAT BUTTON (POSITIONED ABOVE BOTTOM NAV) */}
       {aiEnabled && (
-        <div className="fixed bottom-20 right-4 z-30">
+        <div className="fixed bottom-[76px] right-4 z-30">
           <button
             type="button"
             onClick={() => setChatOpen(true)}
             style={{ backgroundColor: brandColor }}
-            className="flex items-center gap-2 px-4 py-3 rounded-2xl text-white shadow-lg hover:opacity-95 transition text-xs font-semibold max-w-[230px]"
+            className="flex items-center gap-2 px-4 py-3 rounded-full text-white shadow-tiyin-float tiyin-press hover:opacity-95 text-xs font-bold max-w-[230px]"
           >
             <Bot className="w-4 h-4 shrink-0" />
             <span className="truncate">Чат с {business.pwa_short_name || business.name}</span>
@@ -2867,22 +2867,27 @@ export default function BusinessStorefrontPage() {
       {checkoutOpen && (
         <div
           onClick={() => setCheckoutOpen(false)}
-          className="fixed inset-0 bg-black/50 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 bg-[#08090D]/45 backdrop-blur-[4px] z-40 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-tiyin-fade-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg max-h-[92vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
+            className="bg-white w-full max-w-lg max-h-[92vh] rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden shadow-tiyin-sheet animate-tiyin-sheet-up"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <ShoppingCart className="w-5 h-5 text-neutral-950" />
-                <h2 className="text-lg font-bold text-neutral-950">Корзина и оформление</h2>
+            <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden">
+              <span className="w-10 h-1 rounded-full bg-[#DCE0E8]" />
+            </div>
+            <div className="px-5 py-3.5 border-b border-[#F1F3F6] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5">
+                <span className="w-9 h-9 rounded-full bg-[#E8F3FF] text-[#168BFF] flex items-center justify-center">
+                  <ShoppingCart className="w-4 h-4" />
+                </span>
+                <h2 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#08090D]">Корзина и оформление</h2>
               </div>
               <button
                 onClick={() => setCheckoutOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+                className="w-9 h-9 rounded-full bg-[#F1F3F6] text-[#08090D] hover:bg-[#E6E9EF] flex items-center justify-center tiyin-press"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
@@ -2920,17 +2925,17 @@ export default function BusinessStorefrontPage() {
                             <button
                               type="button"
                               onClick={() => removeFromCart(i.productId)}
-                              className="w-7 h-7 rounded-lg bg-slate-100 flex items-center justify-center text-slate-700"
+                              className="w-8 h-8 rounded-full bg-[#F1F3F6] flex items-center justify-center text-[#08090D] tiyin-press"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="w-5 text-center text-xs font-bold">
+                            <span className="w-5 text-center text-xs font-extrabold tiyin-price">
                               {i.quantity}
                             </span>
                             <button
                               type="button"
                               onClick={() => prodObj && addToCart(prodObj)}
-                              className="w-7 h-7 rounded-lg bg-neutral-950 text-white flex items-center justify-center"
+                              className="w-8 h-8 rounded-full bg-[#168BFF] text-white flex items-center justify-center shadow-sm tiyin-press"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -3543,7 +3548,7 @@ export default function BusinessStorefrontPage() {
                   Обращение отправлено
                 </div>
                 <p className="text-xs text-slate-500 leading-relaxed">
-                  Администрация TIYIN Space проверит витрину «{business.name}» в течение 3 рабочих дней и примет меры.
+                  Администрация TIYIN OS проверит витрину «{business.name}» в течение 3 рабочих дней и примет меры.
                 </p>
                 <button
                   type="button"

@@ -68,6 +68,7 @@ import {
   AI_AUTOPILOT_MONTHLY_PRICE,
 } from "@/lib/subscriptionPlans";
 import { BrandLogo } from "@/components/BrandLogo";
+import { TiyinLogo } from "@/components/ui/TiyinLogo";
 import { TiyinAiCenter } from "@/components/TiyinAiCenter";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
 import { TelegramAuthButton } from "@/components/TelegramAuthButton";
@@ -1293,11 +1294,11 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F4F5F7] flex flex-col md:flex-row">
+    <div className="min-h-screen bg-[#F7F8FA] text-[#08090D] flex flex-col md:flex-row">
       <TelegramMiniAppInit />
       {/* DESKTOP COLLAPSIBLE ICON-RAIL SIDEBAR */}
       <aside
-        className={`hidden md:flex md:flex-col bg-white border-r border-slate-200/90 sticky top-0 h-screen justify-between shrink-0 transition-all duration-200 ${
+        className={`hidden md:flex md:flex-col bg-white border-r border-[#E9ECF1] sticky top-0 h-screen justify-between shrink-0 transition-all duration-200 ${
           sidebarExpanded ? "w-64" : "w-20"
         }`}
       >
@@ -1307,13 +1308,11 @@ export default function DashboardPage() {
               sidebarExpanded ? "justify-between" : "flex-col gap-3"
             }`}
           >
-            <Link href="/" title="На главную TIYIN Space">
+            <Link href="/" title="На главную TIYIN OS" className="tiyin-press">
               {sidebarExpanded ? (
                 <BrandLogo size="sm" />
               ) : (
-                <span className="w-10 h-10 rounded-xl bg-neutral-950 text-white text-xs font-extrabold flex items-center justify-center shadow-sm">
-                  T.S
-                </span>
+                <TiyinLogo variant="app-icon" size="sm" />
               )}
             </Link>
 
@@ -1357,10 +1356,10 @@ export default function DashboardPage() {
                       : "justify-center py-3"
                   } ${
                     active
-                      ? "bg-neutral-950 text-white shadow-sm"
+                      ? "bg-[#08090D] text-white shadow-tiyin-card"
                       : item.id === "ai"
-                      ? "text-blue-600 bg-blue-50/70 hover:bg-blue-100/70"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-neutral-950"
+                      ? "text-[#0B6FD6] bg-[#E8F3FF] hover:bg-[#D7EBFF]"
+                      : "text-[#4E5564] hover:bg-[#F1F3F6] hover:text-[#08090D]"
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -1410,19 +1409,20 @@ export default function DashboardPage() {
       </aside>
 
       {/* MOBILE TOP APP BAR */}
-      <header className="md:hidden bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 h-14 flex items-center justify-between sticky top-0 z-30">
+      <header className="md:hidden tiyin-glass border-b border-[#E9ECF1]/90 px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href="/"
-            className="w-8 h-8 rounded-xl bg-neutral-950 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0"
+            aria-label="TIYIN OS"
+            className="shrink-0 tiyin-press"
           >
-            T.S
+            <TiyinLogo variant="icon" size="sm" />
           </Link>
           <div className="min-w-0">
-            <div className="font-bold text-sm text-neutral-950 truncate leading-tight">
+            <div className="font-extrabold text-[14px] text-[#08090D] truncate leading-tight tracking-[-0.02em]">
               {business.name}
             </div>
-            <div className="text-[11px] text-slate-400 truncate leading-tight">
+            <div className="text-[11px] text-[#858B98] font-medium truncate leading-tight">
               {business.city}
             </div>
           </div>
@@ -1431,7 +1431,7 @@ export default function DashboardPage() {
         <Link
           href={`/${business.slug}`}
           target="_blank"
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-neutral-900 text-xs font-semibold shrink-0"
+          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#E8F3FF] text-[#0B6FD6] hover:bg-[#D7EBFF] text-xs font-bold shrink-0 tiyin-press"
         >
           <span>Витрина</span>
           <ArrowUpRight className="w-3.5 h-3.5" />
@@ -1490,11 +1490,11 @@ export default function DashboardPage() {
                 </a>
               </div>
             )}
-            <div className="bg-neutral-950 text-white rounded-3xl p-5 sm:p-6 shadow-md space-y-5">
+            <div className="bg-[#08090D] text-white rounded-[26px] p-5 sm:p-6 shadow-tiyin-float border border-white/10 space-y-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-xs text-neutral-400">Выручка по заказам</div>
-                  <div className="text-3xl sm:text-4xl font-extrabold tracking-tight mt-1">
+                  <div className="text-xs font-medium text-[#858B98]">Выручка по заказам</div>
+                  <div className="text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] mt-1 tiyin-price">
                     {formatKZT(completedRevenue)}
                   </div>
                 </div>
@@ -2269,12 +2269,12 @@ export default function DashboardPage() {
                 </div>
 
                 {canActivateFreeProTrial(business) && (
-                  <div className="rounded-3xl bg-neutral-950 text-white p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="space-y-1">
-                      <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                        Попробуйте Бизнес PRO бесплатно (1 месяц)
+                  <div className="rounded-[24px] bg-[#08090D] text-white p-5 shadow-tiyin-float border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#168BFF]/20 text-[#54ABFF] text-[11px] font-bold uppercase tracking-wider">
+                        Бизнес PRO · 1 месяц бесплатно
                       </div>
-                      <div className="text-xs text-white/80 leading-relaxed">
+                      <div className="text-xs text-white/75 leading-relaxed">
                         Откройте авто-оплату через API банков (Halyk ePay / Freedom Pay) и вызов курьеров через ваш API Яндекс Доставки. Далее {formatKZT(SAAS_PRO_MONTHLY_PRICE)}/мес.
                       </div>
                     </div>
@@ -2282,14 +2282,14 @@ export default function DashboardPage() {
                       type="button"
                       disabled={activatingPro}
                       onClick={handleActivateProTrial}
-                      className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-neutral-950 text-xs font-extrabold shrink-0 transition disabled:opacity-50"
+                      className="px-5 py-3 rounded-[14px] bg-[#168BFF] hover:bg-[#0C79EB] text-white text-xs font-bold shrink-0 tiyin-press shadow-tiyin-blue disabled:opacity-50"
                     >
                       {activatingPro ? "Включаем..." : "Включить PRO бесплатно"}
                     </button>
                   </div>
                 )}
 
-                <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm divide-y divide-slate-100 overflow-hidden">
+                <div className="bg-white rounded-[24px] border border-[#E9ECF1]/90 shadow-tiyin-card divide-y divide-[#F1F3F6] overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setSettingsSection("company")}
@@ -3729,7 +3729,7 @@ export default function DashboardPage() {
       )}
 
       {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 tiyin-glass border-t border-[#E9ECF1]/90 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30">
         <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -3738,30 +3738,30 @@ export default function DashboardPage() {
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectMainTab(item.id)}
-                className={`relative flex flex-col items-center justify-center py-1.5 rounded-2xl transition ${
+                className={`relative flex flex-col items-center justify-center py-1 rounded-[16px] tiyin-press ${
                   active
-                    ? "text-neutral-950"
+                    ? "text-[#08090D]"
                     : item.id === "ai"
-                    ? "text-blue-600"
-                    : "text-slate-400"
+                    ? "text-[#168BFF]"
+                    : "text-[#858B98]"
                 }`}
               >
                 <span
-                  className={`p-1.5 rounded-xl transition ${
+                  className={`p-1.5 rounded-[12px] transition-all duration-200 ${
                     active
-                      ? "bg-neutral-950 text-white"
+                      ? "bg-[#08090D] text-white shadow-tiyin-card"
                       : item.id === "ai"
-                      ? "bg-blue-50 text-blue-600"
+                      ? "bg-[#E8F3FF] text-[#168BFF]"
                       : ""
                   }`}
                 >
                   {item.icon}
                 </span>
-                <span className="text-[10px] font-semibold mt-0.5 leading-none">
+                <span className="text-[10px] font-bold mt-1 leading-none">
                   {item.label}
                 </span>
                 {item.badge && (
-                  <span className="absolute top-1 right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-bold flex items-center justify-center">
+                  <span className="absolute top-0.5 right-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#F04438] text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-white tiyin-price">
                     {item.badge}
                   </span>
                 )}
