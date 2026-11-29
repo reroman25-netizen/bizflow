@@ -1,9 +1,14 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Onest } from "next/font/google";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin", "cyrillic"] });
+const onest = Onest({
+  subsets: ["latin", "cyrillic"],
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-onest",
+  display: "swap",
+});
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -15,13 +20,13 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "TIYIN Space — Прямой доступ к компаниям и сервисам",
+  title: "TIYIN OS — Прямой доступ к компаниям и сервисам",
   description:
     "Найдите нужную компанию в вашем городе, откройте каталог и общайтесь с ИИ-ассистентом. Бизнесам — личный кабинет, витрина по QR и база клиентов.",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "TIYIN Space",
+    title: "TIYIN OS",
   },
   formatDetection: {
     telephone: false,
@@ -34,8 +39,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ru">
-      <body className={inter.className}>
+    <html lang="ru" className={onest.variable}>
+      <body className={onest.className}>
         <TelegramMiniAppInit />
         {children}
       </body>
