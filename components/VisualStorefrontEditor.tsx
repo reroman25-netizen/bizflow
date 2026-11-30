@@ -656,21 +656,21 @@ export function VisualStorefrontEditor({
 
   return (
     <div className="space-y-4">
-      {/* TOP EDITOR HEADER */}
+      {/* TOP EDITOR HEADER (CLASSIC APPLE) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-extrabold tracking-[-0.025em] text-[#08090D]">Витрина и каталог</h1>
-          <p className="text-xs sm:text-sm text-[#858B98] font-medium mt-0.5">
-            Редактируйте витрину прямо здесь — нажимайте на <strong className="text-[#08090D]">+</strong> или на любой элемент.
+          <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">Витрина и каталог</h1>
+          <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+            Редактируйте витрину прямо здесь — нажимайте на <strong className="text-[#1D1D1F]">+</strong> или на любой элемент.
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          {/* Wolt-style animated segmented control */}
-          <div className="relative grid grid-cols-2 p-1 rounded-[16px] bg-[#ECEFF4]">
+          {/* Classic Apple iOS Segmented Control */}
+          <div className="relative grid grid-cols-2 p-1 rounded-[12px] bg-[#E5E5EA]/80">
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[12px] bg-white shadow-tiyin-card transition-transform duration-300 ease-spring"
+              className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[9px] bg-white shadow-sm transition-transform duration-300 ease-spring"
               style={{
                 transform: viewMode === "shop" ? "translateX(0%)" : "translateX(100%)",
               }}
@@ -681,10 +681,10 @@ export function VisualStorefrontEditor({
                 setViewMode("shop");
                 setCatalogDrillCat(null);
               }}
-              className={`relative z-10 px-3.5 py-1.5 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 viewMode === "shop"
-                  ? "text-[#08090D]"
-                  : "text-[#858B98] hover:text-[#08090D]"
+                  ? "text-[#1D1D1F]"
+                  : "text-[#86868B] hover:text-[#1D1D1F]"
               }`}
             >
               <Store className="w-3.5 h-3.5" />
@@ -693,10 +693,10 @@ export function VisualStorefrontEditor({
             <button
               type="button"
               onClick={() => setViewMode("catalog")}
-              className={`relative z-10 px-3.5 py-1.5 rounded-[12px] text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 viewMode === "catalog"
-                  ? "text-[#08090D]"
-                  : "text-[#858B98] hover:text-[#08090D]"
+                  ? "text-[#1D1D1F]"
+                  : "text-[#86868B] hover:text-[#1D1D1F]"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -707,16 +707,16 @@ export function VisualStorefrontEditor({
           <Link
             href={`/${business.slug}`}
             target="_blank"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[14px] bg-[#E8F3FF] hover:bg-[#D7EBFF] text-xs font-bold text-[#0B6FD6] tiyin-press"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] text-xs font-semibold text-[#1D1D1F] tiyin-press"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
+            <ExternalLink className="w-3.5 h-3.5 text-[#86868B]" />
             <span className="hidden sm:inline">Как видит клиент</span>
           </Link>
         </div>
       </div>
 
       {/* LIVE VISUAL STOREFRONT CANVAS */}
-      <div className="bg-[#F7F8FA] rounded-[26px] border border-[#E9ECF1] overflow-hidden shadow-tiyin-card">
+      <div className="bg-[#F5F5F7] rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
         {/* Mini App Header Preview */}
         <div className="bg-white px-4 py-3 border-b border-[#F1F3F6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

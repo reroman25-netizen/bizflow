@@ -22,7 +22,7 @@ export interface ButtonProps
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary:
-    "bg-[#168BFF] text-white hover:bg-[#0C79EB] shadow-tiyin-blue disabled:bg-[#168BFF]/50",
+    "bg-[#0071E3] text-white hover:bg-[#0062C4] shadow-sm disabled:bg-[#0071E3]/50",
   dark:
     "bg-[#08090D] text-white hover:bg-[#1A1C24] shadow-tiyin-card disabled:bg-[#08090D]/50",
   soft:

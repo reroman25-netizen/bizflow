@@ -1294,11 +1294,11 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-[#08090D] flex flex-col md:flex-row">
+    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex flex-col md:flex-row">
       <TelegramMiniAppInit />
-      {/* DESKTOP COLLAPSIBLE ICON-RAIL SIDEBAR */}
+      {/* DESKTOP COLLAPSIBLE ICON-RAIL SIDEBAR (APPLE CLASSIC) */}
       <aside
-        className={`hidden md:flex md:flex-col bg-white border-r border-[#E9ECF1] sticky top-0 h-screen justify-between shrink-0 transition-all duration-200 ${
+        className={`hidden md:flex md:flex-col bg-[#FBFBFD] border-r border-[#E5E5EA] sticky top-0 h-screen justify-between shrink-0 transition-all duration-200 ${
           sidebarExpanded ? "w-64" : "w-20"
         }`}
       >
@@ -1356,10 +1356,10 @@ export default function DashboardPage() {
                       : "justify-center py-3"
                   } ${
                     active
-                      ? "bg-[#08090D] text-white shadow-tiyin-card"
+                      ? "bg-[#1D1D1F] text-white"
                       : item.id === "ai"
-                      ? "text-[#0B6FD6] bg-[#E8F3FF] hover:bg-[#D7EBFF]"
-                      : "text-[#4E5564] hover:bg-[#F1F3F6] hover:text-[#08090D]"
+                      ? "text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.13]"
+                      : "text-[#424245] hover:bg-[#E5E5EA]/60 hover:text-[#1D1D1F]"
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -1408,8 +1408,8 @@ export default function DashboardPage() {
         </div>
       </aside>
 
-      {/* MOBILE TOP APP BAR */}
-      <header className="md:hidden tiyin-glass border-b border-[#E9ECF1]/90 px-4 h-14 flex items-center justify-between sticky top-0 z-30">
+      {/* MOBILE TOP APP BAR (APPLE FROSTED HEADER) */}
+      <header className="md:hidden bg-white/85 backdrop-blur-xl border-b border-[#E5E5EA] px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href="/"
@@ -1419,10 +1419,10 @@ export default function DashboardPage() {
             <TiyinLogo variant="icon" size="sm" />
           </Link>
           <div className="min-w-0">
-            <div className="font-extrabold text-[14px] text-[#08090D] truncate leading-tight tracking-[-0.02em]">
+            <div className="font-semibold text-[15px] text-[#1D1D1F] truncate leading-tight tracking-[-0.02em]">
               {business.name}
             </div>
-            <div className="text-[11px] text-[#858B98] font-medium truncate leading-tight">
+            <div className="text-[11px] text-[#86868B] font-normal truncate leading-tight">
               {business.city}
             </div>
           </div>
@@ -1431,10 +1431,10 @@ export default function DashboardPage() {
         <Link
           href={`/${business.slug}`}
           target="_blank"
-          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#E8F3FF] text-[#0B6FD6] hover:bg-[#D7EBFF] text-xs font-bold shrink-0 tiyin-press"
+          className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#E5E5EA]/80 border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold shrink-0 tiyin-press"
         >
           <span>Витрина</span>
-          <ArrowUpRight className="w-3.5 h-3.5" />
+          <ArrowUpRight className="w-3.5 h-3.5 text-[#86868B]" />
         </Link>
       </header>
 
@@ -1490,19 +1490,19 @@ export default function DashboardPage() {
                 </a>
               </div>
             )}
-            {/* LIGHT WOLT-STYLE REVENUE & KPI HERO CARD */}
-            <div className="relative overflow-hidden bg-gradient-to-br from-white via-white to-[#E8F3FF]/70 rounded-[28px] p-5 sm:p-6 border border-[#E9ECF1] shadow-tiyin-card space-y-5">
+            {/* CLASSIC APPLE REVENUE & KPI CARD */}
+            <div className="bg-white rounded-[20px] p-5 sm:p-6 border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-[12px] font-semibold text-[#858B98]">
+                  <div className="text-[12px] font-medium text-[#86868B]">
                     Выручка по заказам
                   </div>
-                  <div className="text-[34px] sm:text-[40px] font-extrabold text-[#08090D] tracking-[-0.03em] leading-none mt-1.5 tiyin-price">
+                  <div className="text-[34px] sm:text-[40px] font-bold text-[#1D1D1F] tracking-[-0.03em] leading-none mt-1.5 tiyin-price">
                     {formatKZT(completedRevenue)}
                   </div>
                 </div>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#ECFDF3] text-[#027A48] text-[12px] font-bold">
-                  <span className="w-2 h-2 rounded-full bg-[#12B76A]" />
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F5F5F7] border border-[#E5E5EA] text-[#1D1D1F] text-[11px] font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#34C759]" />
                   Онлайн
                 </span>
               </div>
@@ -1511,13 +1511,13 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab("orders")}
-                  className="text-left bg-[#E8F3FF]/85 hover:bg-[#D7EBFF] rounded-[20px] p-3.5 tiyin-press"
+                  className="text-left bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA]/70 rounded-[14px] p-3.5 tiyin-press"
                 >
-                  <div className="text-[11px] font-semibold text-[#0B6FD6]/80">В работе</div>
-                  <div className="text-[20px] font-extrabold text-[#08090D] mt-1 flex items-center gap-1.5 tiyin-price">
+                  <div className="text-[11px] font-medium text-[#86868B]">В работе</div>
+                  <div className="text-[20px] font-bold text-[#1D1D1F] mt-1 flex items-center gap-1.5 tiyin-price">
                     {activeOrders.length}
                     {newOrdersCount > 0 && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#F04438] text-white font-bold">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#FF3B30] text-white font-semibold">
                         +{newOrdersCount}
                       </span>
                     )}
@@ -1530,10 +1530,10 @@ export default function DashboardPage() {
                     setActiveTab("orders");
                     setOrdersSubTab("clients");
                   }}
-                  className="text-left bg-[#ECFDF3] hover:bg-[#D1FADF] rounded-[20px] p-3.5 tiyin-press"
+                  className="text-left bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA]/70 rounded-[14px] p-3.5 tiyin-press"
                 >
-                  <div className="text-[11px] font-semibold text-[#027A48]/80">Клиентов</div>
-                  <div className="text-[20px] font-extrabold text-[#08090D] mt-1 tiyin-price">
+                  <div className="text-[11px] font-medium text-[#86868B]">Клиентов</div>
+                  <div className="text-[20px] font-bold text-[#1D1D1F] mt-1 tiyin-price">
                     {clients.length}
                   </div>
                 </button>
@@ -1541,17 +1541,17 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab("catalog")}
-                  className="text-left bg-[#F4F3FF] hover:bg-[#EBE9FE] rounded-[20px] p-3.5 tiyin-press"
+                  className="text-left bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA]/70 rounded-[14px] p-3.5 tiyin-press"
                 >
-                  <div className="text-[11px] font-semibold text-[#5925DC]/80">Позиций</div>
-                  <div className="text-[20px] font-extrabold text-[#08090D] mt-1 tiyin-price">
+                  <div className="text-[11px] font-medium text-[#86868B]">Позиций</div>
+                  <div className="text-[20px] font-bold text-[#1D1D1F] mt-1 tiyin-price">
                     {products.length}
                   </div>
                 </button>
               </div>
             </div>
 
-            {/* WOLT-STYLE PASTEL QUICK ACTION TILES */}
+            {/* CLASSIC APPLE QUICK ACTIONS */}
             <div className="grid grid-cols-4 gap-2.5 sm:gap-3">
               <button
                 type="button"
@@ -1559,12 +1559,12 @@ export default function DashboardPage() {
                   setActiveTab("catalog");
                   setAddProductOpen(true);
                 }}
-                className="flex flex-col items-center gap-2 text-center tiyin-press group"
+                className="bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] rounded-[16px] p-3 sm:p-3.5 flex flex-col items-center justify-center gap-2 text-center shadow-[0_1px_2px_rgba(0,0,0,0.03)] tiyin-press"
               >
-                <span className="w-full aspect-square max-w-[74px] rounded-[22px] bg-[#E8F3FF] group-hover:bg-[#D7EBFF] text-[#168BFF] flex items-center justify-center shadow-tiyin-card transition">
-                  <Plus className="w-6 h-6 stroke-[2.4]" />
+                <span className="w-10 h-10 rounded-[12px] bg-[#F5F5F7] text-[#1D1D1F] flex items-center justify-center">
+                  <Plus className="w-5 h-5 stroke-[2.2]" />
                 </span>
-                <span className="text-[12px] font-bold text-[#08090D] leading-tight">
+                <span className="text-[12px] font-semibold text-[#1D1D1F] leading-tight">
                   Товар
                 </span>
               </button>
@@ -1572,12 +1572,12 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => openSettings("share")}
-                className="flex flex-col items-center gap-2 text-center tiyin-press group"
+                className="bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] rounded-[16px] p-3 sm:p-3.5 flex flex-col items-center justify-center gap-2 text-center shadow-[0_1px_2px_rgba(0,0,0,0.03)] tiyin-press"
               >
-                <span className="w-full aspect-square max-w-[74px] rounded-[22px] bg-[#F4F3FF] group-hover:bg-[#EBE9FE] text-[#6941C6] flex items-center justify-center shadow-tiyin-card transition">
-                  <QrCode className="w-6 h-6" />
+                <span className="w-10 h-10 rounded-[12px] bg-[#F5F5F7] text-[#1D1D1F] flex items-center justify-center">
+                  <QrCode className="w-5 h-5" />
                 </span>
-                <span className="text-[12px] font-bold text-[#08090D] leading-tight">
+                <span className="text-[12px] font-semibold text-[#1D1D1F] leading-tight">
                   Мой QR
                 </span>
               </button>
@@ -1585,12 +1585,12 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => setActiveTab("ai")}
-                className="flex flex-col items-center gap-2 text-center tiyin-press group"
+                className="bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] rounded-[16px] p-3 sm:p-3.5 flex flex-col items-center justify-center gap-2 text-center shadow-[0_1px_2px_rgba(0,0,0,0.03)] tiyin-press"
               >
-                <span className="w-full aspect-square max-w-[74px] rounded-[22px] bg-gradient-to-br from-[#168BFF] to-[#0C79EB] text-white flex items-center justify-center shadow-tiyin-blue transition">
-                  <Sparkles className="w-6 h-6" />
+                <span className="w-10 h-10 rounded-[12px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center">
+                  <Sparkles className="w-5 h-5" />
                 </span>
-                <span className="text-[12px] font-bold text-[#0B6FD6] leading-tight">
+                <span className="text-[12px] font-semibold text-[#1D1D1F] leading-tight">
                   TIYIN AI
                 </span>
               </button>
@@ -1598,56 +1598,54 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => openSettings("payments")}
-                className="flex flex-col items-center gap-2 text-center tiyin-press group"
+                className="bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] rounded-[16px] p-3 sm:p-3.5 flex flex-col items-center justify-center gap-2 text-center shadow-[0_1px_2px_rgba(0,0,0,0.03)] tiyin-press"
               >
-                <span className="w-full aspect-square max-w-[74px] rounded-[22px] bg-[#FEF3F2] group-hover:bg-[#FEE4E2] text-[#F04438] flex items-center justify-center shadow-tiyin-card transition">
-                  <CreditCard className="w-6 h-6" />
+                <span className="w-10 h-10 rounded-[12px] bg-[#F5F5F7] text-[#1D1D1F] flex items-center justify-center">
+                  <CreditCard className="w-5 h-5" />
                 </span>
-                <span className="text-[12px] font-bold text-[#08090D] leading-tight">
+                <span className="text-[12px] font-semibold text-[#1D1D1F] leading-tight">
                   Оплата
                 </span>
               </button>
             </div>
 
-            {/* SIGNATURE TIYIN AI PROMO BANNER */}
+            {/* CLASSIC APPLE EXECUTIVE TIYIN AI CARD (ZERO NEON) */}
             <button
               type="button"
               onClick={() => setActiveTab("ai")}
-              className="w-full text-left bg-gradient-to-r from-[#168BFF] to-[#0C79EB] text-white rounded-[24px] p-4 sm:p-5 flex items-center justify-between gap-3.5 shadow-tiyin-blue tiyin-press"
+              className="w-full text-left bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white rounded-[20px] p-4 sm:p-5 flex items-center justify-between gap-3.5 border border-black/10 shadow-[0_1px_2px_rgba(0,0,0,0.04)] tiyin-press"
             >
               <div className="flex items-center gap-3.5 min-w-0">
-                <span className="w-12 h-12 rounded-[16px] bg-white/20 backdrop-blur-sm text-white flex items-center justify-center shrink-0">
-                  <Sparkles className="w-6 h-6" />
+                <span className="w-11 h-11 rounded-[13px] bg-white/12 text-white flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5 text-[#64D2FF]" />
                 </span>
                 <div className="min-w-0">
-                  <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-white/80">
+                  <div className="text-[11px] font-medium text-white/60">
                     Автопилот продаж 24/7
                   </div>
-                  <div className="font-extrabold text-[15px] sm:text-base tracking-[-0.01em] leading-snug mt-0.5">
+                  <div className="font-semibold text-[15px] sm:text-base tracking-[-0.015em] leading-snug mt-0.5">
                     Центр TIYIN AI
                   </div>
-                  <div className="text-[12px] text-white/85 mt-0.5 truncate">
+                  <div className="text-[12px] text-white/65 mt-0.5 truncate">
                     Диалоги клиентов, пауза ИИ и Telegram-каналы
                   </div>
                 </div>
               </div>
-              <span className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center shrink-0">
-                <ChevronRight className="w-4 h-4 text-white" />
-              </span>
+              <ChevronRight className="w-4 h-4 text-white/50 shrink-0" />
             </button>
 
-            {/* QUICK LAUNCH CHECKLIST */}
+            {/* CLASSIC iOS GROUPED QUICK LAUNCH CHECKLIST */}
             {(products.length === 0 || !hasPaymentConfigured || !hasContactsConfigured) && (
-              <div className="bg-white rounded-[24px] border border-[#E9ECF1] p-5 shadow-tiyin-card space-y-3.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="text-[15px] font-extrabold text-[#08090D] tracking-[-0.02em]">
+              <div className="bg-white rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#E5E5EA]/70 flex items-center justify-between gap-2">
+                  <div className="text-[15px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
                     Быстрый запуск витрины
                   </div>
-                  <span className="px-2.5 py-1 rounded-full bg-[#E8F3FF] text-[#0B6FD6] text-[11px] font-bold">
+                  <span className="text-[11px] font-medium text-[#86868B]">
                     Настройка
                   </span>
                 </div>
-                <div className="space-y-2">
+                <div className="divide-y divide-[#E5E5EA]/70">
                   {products.length === 0 && (
                     <button
                       type="button"
@@ -1655,67 +1653,67 @@ export default function DashboardPage() {
                         setActiveTab("catalog");
                         setAddProductOpen(true);
                       }}
-                      className="w-full flex items-center justify-between gap-3 p-3.5 rounded-[18px] bg-[#F7F8FA] hover:bg-[#E8F3FF]/60 tiyin-press text-left"
+                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
                     >
                       <span className="flex items-center gap-3 min-w-0">
-                        <span className="w-7 h-7 rounded-full bg-[#168BFF] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                           1
                         </span>
-                        <span className="text-[13.5px] font-semibold text-[#08090D]">
+                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
                           Добавьте первые товары или услуги с фото
                         </span>
                       </span>
-                      <ChevronRight className="w-4 h-4 text-[#858B98] shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
                     </button>
                   )}
                   {!hasPaymentConfigured && (
                     <button
                       type="button"
                       onClick={() => openSettings("payments")}
-                      className="w-full flex items-center justify-between gap-3 p-3.5 rounded-[18px] bg-[#F7F8FA] hover:bg-[#E8F3FF]/60 tiyin-press text-left"
+                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
                     >
                       <span className="flex items-center gap-3 min-w-0">
-                        <span className="w-7 h-7 rounded-full bg-[#168BFF] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                           2
                         </span>
-                        <span className="text-[13.5px] font-semibold text-[#08090D]">
+                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
                           Подключите Kaspi Pay или Halyk Bank
                         </span>
                       </span>
-                      <ChevronRight className="w-4 h-4 text-[#858B98] shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
                     </button>
                   )}
                   {!hasContactsConfigured && (
                     <button
                       type="button"
                       onClick={() => openSettings("contacts")}
-                      className="w-full flex items-center justify-between gap-3 p-3.5 rounded-[18px] bg-[#F7F8FA] hover:bg-[#E8F3FF]/60 tiyin-press text-left"
+                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
                     >
                       <span className="flex items-center gap-3 min-w-0">
-                        <span className="w-7 h-7 rounded-full bg-[#168BFF] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                           3
                         </span>
-                        <span className="text-[13.5px] font-semibold text-[#08090D]">
+                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
                           Укажите Instagram, WhatsApp или телефон
                         </span>
                       </span>
-                      <ChevronRight className="w-4 h-4 text-[#858B98] shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
                     </button>
                   )}
                 </div>
               </div>
             )}
 
-            {/* RECENT ORDERS */}
-            <div className="bg-white rounded-[24px] border border-[#E9ECF1] overflow-hidden shadow-tiyin-card">
-              <div className="px-5 py-4 border-b border-[#F1F3F6] flex items-center justify-between">
-                <h2 className="font-extrabold text-[16px] text-[#08090D] tracking-[-0.02em]">
+            {/* RECENT ORDERS (APPLE CLASSIC) */}
+            <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+              <div className="px-5 py-4 border-b border-[#E5E5EA]/70 flex items-center justify-between">
+                <h2 className="font-semibold text-[16px] text-[#1D1D1F] tracking-[-0.015em]">
                   Последние заказы
                 </h2>
                 <button
                   type="button"
                   onClick={() => setActiveTab("orders")}
-                  className="px-3 py-1.5 rounded-full bg-[#E8F3FF] hover:bg-[#D7EBFF] text-[12px] font-bold text-[#0B6FD6] tiyin-press"
+                  className="text-[13px] font-medium text-[#0071E3] hover:underline"
                 >
                   Все ({orders.length})
                 </button>
@@ -1723,13 +1721,13 @@ export default function DashboardPage() {
 
               {orders.length === 0 ? (
                 <div className="p-7 text-center space-y-3.5">
-                  <p className="text-[13.5px] text-[#858B98] font-medium max-w-xs mx-auto">
+                  <p className="text-[13.5px] text-[#86868B] max-w-xs mx-auto">
                     Заказов пока нет — поделитесь ссылкой или QR-кодом витрины с клиентами.
                   </p>
                   <button
                     type="button"
                     onClick={() => openSettings("share")}
-                    className="inline-flex items-center gap-2 px-5 py-3 rounded-full bg-[#168BFF] hover:bg-[#0C79EB] text-white text-xs font-bold shadow-tiyin-blue tiyin-press"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-semibold tiyin-press"
                   >
                     <QrCode className="w-4 h-4" />
                     Открыть ссылку и QR
@@ -1788,21 +1786,21 @@ export default function DashboardPage() {
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h1 className="text-[24px] font-extrabold tracking-[-0.025em] text-[#08090D]">
+                <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">
                   {ordersSubTab === "orders" ? "Заказы" : "База клиентов"}
                 </h1>
-                <p className="text-xs sm:text-sm text-[#858B98] font-medium mt-0.5">
+                <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
                   {ordersSubTab === "orders"
                     ? "Заявки, чеки оплаты Kaspi и мгновенная доставка в Telegram"
                     : "Все клиенты, которые оформляли заказы или записи"}
                 </p>
               </div>
 
-              {/* Wolt-style animated segmented control: Заказы | Клиенты */}
-              <div className="relative grid grid-cols-2 p-1 rounded-[16px] bg-[#ECEFF4] self-start">
+              {/* Classic Apple iOS Segmented Control */}
+              <div className="relative grid grid-cols-2 p-1 rounded-[12px] bg-[#E5E5EA]/80 self-start">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[12px] bg-white shadow-tiyin-card transition-transform duration-300 ease-spring"
+                  className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[9px] bg-white shadow-sm transition-transform duration-300 ease-spring"
                   style={{
                     transform:
                       ordersSubTab === "orders" ? "translateX(0%)" : "translateX(100%)",
@@ -1811,10 +1809,10 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setOrdersSubTab("orders")}
-                  className={`relative z-10 px-3.5 py-2 rounded-[12px] text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                  className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
                     ordersSubTab === "orders"
-                      ? "text-[#08090D]"
-                      : "text-[#858B98] hover:text-[#08090D]"
+                      ? "text-[#1D1D1F]"
+                      : "text-[#86868B] hover:text-[#1D1D1F]"
                   }`}
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
@@ -1823,10 +1821,10 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => setOrdersSubTab("clients")}
-                  className={`relative z-10 px-3.5 py-2 rounded-[12px] text-xs font-bold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                  className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
                     ordersSubTab === "clients"
-                      ? "text-[#08090D]"
-                      : "text-[#858B98] hover:text-[#08090D]"
+                      ? "text-[#1D1D1F]"
+                      : "text-[#86868B] hover:text-[#1D1D1F]"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -1849,10 +1847,10 @@ export default function DashboardPage() {
                       key={f.id}
                       type="button"
                       onClick={() => setOrderSourceFilter(f.id)}
-                      className={`px-3.5 py-2 rounded-full text-xs font-bold tiyin-press ${
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tiyin-press ${
                         orderSourceFilter === f.id
-                          ? "bg-[#168BFF] text-white shadow-tiyin-blue"
-                          : "bg-white border border-[#E9ECF1] text-[#4E5564] hover:bg-[#F7F8FA]"
+                          ? "bg-[#1D1D1F] text-white"
+                          : "bg-white border border-[#E5E5EA] text-[#1D1D1F] hover:bg-[#F5F5F7]"
                       }`}
                     >
                       {f.label}
@@ -2315,9 +2313,9 @@ export default function DashboardPage() {
                 </div>
 
                 {canActivateFreeProTrial(business) && (
-                  <div className="rounded-[24px] bg-[#08090D] text-white p-5 shadow-tiyin-float border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="rounded-[20px] bg-[#1D1D1F] text-white p-5 border border-black/10 shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1.5">
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#168BFF]/20 text-[#54ABFF] text-[11px] font-bold uppercase tracking-wider">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/12 text-white text-[11px] font-semibold">
                         Бизнес PRO · 1 месяц бесплатно
                       </div>
                       <div className="text-xs text-white/75 leading-relaxed">
@@ -2328,14 +2326,14 @@ export default function DashboardPage() {
                       type="button"
                       disabled={activatingPro}
                       onClick={handleActivateProTrial}
-                      className="px-5 py-3 rounded-[14px] bg-[#168BFF] hover:bg-[#0C79EB] text-white text-xs font-bold shrink-0 tiyin-press shadow-tiyin-blue disabled:opacity-50"
+                      className="px-5 py-2.5 rounded-full bg-[#0071E3] hover:bg-[#0062C4] text-white text-xs font-semibold shrink-0 tiyin-press disabled:opacity-50"
                     >
                       {activatingPro ? "Включаем..." : "Включить PRO бесплатно"}
                     </button>
                   </div>
                 )}
 
-                <div className="bg-white rounded-[24px] border border-[#E9ECF1]/90 shadow-tiyin-card divide-y divide-[#F1F3F6] overflow-hidden">
+                <div className="bg-white rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] divide-y divide-[#E5E5EA]/70 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setSettingsSection("company")}
@@ -3774,8 +3772,8 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION BAR */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 tiyin-glass border-t border-[#E9ECF1]/90 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30">
+      {/* MOBILE BOTTOM NAVIGATION BAR (CLASSIC APPLE iOS TAB BAR) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/90 backdrop-blur-xl border-t border-[#E5E5EA] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30">
         <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -3784,30 +3782,20 @@ export default function DashboardPage() {
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectMainTab(item.id)}
-                className={`relative flex flex-col items-center justify-center py-1 rounded-[16px] tiyin-press ${
+                className={`relative flex flex-col items-center justify-center py-1 transition-colors ${
                   active
-                    ? "text-[#168BFF]"
-                    : item.id === "ai"
-                    ? "text-[#0B6FD6]"
-                    : "text-[#858B98]"
+                    ? "text-[#0071E3]"
+                    : "text-[#86868B] hover:text-[#1D1D1F]"
                 }`}
               >
-                <span
-                  className={`px-3 py-1.5 rounded-full transition-all duration-200 ${
-                    active
-                      ? "bg-[#E8F3FF] text-[#168BFF]"
-                      : item.id === "ai"
-                      ? "bg-[#E8F3FF]/50 text-[#168BFF]"
-                      : ""
-                  }`}
-                >
+                <span className="p-1 flex items-center justify-center">
                   {item.icon}
                 </span>
-                <span className="text-[10px] font-bold mt-1 leading-none">
+                <span className="text-[10px] font-medium mt-0.5 leading-none tracking-[-0.01em]">
                   {item.label}
                 </span>
                 {item.badge && (
-                  <span className="absolute top-0.5 right-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#F04438] text-white text-[9px] font-extrabold flex items-center justify-center border-2 border-white tiyin-price">
+                  <span className="absolute top-0.5 right-3 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF3B30] text-white text-[9px] font-bold flex items-center justify-center border border-white tiyin-price">
                     {item.badge}
                   </span>
                 )}
