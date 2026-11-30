@@ -9,9 +9,9 @@ interface TiyinLogoProps {
 }
 
 const sizeMap = {
-  sm: { icon: 28, text: "text-[17px]", sub: "text-[9px]", gap: "gap-2" },
-  md: { icon: 34, text: "text-[21px]", sub: "text-[10px]", gap: "gap-2.5" },
-  lg: { icon: 44, text: "text-[28px]", sub: "text-[11px]", gap: "gap-3" },
+  sm: { iconH: 24, text: "text-[17px]", sub: "text-[9px]", gap: "gap-2" },
+  md: { iconH: 30, text: "text-[21px]", sub: "text-[10px]", gap: "gap-2.5" },
+  lg: { iconH: 40, text: "text-[28px]", sub: "text-[11px]", gap: "gap-3" },
 };
 
 export function TiyinLogo({
@@ -22,106 +22,44 @@ export function TiyinLogo({
   className = "",
 }: TiyinLogoProps) {
   const s = sizeMap[size];
-  const primaryStroke = theme === "dark" ? "#FFFFFF" : "#08090D";
-  const accentStroke = "#168BFF";
+  const markSrc =
+    theme === "dark" ? "/tiyin-mark-dark.png" : "/tiyin-mark-light.png";
 
-  const svgMark = (
-    <svg
-      width={s.icon}
-      height={s.icon}
-      viewBox="0 0 64 44"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      {/* Левое звено */}
-      <path
-        d="M24 6L8 15V29L24 38L34 32.2"
-        stroke={primaryStroke}
-        strokeWidth="5.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Правое фирменное синее звено */}
-      <path
-        d="M40 38L56 29V15L40 6L30 11.8"
-        stroke={accentStroke}
-        strokeWidth="5.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Центральное переплетение */}
-      <path
-        d="M23 16.5L32 22L41 16.5"
-        stroke={accentStroke}
-        strokeWidth="4.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M23 27.5L32 22L41 27.5"
-        stroke={primaryStroke}
-        strokeWidth="4.6"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+  const markImg = (
+    <img
+      src={markSrc}
+      alt="TIYIN OS"
+      style={{ height: `${s.iconH}px`, width: "auto" }}
+      className="block shrink-0 object-contain select-none"
+      draggable={false}
+    />
   );
 
   if (variant === "icon") {
-    return <span className={`inline-flex items-center ${className}`}>{svgMark}</span>;
+    return (
+      <span className={`inline-flex items-center ${className}`}>{markImg}</span>
+    );
   }
 
   if (variant === "app-icon") {
     return (
       <span
-        className={`inline-flex items-center justify-center rounded-[14px] bg-[#08090D] p-2 shadow-tiyin-card ${className}`}
+        className={`inline-flex items-center justify-center rounded-[14px] bg-[#08090D] px-2 py-2.5 shadow-tiyin-card ${className}`}
       >
-        <svg
-          width={s.icon}
-          height={s.icon}
-          viewBox="0 0 64 44"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-          aria-hidden="true"
-        >
-          <path
-            d="M24 6L8 15V29L24 38L34 32.2"
-            stroke="#FFFFFF"
-            strokeWidth="5.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M40 38L56 29V15L40 6L30 11.8"
-            stroke="#168BFF"
-            strokeWidth="5.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M23 16.5L32 22L41 16.5"
-            stroke="#168BFF"
-            strokeWidth="4.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M23 27.5L32 22L41 27.5"
-            stroke="#FFFFFF"
-            strokeWidth="4.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
+        <img
+          src="/tiyin-mark-dark.png"
+          alt="TIYIN OS"
+          style={{ height: `${Math.round(s.iconH * 0.9)}px`, width: "auto" }}
+          className="block shrink-0 object-contain select-none"
+          draggable={false}
+        />
       </span>
     );
   }
 
   return (
     <span className={`inline-flex items-center ${s.gap} ${className}`}>
-      {svgMark}
+      {markImg}
       <span className="flex flex-col leading-none">
         <span
           className={`font-extrabold tracking-[-0.03em] ${s.text} ${

@@ -1273,21 +1273,45 @@ export default function BusinessStorefrontPage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                addToCart(product, e.currentTarget);
-              }}
-              aria-label="Добавить в корзину"
-              style={{ backgroundColor: qty > 0 ? "#12B76A" : brandColor }}
-              className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 text-white shadow-tiyin-card tiyin-press hover:opacity-95"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              <span className="absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-[#08090D] text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white tiyin-price">
-                {qty > 0 ? qty : "+"}
-              </span>
-            </button>
+            {qty > 0 ? (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1 rounded-full bg-[#E8F3FF] p-1 shrink-0 shadow-tiyin-card"
+              >
+                <button
+                  type="button"
+                  onClick={() => removeFromCart(product.id)}
+                  aria-label="Уменьшить количество"
+                  className="w-7 h-7 rounded-full bg-white text-[#08090D] flex items-center justify-center shadow-sm tiyin-press"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="min-w-[18px] text-center text-[13px] font-extrabold text-[#0B6FD6] tiyin-price">
+                  {qty}
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => addToCart(product, e.currentTarget)}
+                  aria-label="Добавить ещё"
+                  style={{ backgroundColor: brandColor }}
+                  className="w-7 h-7 rounded-full text-white flex items-center justify-center shadow-sm tiyin-press"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  addToCart(product, e.currentTarget);
+                }}
+                aria-label="Добавить в корзину"
+                className="w-9 h-9 rounded-full bg-[#E8F3FF] hover:bg-[#D7EBFF] text-[#168BFF] flex items-center justify-center shrink-0 tiyin-press shadow-tiyin-card"
+              >
+                <Plus className="w-5 h-5 stroke-[2.5]" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1529,12 +1553,56 @@ export default function BusinessStorefrontPage() {
               </div>
             )}
 
-            {/* UPFRONT DELIVERY CONDITIONS PILL (VISIBLE WHILE BROWSING) */}
-            {!isServiceMode && deliveryEval.enabled && deliveryEval.shortBadge && (
-              <div className="px-3.5">
-                <div className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#E9ECF1] text-[12px] font-semibold text-[#08090D] shadow-tiyin-card">
-                  <Truck className="w-3.5 h-3.5 shrink-0" style={{ color: brandColor }} />
-                  <span>{deliveryEval.shortBadge}</span>
+            {/* WOLT-STYLE ANIMATED DELIVERY / PICKUP SEGMENTED CONTROL */}
+            {!isServiceMode && deliveryEval.enabled && (
+              <div className="px-3.5 space-y-2">
+                <div className="relative grid grid-cols-2 rounded-[18px] bg-[#ECEFF4] p-1">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[14px] bg-white shadow-tiyin-card transition-transform duration-300 ease-spring"
+                    style={{
+                      transform:
+                        deliveryMethod === "Доставка курьером"
+                          ? "translateX(0%)"
+                          : "translateX(100%)",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMethod("Доставка курьером")}
+                    className={`relative z-10 py-2 px-3 rounded-[14px] text-center transition-colors ${
+                      deliveryMethod === "Доставка курьером"
+                        ? "text-[#08090D]"
+                        : "text-[#858B98]"
+                    }`}
+                  >
+                    <div className="inline-flex items-center justify-center gap-1.5 text-[13px] font-bold">
+                      <Truck className="w-3.5 h-3.5" style={{ color: deliveryMethod === "Доставка курьером" ? brandColor : undefined }} />
+                      <span>Доставка</span>
+                    </div>
+                    {deliveryEval.shortBadge && (
+                      <div className="text-[10.5px] font-semibold text-[#168BFF] truncate mt-0.5">
+                        {deliveryEval.shortBadge}
+                      </div>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMethod("Самовывоз")}
+                    className={`relative z-10 py-2 px-3 rounded-[14px] text-center transition-colors ${
+                      deliveryMethod === "Самовывоз"
+                        ? "text-[#08090D]"
+                        : "text-[#858B98]"
+                    }`}
+                  >
+                    <div className="inline-flex items-center justify-center gap-1.5 text-[13px] font-bold">
+                      <Store className="w-3.5 h-3.5" style={{ color: deliveryMethod === "Самовывоз" ? brandColor : undefined }} />
+                      <span>Самовывоз</span>
+                    </div>
+                    <div className="text-[10.5px] font-medium text-[#858B98] mt-0.5">
+                      0 ₸ · без ожидания
+                    </div>
+                  </button>
                 </div>
               </div>
             )}
@@ -2368,18 +2436,50 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* FLOATING AI CHAT BUTTON (POSITIONED ABOVE BOTTOM NAV) */}
-      {aiEnabled && (
-        <div className="fixed bottom-[76px] right-4 z-30">
-          <button
-            type="button"
-            onClick={() => setChatOpen(true)}
-            style={{ backgroundColor: brandColor }}
-            className="flex items-center gap-2 px-4 py-3 rounded-full text-white shadow-tiyin-float tiyin-press hover:opacity-95 text-xs font-bold max-w-[230px]"
-          >
-            <Bot className="w-4 h-4 shrink-0" />
-            <span className="truncate">Чат с {business.pwa_short_name || business.name}</span>
-          </button>
+      {/* WOLT-STYLE FLOATING CART BAR + AI CHAT PILL */}
+      {(cartCount > 0 || aiEnabled) && (
+        <div className="fixed bottom-[74px] inset-x-0 z-30 pointer-events-none px-3.5">
+          <div className="max-w-2xl mx-auto flex items-center justify-end gap-2">
+            {cartCount > 0 && !checkoutOpen && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOrderError("");
+                  setCheckoutOpen(true);
+                }}
+                className="pointer-events-auto flex-1 flex items-center justify-between gap-3 px-4 py-3.5 rounded-full bg-[#08090D] text-white shadow-tiyin-float tiyin-press"
+              >
+                <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <span
+                    className="w-6 h-6 rounded-full text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 tiyin-price"
+                    style={{ backgroundColor: brandColor }}
+                  >
+                    {cartCount}
+                  </span>
+                  <span className="text-[13.5px] font-bold truncate">
+                    Открыть корзину
+                  </span>
+                </span>
+                <span className="text-[14px] font-extrabold shrink-0 tiyin-price">
+                  {formatKZT(cartTotal)}
+                </span>
+              </button>
+            )}
+
+            {aiEnabled && (
+              <button
+                type="button"
+                onClick={() => setChatOpen(true)}
+                style={{ backgroundColor: brandColor }}
+                className="pointer-events-auto flex items-center gap-2 px-4 py-3.5 rounded-full text-white shadow-tiyin-float tiyin-press hover:opacity-95 text-xs font-bold shrink-0 max-w-[220px]"
+              >
+                <Bot className="w-4 h-4 shrink-0" />
+                {cartCount === 0 && (
+                  <span className="truncate">Чат с {business.pwa_short_name || business.name}</span>
+                )}
+              </button>
+            )}
+          </div>
         </div>
       )}
 
