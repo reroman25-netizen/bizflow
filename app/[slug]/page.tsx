@@ -531,6 +531,30 @@ export default function BusinessStorefrontPage() {
 
       setLoading(false);
       loadMyOrders(typedBiz.id);
+
+      if (typeof window !== "undefined") {
+        try {
+          const sp = new URLSearchParams(window.location.search);
+          const rawRef = (sp.get("ref") || sp.get("src") || "direct")
+            .trim()
+            .toLowerCase();
+          const cleanRef =
+            rawRef.replace(/[^a-z0-9_-]/g, "").slice(0, 48) || "direct";
+          const dedupeKey = `tiyin_visit_${typedBiz.id}_${cleanRef}`;
+          const lastTs = Number(window.sessionStorage.getItem(dedupeKey) || "0");
+          if (Date.now() - lastTs > 30 * 60 * 1000) {
+            window.sessionStorage.setItem(dedupeKey, String(Date.now()));
+            fetch("/api/track-visit", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ businessId: typedBiz.id, ref: cleanRef }),
+              keepalive: true,
+            }).catch(() => {});
+          }
+        } catch {
+          // ignore
+        }
+      }
     };
 
     if (slug) loadStorefront();
