@@ -1,3 +1,38 @@
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { sendPushToBusiness } from "@/lib/webPush";
+
+async function resolveBusinessIdForPush(params: {
+  businessId?: string;
+  orderId?: string;
+  orderCode?: string;
+}): Promise<string> {
+  if (params.businessId) return params.businessId;
+  try {
+    const admin = getSupabaseAdmin();
+    if (params.orderId) {
+      const { data } = await admin
+        .from("orders")
+        .select("business_id")
+        .eq("id", params.orderId)
+        .maybeSingle();
+      if (data?.business_id) return String(data.business_id);
+    }
+    if (params.orderCode) {
+      const { data } = await admin
+        .from("orders")
+        .select("business_id")
+        .eq("order_code", params.orderCode)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (data?.business_id) return String(data.business_id);
+    }
+  } catch {
+    // ignore
+  }
+  return "";
+}
+
 function escapeHtml(text: string): string {
   return String(text || "")
     .replace(/&/g, "&amp;")
@@ -10,6 +45,7 @@ const CHANNEL_LABELS: Record<string, string> = {
   whatsapp: "WhatsApp",
   instagram: "Instagram",
   telegram: "Telegram",
+  invoice: "Счёт по ссылке",
 };
 
 function getAppBaseUrl(): string {
@@ -68,7 +104,7 @@ export async function sendTelegramMessage(
   htmlText: string,
   replyMarkup?: Record<string, unknown>
 ): Promise<boolean> {
-  const token = process.env.TELEGRAM_NOTIFY_BOT_TOKEN;
+  const token = (process.env.TELEGRAM_NOTIFY_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const cleanChatId = (chatId || "").trim();
   if (!token || !cleanChatId) return false;
 
@@ -102,7 +138,7 @@ export async function sendTelegramMedia(params: {
   captionHtml: string;
   replyMarkup?: Record<string, unknown>;
 }): Promise<boolean> {
-  const token = process.env.TELEGRAM_NOTIFY_BOT_TOKEN;
+  const token = (process.env.TELEGRAM_NOTIFY_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const cleanChatId = (params.chatId || "").trim();
   if (!token || !cleanChatId || !params.fileUrl) return false;
 
@@ -215,9 +251,24 @@ export async function notifyOwnerNewOrder(params: {
   }
   const markup = inlineRows.length > 0 ? { inline_keyboard: inlineRows } : undefined;
 
-  await Promise.allSettled(
-    targets.map((cid) => sendTelegramMessage(cid, text, markup))
-  );
+  const pushBizId = await resolveBusinessIdForPush({
+    orderId: params.orderId,
+    orderCode: params.orderCode,
+  });
+
+  await Promise.allSettled([
+    ...targets.map((cid) => sendTelegramMessage(cid, text, markup)),
+    ...(pushBizId
+      ? [
+          sendPushToBusiness(pushBizId, {
+            title: `${params.source === "invoice" ? "💳 Оплата счёта" : "🛍 Новый заказ"} ${params.orderCode} · ${new Intl.NumberFormat("ru-RU").format(params.totalPrice)} ₸`,
+            body: `${params.clientName} (${params.clientPhone})${params.paymentStatusLabel ? ` · ${params.paymentStatusLabel}` : ""}`,
+            url: "/dashboard?tab=orders",
+            tag: `order-${params.orderCode}`,
+          }),
+        ]
+      : []),
+  ]);
 }
 
 export async function notifyRecipientsKaspiReceipt(params: {
@@ -247,8 +298,12 @@ export async function notifyRecipientsKaspiReceipt(params: {
     "/dashboard?tab=orders"
   );
 
-  await Promise.allSettled(
-    params.chatIds.map((cid) =>
+  const pushBizId = await resolveBusinessIdForPush({
+    orderCode: params.orderCode,
+  });
+
+  await Promise.allSettled([
+    ...params.chatIds.map((cid) =>
       sendTelegramMedia({
         chatId: cid,
         fileUrl: params.receiptUrl,
@@ -256,8 +311,18 @@ export async function notifyRecipientsKaspiReceipt(params: {
         captionHtml,
         replyMarkup: markup,
       })
-    )
-  );
+    ),
+    ...(pushBizId
+      ? [
+          sendPushToBusiness(pushBizId, {
+            title: `🧾 Чек Kaspi Pay · ${params.orderCode} (${new Intl.NumberFormat("ru-RU").format(params.totalPrice)} ₸)`,
+            body: `${params.clientName} прикрепил чек. Нажмите, чтобы проверить и подтвердить.`,
+            url: "/dashboard?tab=orders",
+            tag: `receipt-${params.orderCode}`,
+          }),
+        ]
+      : []),
+  ]);
 }
 
 export async function notifyOwnerHandoff(params: {
@@ -453,9 +518,25 @@ export async function notifyDeliveryStatusUpdate(params: {
       : "",
   ].filter(Boolean);
 
-  await Promise.allSettled(
-    params.chatIds.map((cid) => sendTelegramMessage(cid, lines.join("\n")))
-  );
+  const pushBizId = await resolveBusinessIdForPush({
+    orderCode: params.orderCode,
+  });
+
+  await Promise.allSettled([
+    ...params.chatIds.map((cid) => sendTelegramMessage(cid, lines.join("\n"))),
+    ...(pushBizId
+      ? [
+          sendPushToBusiness(pushBizId, {
+            title: `${labels[params.status] || "Обновление доставки"} · ${params.orderCode}`,
+            body: params.courierName
+              ? `Курьер: ${params.courierName}`
+              : params.businessName,
+            url: "/dashboard?tab=orders",
+            tag: `delivery-${params.orderCode}`,
+          }),
+        ]
+      : []),
+  ]);
 }
 
 export async function notifyAdminDeliveryAlert(htmlText: string) {
