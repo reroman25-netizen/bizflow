@@ -28,6 +28,7 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
     title: "TIYIN OS",
   },
+  manifest: "/manifest.webmanifest",
   formatDetection: {
     telephone: false,
   },
