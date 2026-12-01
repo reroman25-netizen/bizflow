@@ -43,6 +43,8 @@ import {
   ChevronUp,
   Palette,
   Truck,
+  Link2,
+  BarChart3,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -164,6 +166,23 @@ export default function DashboardPage() {
 
   const [origin, setOrigin] = useState("https://tiyin.kz");
   const [copied, setCopied] = useState(false);
+  const [copiedLinkCode, setCopiedLinkCode] = useState<string | null>(null);
+
+  // Tracking links & traffic flow analytics
+  const [trackingLinks, setTrackingLinks] = useState<
+    { id: string; label: string; code: string; created_at: string }[]
+  >([]);
+  const [visitPeriod, setVisitPeriod] = useState<"today" | "7d" | "30d" | "all">("7d");
+  const [visitStats, setVisitStats] = useState<{
+    totalVisits: number;
+    directCount: number;
+    qrCount: number;
+    customCounts: Record<string, number>;
+  }>({ totalVisits: 0, directCount: 0, qrCount: 0, customCounts: {} });
+  const [trackingLoading, setTrackingLoading] = useState(false);
+  const [newTrackLabel, setNewTrackLabel] = useState("");
+  const [creatingTrackLink, setCreatingTrackLink] = useState(false);
+  const [trackLinkError, setTrackLinkError] = useState("");
   const [saveNotice, setSaveNotice] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -1235,7 +1254,100 @@ export default function DashboardPage() {
     );
   }
 
+  const loadTrackingLinks = useCallback(
+    async (tokenStr: string, periodVal: "today" | "7d" | "30d" | "all") => {
+      if (!tokenStr) return;
+      setTrackingLoading(true);
+      try {
+        const res = await fetch(
+          `/api/dashboard/tracking-links?period=${periodVal}`,
+          {
+            headers: { Authorization: `Bearer ${tokenStr}` },
+          }
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.links)) {
+            setTrackingLinks(json.links);
+          }
+          if (json.stats) {
+            setVisitStats({
+              totalVisits: Number(json.stats.totalVisits || 0),
+              directCount: Number(json.stats.directCount || 0),
+              qrCount: Number(json.stats.qrCount || 0),
+              customCounts: json.stats.customCounts || {},
+            });
+          }
+        }
+      } catch {
+        // ignore
+      } finally {
+        setTrackingLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (activeTab === "settings" && settingsSection === "share" && accessToken) {
+      loadTrackingLinks(accessToken, visitPeriod);
+    }
+  }, [activeTab, settingsSection, accessToken, visitPeriod, loadTrackingLinks]);
+
+  const handleCreateTrackingLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = newTrackLabel.trim();
+    if (!trimmed) {
+      setTrackLinkError("Введите название для ссылки (например: TikTok или Instagram)");
+      return;
+    }
+    if (!accessToken) return;
+    setCreatingTrackLink(true);
+    setTrackLinkError("");
+    try {
+      const res = await fetch("/api/dashboard/tracking-links", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ label: trimmed }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setTrackLinkError(json.error || "Не удалось создать ссылку");
+      } else if (json.link) {
+        setTrackingLinks((prev) => [json.link, ...prev]);
+        setNewTrackLabel("");
+        showNotice(`Ссылка «${json.link.label}» создана`);
+      }
+    } catch {
+      setTrackLinkError("Ошибка сети при создании ссылки");
+    } finally {
+      setCreatingTrackLink(false);
+    }
+  };
+
+  const handleDeleteTrackingLink = async (linkId: string) => {
+    if (!accessToken) return;
+    try {
+      const res = await fetch(
+        `/api/dashboard/tracking-links?id=${encodeURIComponent(linkId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }
+      );
+      if (res.ok) {
+        setTrackingLinks((prev) => prev.filter((item) => item.id !== linkId));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const publicUrl = `${origin}/${business.slug}`;
+  const qrPublicUrl = `${publicUrl}?ref=qr`;
   const billingInfo = getBillingStatus(business);
   const formattedActiveUntil = billingInfo.activeUntil.toLocaleDateString("ru-RU", {
     day: "2-digit",
@@ -3628,57 +3740,302 @@ export default function DashboardPage() {
               </div>
             )}
 
-            {/* SUB-SECTION: SHARE & QR */}
-            {settingsSection === "share" && (
-              <div className="space-y-4">
-                <h1 className="text-2xl font-bold text-neutral-950">
-                  Ссылка и QR-код витрины
-                </h1>
-                <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-sm flex flex-col md:flex-row items-center gap-8">
-                  <div className="p-4 bg-white rounded-2xl border-2 border-neutral-950">
-                    <QRCodeSVG value={publicUrl} size={180} />
+            {/* SUB-SECTION: SHARE, QR & TRACKING LINKS */}
+            {settingsSection === "share" && (() => {
+              const allSources = [
+                {
+                  key: "direct",
+                  label: "Главная ссылка",
+                  subtitle: `${origin.replace(/^https?:\/\//, "")}/${business.slug}`,
+                  count: visitStats.directCount,
+                  kind: "direct" as const,
+                },
+                {
+                  key: "qr",
+                  label: "QR-код витрины",
+                  subtitle: "Сканирования с кассы, визиток и стендов",
+                  count: visitStats.qrCount,
+                  kind: "qr" as const,
+                },
+                ...trackingLinks.map((lnk) => ({
+                  key: lnk.code,
+                  label: lnk.label,
+                  subtitle: `${origin.replace(/^https?:\/\//, "")}/${business.slug}?ref=${lnk.code}`,
+                  count: visitStats.customCounts[lnk.code] || 0,
+                  kind: "custom" as const,
+                })),
+              ];
+
+              const totalTraffic = allSources.reduce((acc, s) => acc + s.count, 0);
+
+              return (
+                <div className="space-y-5">
+                  <div>
+                    <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">
+                      Ссылка и QR-код витрины
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+                      Делитесь витриной и отслеживайте, откуда приходят ваши клиенты
+                    </p>
                   </div>
-                  <div className="flex-1 space-y-4 w-full">
-                    <div>
-                      <label className="text-xs font-medium text-slate-500 block mb-1.5">
-                        Прямая ссылка на витрину
-                      </label>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          readOnly
-                          value={publicUrl}
-                          className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm"
-                        />
+
+                  {/* 1. MAIN LINK + PRINTABLE QR */}
+                  <div className="bg-white p-5 sm:p-6 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex flex-col md:flex-row items-center gap-6">
+                    <div className="p-4 bg-white rounded-[18px] border border-[#E5E5EA] shadow-sm shrink-0">
+                      <QRCodeSVG value={qrPublicUrl} size={168} />
+                    </div>
+                    <div className="flex-1 space-y-4 w-full">
+                      <div>
+                        <label className="text-xs font-medium text-[#86868B] block mb-1.5">
+                          Главная ссылка на витрину
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={publicUrl}
+                            className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(publicUrl);
+                              setCopied(true);
+                              setTimeout(() => setCopied(false), 2000);
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#1D1D1F] text-white text-sm font-semibold hover:bg-[#2C2C2E] tiyin-press shrink-0"
+                          >
+                            {copied ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                            {copied ? "Скопировано" : "Копировать"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(publicUrl);
-                            setCopied(true);
-                            setTimeout(() => setCopied(false), 2000);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-950 text-white text-sm font-medium hover:bg-neutral-800"
+                          onClick={() => window.print()}
+                          className="px-4 py-2 rounded-[12px] bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-xs sm:text-sm font-semibold text-[#1D1D1F] tiyin-press"
                         >
-                          {copied ? (
-                            <Check className="w-4 h-4" />
-                          ) : (
-                            <Copy className="w-4 h-4" />
-                          )}
-                          {copied ? "Скопировано" : "Копировать"}
+                          Распечатать QR-код
                         </button>
+                        <span className="text-[11px] text-[#86868B]">
+                          Переходы по QR считаются отдельно от главной ссылки
+                        </span>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  </div>
+
+                  {/* 2. CUSTOM LINK GENERATOR WITH EXPLANATION */}
+                  <div className="bg-white p-5 sm:p-6 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="w-8 h-8 rounded-[10px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
+                          <Link2 className="w-4 h-4" />
+                        </span>
+                        <h2 className="text-[16px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                          Ссылки для рекламы и соцсетей
+                        </h2>
+                      </div>
+                      <p className="text-xs sm:text-[13px] text-[#86868B] leading-relaxed">
+                        Создайте отдельную ссылку для любой площадки — TikTok, Instagram, шапка профиля, блогер или ваш сайт. Назовите её как угодно, скопируйте и разместите там, где нужно — счётчик ниже покажет, откуда приходит больше клиентов.
+                      </p>
+                    </div>
+
+                    <form
+                      onSubmit={handleCreateTrackingLink}
+                      className="flex flex-col sm:flex-row gap-2"
                     >
-                      Распечатать QR-код
-                    </button>
+                      <input
+                        type="text"
+                        value={newTrackLabel}
+                        onChange={(e) => {
+                          setNewTrackLabel(e.target.value);
+                          if (trackLinkError) setTrackLinkError("");
+                        }}
+                        placeholder="Назовите ссылку (например: TikTok, Instagram, Сайт)"
+                        maxLength={50}
+                        className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                      />
+                      <button
+                        type="submit"
+                        disabled={creatingTrackLink}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#0071E3] hover:bg-[#0062C4] text-white text-sm font-semibold tiyin-press disabled:opacity-50 shrink-0"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>
+                          {creatingTrackLink ? "Создаём..." : "Сгенерировать ссылку"}
+                        </span>
+                      </button>
+                    </form>
+
+                    {trackLinkError && (
+                      <div className="text-xs text-[#FF3B30] font-medium">
+                        {trackLinkError}
+                      </div>
+                    )}
+
+                    {trackingLinks.length > 0 && (
+                      <div className="rounded-[16px] border border-[#E5E5EA] divide-y divide-[#E5E5EA]/70 overflow-hidden">
+                        {trackingLinks.map((lnk) => {
+                          const fullTrackUrl = `${publicUrl}?ref=${lnk.code}`;
+                          const isCopiedThis = copiedLinkCode === lnk.code;
+                          return (
+                            <div
+                              key={lnk.id}
+                              className="px-4 py-3 bg-[#FBFBFD] flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-semibold text-[#1D1D1F] truncate">
+                                  {lnk.label}
+                                </div>
+                                <div className="text-xs text-[#86868B] truncate mt-0.5">
+                                  {fullTrackUrl.replace(/^https?:\/\//, "")}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(fullTrackUrl);
+                                    setCopiedLinkCode(lnk.code);
+                                    setTimeout(() => setCopiedLinkCode(null), 2000);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-white hover:bg-[#F5F5F7] border border-[#E5E5EA] text-xs font-semibold text-[#1D1D1F] tiyin-press"
+                                >
+                                  {isCopiedThis ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 text-[#34C759]" />
+                                      <span className="text-[#248A3D]">Скопировано</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5 text-[#86868B]" />
+                                      <span>Копировать</span>
+                                    </>
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTrackingLink(lnk.id)}
+                                  title="Удалить ссылку"
+                                  className="p-2 rounded-[10px] text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. TRAFFIC FLOW COUNTER BY SOURCE */}
+                  <div className="bg-white p-5 sm:p-6 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-8 h-8 rounded-[10px] bg-[#F5F5F7] text-[#1D1D1F] flex items-center justify-center shrink-0">
+                          <BarChart3 className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <h2 className="text-[16px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                            Откуда приходят клиенты
+                          </h2>
+                          <p className="text-xs text-[#86868B]">
+                            Всего переходов за период:{" "}
+                            <strong className="text-[#1D1D1F] tiyin-price">
+                              {totalTraffic}
+                            </strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Classic Apple iOS period switcher */}
+                      <div className="inline-flex p-1 rounded-[11px] bg-[#E5E5EA]/80 self-start">
+                        {(
+                          [
+                            { id: "today", label: "Сегодня" },
+                            { id: "7d", label: "7 дней" },
+                            { id: "30d", label: "30 дней" },
+                            { id: "all", label: "Всё время" },
+                          ] as const
+                        ).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setVisitPeriod(p.id)}
+                            className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition ${
+                              visitPeriod === p.id
+                                ? "bg-white text-[#1D1D1F] shadow-sm"
+                                : "text-[#86868B] hover:text-[#1D1D1F]"
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {trackingLoading ? (
+                      <div className="py-6 text-center text-xs text-[#86868B]">
+                        Обновляем статистику переходов...
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {allSources.map((src) => {
+                          const pct =
+                            totalTraffic > 0
+                              ? Math.round((src.count / totalTraffic) * 100)
+                              : 0;
+                          return (
+                            <div
+                              key={src.key}
+                              className="p-3.5 rounded-[14px] bg-[#F5F5F7] border border-[#E5E5EA]/70 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold text-[#1D1D1F] truncate">
+                                    {src.label}
+                                  </div>
+                                  <div className="text-[11px] text-[#86868B] truncate">
+                                    {src.subtitle}
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="text-sm font-bold text-[#1D1D1F] tiyin-price">
+                                    {src.count}{" "}
+                                    <span className="text-xs font-medium text-[#86868B]">
+                                      перех.
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] font-semibold text-[#0071E3] tiyin-price">
+                                    {pct}%
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="h-1.5 w-full rounded-full bg-[#E5E5EA] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[#0071E3] transition-all duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         )}
       </main>
