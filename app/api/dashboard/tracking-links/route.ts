@@ -1,4 +1,3 @@
-export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -37,7 +36,6 @@ function makeRefCode(label: string): string {
 function getSinceIso(period: string): string | null {
   const now = Date.now();
   if (period === "today") {
-    // Начало текущих суток по времени Казахстана (UTC+5)
     const kzOffsetMs = 5 * 60 * 60 * 1000;
     const kzNow = new Date(now + kzOffsetMs);
     kzNow.setUTCHours(0, 0, 0, 0);
