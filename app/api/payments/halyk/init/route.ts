@@ -92,10 +92,14 @@ export async function POST(req: NextRequest) {
 
     const baseUrl = getBaseUrl(req);
     const encodedSlug = encodeURIComponent(biz.slug);
-    const backLink = `${baseUrl}/${encodedSlug}?payment=success&order=${encodeURIComponent(
+    const isInvoice = order.order_code.toUpperCase().startsWith("INV-");
+    const returnBase = isInvoice
+      ? `${baseUrl}/pay/${encodeURIComponent(order.order_code.toUpperCase())}`
+      : `${baseUrl}/${encodedSlug}`;
+    const backLink = `${returnBase}?payment=success&order=${encodeURIComponent(
       order.order_code
     )}&provider=halyk`;
-    const failureBackLink = `${baseUrl}/${encodedSlug}?payment=failed&order=${encodeURIComponent(
+    const failureBackLink = `${returnBase}?payment=failed&order=${encodeURIComponent(
       order.order_code
     )}&provider=halyk`;
     const postLink = `${baseUrl}/api/payments/halyk/webhook?orderId=${encodeURIComponent(
