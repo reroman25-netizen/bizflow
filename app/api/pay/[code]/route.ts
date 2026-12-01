@@ -4,6 +4,7 @@ import {
   notifyOwnerNewOrder,
   resolveOrderRecipientChatIds,
 } from "@/lib/telegramNotify";
+import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +61,7 @@ export async function GET(
 
     const { data: linkedOrder } = await admin
       .from("orders")
-      .select("id, payment_status, receipt_url, payment_provider, client_phone")
+      .select("id, payment_status, receipt_url, payment_provider, client_phone, delivery_method, delivery_fee, delivery_address")
       .eq("business_id", invoice.business_id)
       .eq("order_code", invoice.code)
       .maybeSingle();
@@ -70,7 +71,9 @@ export async function GET(
       const nextReceipt = linkedOrder.receipt_url || invoice.receipt_url || "";
       const nextProvider = linkedOrder.payment_provider || invoice.payment_provider || "";
       const nextPhone =
-        linkedOrder.client_phone && linkedOrder.client_phone !== "Не указан"
+        linkedOrder.client_phone &&
+        linkedOrder.client_phone !== "Не указан" &&
+        linkedOrder.client_phone !== "Ожидает клиента"
           ? linkedOrder.client_phone
           : invoice.client_phone || "";
 
@@ -100,9 +103,26 @@ export async function GET(
       }
     }
 
-    const hasKaspi = Boolean(biz.kaspi_pay_link?.trim());
-    const hasHalykApi = Boolean(biz.halyk_api_enabled);
-    const hasFreedomApi = Boolean(biz.freedom_api_enabled);
+    const baseAmount = Number(invoice.amount || 0);
+    const deliveryEnabledOnInvoice =
+      typeof invoice.delivery_enabled === "boolean"
+        ? invoice.delivery_enabled
+        : Boolean(biz.invoice_delivery_enabled);
+
+    const deliveryEval = evaluateClientDelivery(
+      {
+        ...biz,
+        delivery_enabled: deliveryEnabledOnInvoice,
+      },
+      baseAmount
+    );
+
+    const hasKaspi =
+      Boolean(biz.kaspi_pay_link?.trim()) && biz.invoice_show_kaspi !== false;
+    const hasHalykApi =
+      Boolean(biz.halyk_api_enabled) && biz.invoice_show_halyk !== false;
+    const hasFreedomApi =
+      Boolean(biz.freedom_api_enabled) && biz.invoice_show_freedom !== false;
 
     return NextResponse.json({
       ok: true,
@@ -110,13 +130,16 @@ export async function GET(
         id: invoice.id,
         code: invoice.code,
         title: invoice.title,
-        amount: Number(invoice.amount),
+        amount: baseAmount,
         comment: invoice.comment || "",
         clientPhone: invoice.client_phone || "",
         paymentProvider: invoice.payment_provider || "",
         paymentStatus: invoice.payment_status || "unpaid",
         receiptUrl: invoice.receipt_url || "",
         orderId: linkedOrder?.id || invoice.order_id || "",
+        deliveryMethod: invoice.delivery_method || linkedOrder?.delivery_method || "",
+        deliveryFee: Number(invoice.delivery_fee ?? linkedOrder?.delivery_fee ?? 0),
+        deliveryAddress: invoice.delivery_address || linkedOrder?.delivery_address || "",
         createdAt: invoice.created_at,
         paidAt: invoice.paid_at || null,
       },
@@ -137,6 +160,18 @@ export async function GET(
         workingHours: biz.working_hours || "",
         kaspiPayLink: hasKaspi ? biz.kaspi_pay_link.trim() : "",
         brandColor: biz.brand_color || "#0071E3",
+      },
+      slideConfig: {
+        showLogo: biz.invoice_show_logo !== false,
+        showAddress: biz.invoice_show_address !== false,
+        showContacts: biz.invoice_show_contacts !== false,
+        showClientPhone: biz.invoice_show_client_phone !== false,
+        deliveryEnabled: deliveryEnabledOnInvoice,
+        deliveryFee: deliveryEval.fee,
+        deliveryIsFree: deliveryEval.isFree,
+        deliveryLabel:
+          deliveryEval.shortBadge ||
+          (deliveryEval.isFree ? "Бесплатно" : `${deliveryEval.fee} ₸`),
       },
       availableMethods: {
         kaspi: hasKaspi,
@@ -166,6 +201,8 @@ export async function POST(
     const body = await req.json().catch(() => ({}));
     const provider = String(body?.provider || "").trim().toLowerCase();
     const rawPhone = String(body?.clientPhone || "").trim();
+    const requestedDelivery = String(body?.deliveryMethod || "").trim();
+    const rawAddress = String(body?.deliveryAddress || "").trim().slice(0, 260);
 
     if (!["kaspi", "halyk", "freedom"].includes(provider)) {
       return NextResponse.json({ error: "Выберите способ оплаты" }, { status: 400 });
@@ -214,16 +251,49 @@ export async function POST(
       return NextResponse.json({ error: "Магазин не найден" }, { status: 404 });
     }
 
-    if (provider === "kaspi" && !biz.kaspi_pay_link?.trim()) {
-      return NextResponse.json({ error: "Kaspi Pay не подключён у этого магазина" }, { status: 400 });
+    if (provider === "kaspi" && (!biz.kaspi_pay_link?.trim() || biz.invoice_show_kaspi === false)) {
+      return NextResponse.json({ error: "Kaspi Pay недоступен для этого счёта" }, { status: 400 });
     }
-    if (provider === "halyk" && !biz.halyk_api_enabled) {
-      return NextResponse.json({ error: "Halyk ePay не подключён у этого магазина" }, { status: 400 });
+    if (provider === "halyk" && (!biz.halyk_api_enabled || biz.invoice_show_halyk === false)) {
+      return NextResponse.json({ error: "Halyk ePay недоступен для этого счёта" }, { status: 400 });
     }
-    if (provider === "freedom" && !biz.freedom_api_enabled) {
-      return NextResponse.json({ error: "Freedom Pay не подключён у этого магазина" }, { status: 400 });
+    if (provider === "freedom" && (!biz.freedom_api_enabled || biz.invoice_show_freedom === false)) {
+      return NextResponse.json({ error: "Freedom Pay недоступен для этого счёта" }, { status: 400 });
     }
 
+    const baseAmount = Number(invoice.amount || 0);
+    const deliveryEnabledOnInvoice =
+      typeof invoice.delivery_enabled === "boolean"
+        ? invoice.delivery_enabled
+        : Boolean(biz.invoice_delivery_enabled);
+
+    let finalDeliveryMethod = "Счёт на оплату";
+    let deliveryFee = 0;
+    let cleanAddress = "";
+
+    if (deliveryEnabledOnInvoice) {
+      if (requestedDelivery === "Доставка курьером") {
+        if (!rawAddress) {
+          return NextResponse.json(
+            { error: "Укажите адрес доставки (улицу и номер дома)" },
+            { status: 400 }
+          );
+        }
+        const evalDeliv = evaluateClientDelivery(
+          { ...biz, delivery_enabled: true },
+          baseAmount
+        );
+        finalDeliveryMethod = "Доставка курьером";
+        deliveryFee = evalDeliv.fee;
+        cleanAddress = rawAddress;
+      } else {
+        finalDeliveryMethod = "Самовывоз";
+        deliveryFee = 0;
+        cleanAddress = "";
+      }
+    }
+
+    const totalPrice = baseAmount + deliveryFee;
     const formattedPhone = rawPhone ? normalizeKzPhone(rawPhone) : "";
     let clientId: string | null = invoice.client_id || null;
 
@@ -242,7 +312,7 @@ export async function POST(
             .from("clients")
             .update({
               orders_count: (existingClient.orders_count || 0) + 1,
-              total_spent: (existingClient.total_spent || 0) + Number(invoice.amount),
+              total_spent: (existingClient.total_spent || 0) + totalPrice,
               last_order_at: new Date().toISOString(),
             })
             .eq("id", existingClient.id);
@@ -255,7 +325,7 @@ export async function POST(
             name: "Клиент (по счёту)",
             phone: formattedPhone,
             orders_count: 1,
-            total_spent: Number(invoice.amount),
+            total_spent: totalPrice,
             last_order_at: new Date().toISOString(),
           })
           .select("id")
@@ -272,6 +342,12 @@ export async function POST(
         : "Freedom Pay";
 
     const phoneForOrder = formattedPhone || invoice.client_phone || "Не указан";
+    const commentWithAddress = [
+      invoice.comment || "",
+      cleanAddress ? `Адрес доставки: ${cleanAddress}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
 
     const { data: existingOrder } = await admin
       .from("orders")
@@ -287,9 +363,15 @@ export async function POST(
         .from("orders")
         .update({
           client_id: clientId,
+          client_name: "Счёт на оплату",
           client_phone: phoneForOrder,
+          comment: commentWithAddress || `Счёт ${invoice.code}`,
+          total_price: totalPrice,
           payment_method: paymentMethodLabel,
           payment_provider: provider,
+          delivery_method: finalDeliveryMethod,
+          delivery_fee: deliveryFee,
+          delivery_address: cleanAddress,
         })
         .eq("id", existingOrder.id);
     } else {
@@ -299,24 +381,25 @@ export async function POST(
           order_code: invoice.code,
           business_id: invoice.business_id,
           client_id: clientId,
-          client_name: "Оплата по счёту",
+          client_name: "Счёт на оплату",
           client_phone: phoneForOrder,
-          comment: invoice.comment || `Персональный счёт ${invoice.code}`,
+          comment: commentWithAddress || `Счёт ${invoice.code}`,
           items: [
             {
               name: invoice.title,
-              price: Number(invoice.amount),
+              price: baseAmount,
               quantity: 1,
             },
           ],
-          total_price: Number(invoice.amount),
+          total_price: totalPrice,
           status: "new",
           source: "invoice",
           payment_method: paymentMethodLabel,
           payment_provider: provider,
           payment_status: "unpaid",
-          delivery_method: "Счёт на оплату",
-          delivery_fee: 0,
+          delivery_method: finalDeliveryMethod,
+          delivery_fee: deliveryFee,
+          delivery_address: cleanAddress,
         })
         .select("id")
         .single();
@@ -337,6 +420,9 @@ export async function POST(
         client_id: clientId,
         client_phone: formattedPhone || invoice.client_phone || "",
         payment_provider: provider,
+        delivery_method: finalDeliveryMethod,
+        delivery_fee: deliveryFee,
+        delivery_address: cleanAddress,
       })
       .eq("id", invoice.id);
 
@@ -352,15 +438,15 @@ export async function POST(
           orderId,
           orderCode: invoice.code,
           source: "invoice",
-          clientName: "Оплата по счёту",
+          clientName: "Счёт на оплату",
           clientPhone: phoneForOrder,
           paymentMethod: "Kaspi Pay",
           paymentStatusLabel: "ожидает чек",
-          deliveryMethod: "Счёт на оплату",
-          deliveryFee: 0,
-          comment: invoice.comment || "",
-          items: [{ name: invoice.title, price: Number(invoice.amount), quantity: 1 }],
-          totalPrice: Number(invoice.amount),
+          deliveryMethod: finalDeliveryMethod,
+          deliveryFee,
+          comment: commentWithAddress,
+          items: [{ name: invoice.title, price: baseAmount, quantity: 1 }],
+          totalPrice,
         });
         await admin
           .from("orders")
@@ -375,6 +461,7 @@ export async function POST(
       orderId,
       orderCode: invoice.code,
       businessId: invoice.business_id,
+      totalPrice,
       kaspiPayLink: provider === "kaspi" ? biz.kaspi_pay_link.trim() : "",
     });
   } catch (err) {
