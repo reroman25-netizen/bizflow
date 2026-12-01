@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
@@ -47,6 +47,11 @@ import {
   BarChart3,
   Receipt,
   Archive,
+  Bell,
+  BellRing,
+  Volume2,
+  VolumeX,
+  Smartphone,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -105,6 +110,32 @@ const ORDER_STATUS_STYLE: Record<OrderStatus, { label: string; className: string
   done: { label: "Выполнен", className: "bg-emerald-50 text-emerald-700" },
   cancelled: { label: "Отменен", className: "bg-slate-100 text-slate-500" },
 };
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function detectDeviceLabel(): string {
+  if (typeof navigator === "undefined") return "Устройство";
+  const ua = navigator.userAgent || "";
+  const isStandalone =
+    typeof window !== "undefined" &&
+    (window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+  let os = "Браузер";
+  if (/iPhone|iPad|iPod/i.test(ua)) os = "iPhone / iPad";
+  else if (/Android/i.test(ua)) os = "Android";
+  else if (/Windows/i.test(ua)) os = "Windows";
+  else if (/Macintosh|Mac OS/i.test(ua)) os = "Mac";
+  return isStandalone ? `${os} · Приложение PWA` : `${os} · Веб`;
+}
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -214,6 +245,37 @@ export default function DashboardPage() {
     title: string;
     amount: number;
   } | null>(null);
+
+  // Live sound & PWA Web Push notifications
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [liveAlertBanner, setLiveAlertBanner] = useState<{
+    title: string;
+    subtitle: string;
+    orderId?: string;
+  } | null>(null);
+  const [pushSupported, setPushSupported] = useState(false);
+  const [pushPermission, setPushPermission] = useState<NotificationPermission>("default");
+  const [isIosBrowserNotInstalled, setIsIosBrowserNotInstalled] = useState(false);
+  const [pushVapidPublicKey, setPushVapidPublicKey] = useState("");
+  const [pushSubscriptions, setPushSubscriptions] = useState<
+    { id: string; device_label: string; endpoint: string; created_at: string }[]
+  >([]);
+  const [currentDeviceSubscribed, setCurrentDeviceSubscribed] = useState(false);
+  const [pushSubscribing, setPushSubscribing] = useState(false);
+  const [pushTesting, setPushTesting] = useState(false);
+  const [pushNotice, setPushNotice] = useState("");
+  const [pushError, setPushError] = useState("");
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const soundEnabledRef = useRef(true);
+  const knownOrdersSnapshotRef = useRef<Map<string, { paymentStatus: string; receiptUrl: string }>>(
+    new Map()
+  );
+  const ordersSnapshotReadyRef = useRef(false);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
   const [saveNotice, setSaveNotice] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -332,7 +394,17 @@ export default function DashboardPage() {
     ]);
 
     setProducts((prodRes.data as Product[]) || []);
-    setOrders((ordRes.data as Order[]) || []);
+    const loadedOrders = (ordRes.data as Order[]) || [];
+    setOrders(loadedOrders);
+    const snap = new Map<string, { paymentStatus: string; receiptUrl: string }>();
+    for (const o of loadedOrders) {
+      snap.set(o.id, {
+        paymentStatus: o.payment_status || "unpaid",
+        receiptUrl: o.receipt_url || "",
+      });
+    }
+    knownOrdersSnapshotRef.current = snap;
+    ordersSnapshotReadyRef.current = true;
     setClients((cliRes.data as ClientRecord[]) || []);
 
     const dMap: Record<string, DeliveryRecord> = {};
@@ -445,6 +517,238 @@ export default function DashboardPage() {
 
     init();
   }, [router, loadBusinessData]);
+
+  const playOrderChime = useCallback((force = false) => {
+    if (!force && !soundEnabledRef.current) return;
+    if (typeof window === "undefined") return;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current) {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+      const now = ctx.currentTime;
+      const notes = [1046.5, 1318.51]; // C6 -> E6 clean Apple-style two-tone chime
+      notes.forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+        gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
+        gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.14 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 0.42);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.14);
+        osc.stop(now + idx * 0.14 + 0.45);
+      });
+    } catch {
+      // ignore audio errors
+    }
+  }, []);
+
+  // Unlock AudioContext on first tap/click + restore saved sound setting
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const savedSound = window.localStorage.getItem("tiyin_order_sound");
+    if (savedSound === "off") {
+      setSoundEnabled(false);
+    }
+
+    const unlockAudio = () => {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new AudioCtx();
+        }
+        if (audioCtxRef.current.state === "suspended") {
+          audioCtxRef.current.resume().catch(() => {});
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener("pointerdown", unlockAudio, { passive: true });
+    window.addEventListener("keydown", unlockAudio, { passive: true });
+    return () => {
+      window.removeEventListener("pointerdown", unlockAudio);
+      window.removeEventListener("keydown", unlockAudio);
+    };
+  }, []);
+
+  // Initialize PWA Service Worker & Web Push subscription state
+  const loadPushSettings = useCallback(async (tokenStr: string) => {
+    if (!tokenStr || typeof window === "undefined") return;
+    try {
+      const res = await fetch("/api/dashboard/push", {
+        headers: { Authorization: `Bearer ${tokenStr}` },
+      });
+      if (!res.ok) return;
+      const json = await res.json();
+      if (json.publicKey) {
+        setPushVapidPublicKey(String(json.publicKey));
+      }
+      const subsList = Array.isArray(json.subscriptions) ? json.subscriptions : [];
+      setPushSubscriptions(subsList);
+
+      if ("serviceWorker" in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration("/");
+        const currentSub = await reg?.pushManager?.getSubscription();
+        if (currentSub?.endpoint) {
+          setCurrentDeviceSubscribed(
+            subsList.some((s: { endpoint: string }) => s.endpoint === currentSub.endpoint)
+          );
+        } else {
+          setCurrentDeviceSubscribed(false);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const ua = navigator.userAgent || "";
+    const isIos = /iPhone|iPad|iPod/i.test(ua);
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+    if (isIos && !isStandalone) {
+      setIsIosBrowserNotInstalled(true);
+    }
+
+    const supported =
+      "serviceWorker" in navigator &&
+      "PushManager" in window &&
+      "Notification" in window;
+    setPushSupported(supported);
+
+    if ("Notification" in window) {
+      setPushPermission(Notification.permission);
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
+      const onSwMessage = (event: MessageEvent) => {
+        if (event.data?.type === "TIYIN_PUSH_RECEIVED") {
+          playOrderChime();
+          if (userId) {
+            loadBusinessData(userId);
+          }
+        }
+      };
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
+      return () => {
+        navigator.serviceWorker.removeEventListener("message", onSwMessage);
+      };
+    }
+  }, [playOrderChime, userId, loadBusinessData]);
+
+  useEffect(() => {
+    if (accessToken && business?.id) {
+      loadPushSettings(accessToken);
+    }
+  }, [accessToken, business?.id, loadPushSettings]);
+
+  // Live Orders & Payments sync (Supabase Realtime + 15s background check + sound chime)
+  useEffect(() => {
+    if (!business?.id) return;
+    const supabase = getSupabaseClient();
+
+    const processIncomingOrders = (latestList: Order[]) => {
+      if (!ordersSnapshotReadyRef.current) return;
+      const snap = knownOrdersSnapshotRef.current;
+      let alertToShow: { title: string; subtitle: string; orderId?: string } | null = null;
+
+      for (const ord of latestList) {
+        const prev = snap.get(ord.id);
+        const curPay = ord.payment_status || "unpaid";
+        const curReceipt = ord.receipt_url || "";
+
+        if (!prev) {
+          snap.set(ord.id, { paymentStatus: curPay, receiptUrl: curReceipt });
+          alertToShow = {
+            title: `${ord.source === "invoice" ? "Новый счёт" : "Новый заказ"} ${ord.order_code} · ${formatKZT(ord.total_price)}`,
+            subtitle: `${ord.client_name} • ${ord.client_phone}`,
+            orderId: ord.id,
+          };
+        } else {
+          const becamePaid = prev.paymentStatus !== "paid" && curPay === "paid";
+          const gotReceipt = !prev.receiptUrl && Boolean(curReceipt);
+          if (becamePaid || gotReceipt) {
+            alertToShow = {
+              title: becamePaid
+                ? `Оплата подтверждена · ${ord.order_code} (${formatKZT(ord.total_price)})`
+                : `Получен чек Kaspi · ${ord.order_code} (${formatKZT(ord.total_price)})`,
+              subtitle: `${ord.client_name} • ${ord.client_phone}`,
+              orderId: ord.id,
+            };
+          }
+          snap.set(ord.id, { paymentStatus: curPay, receiptUrl: curReceipt });
+        }
+      }
+
+      if (alertToShow) {
+        setOrders(latestList);
+        setLiveAlertBanner(alertToShow);
+        playOrderChime();
+      }
+    };
+
+    const channel = supabase
+      .channel(`orders-live-${business.id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "orders",
+          filter: `business_id=eq.${business.id}`,
+        },
+        async () => {
+          const { data } = await supabase
+            .from("orders")
+            .select("*")
+            .eq("business_id", business.id)
+            .order("created_at", { ascending: false });
+          if (Array.isArray(data)) {
+            processIncomingOrders(data as Order[]);
+          }
+        }
+      )
+      .subscribe();
+
+    const intervalId = window.setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      const { data } = await supabase
+        .from("orders")
+        .select("*")
+        .eq("business_id", business.id)
+        .order("created_at", { ascending: false });
+      if (Array.isArray(data)) {
+        processIncomingOrders(data as Order[]);
+      }
+    }, 15000);
+
+    return () => {
+      window.clearInterval(intervalId);
+      supabase.removeChannel(channel);
+    };
+  }, [business?.id, playOrderChime]);
 
   const loadTrackingLinks = useCallback(
     async (tokenStr: string, periodVal: "today" | "7d" | "30d" | "all") => {
@@ -1481,6 +1785,146 @@ export default function DashboardPage() {
     }
   };
 
+  const handleToggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("tiyin_order_sound", next ? "on" : "off");
+      }
+      if (next) {
+        playOrderChime(true);
+      }
+      return next;
+    });
+  };
+
+  const handleEnableDevicePush = async () => {
+    if (!accessToken) return;
+    setPushError("");
+    setPushNotice("");
+
+    if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+      setPushError(
+        isIosBrowserNotInstalled
+          ? "На iPhone сначала нажмите «Поделиться» внизу Safari → «На экран «Домой»», откройте приложение с рабочего стола и повторите."
+          : "Этот браузер не поддерживает Web Push уведомления."
+      );
+      return;
+    }
+
+    setPushSubscribing(true);
+    try {
+      const perm = await Notification.requestPermission();
+      setPushPermission(perm);
+      if (perm !== "granted") {
+        setPushError("Разрешение на уведомления отклонено в настройках браузера или телефона.");
+        setPushSubscribing(false);
+        return;
+      }
+
+      let pubKey = pushVapidPublicKey;
+      if (!pubKey) {
+        const keyRes = await fetch("/api/dashboard/push", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const keyJson = await keyRes.json();
+        pubKey = keyJson.publicKey || "";
+        if (pubKey) setPushVapidPublicKey(pubKey);
+      }
+
+      if (!pubKey) {
+        setPushError("Не удалось получить ключ пуш-сервера. Выполните SQL-миграцию в Supabase.");
+        setPushSubscribing(false);
+        return;
+      }
+
+      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+      await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const appServerKey = urlBase64ToUint8Array(pubKey);
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey.buffer as ArrayBuffer,
+        });
+      }
+
+      const subJson = sub.toJSON();
+      const saveRes = await fetch("/api/dashboard/push", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          subscription: subJson,
+          deviceLabel: detectDeviceLabel(),
+        }),
+      });
+      const saveJson = await saveRes.json();
+      if (!saveRes.ok || !saveJson.ok) {
+        setPushError(saveJson.error || "Не удалось сохранить подписку устройства.");
+      } else {
+        setCurrentDeviceSubscribed(true);
+        setPushNotice("Пуш-уведомления со звуком включены на этом устройстве!");
+        playOrderChime(true);
+        await loadPushSettings(accessToken);
+      }
+    } catch (err) {
+      setPushError(
+        err instanceof Error
+          ? err.message
+          : "Не удалось подключить пуш-уведомления на устройстве."
+      );
+    } finally {
+      setPushSubscribing(false);
+    }
+  };
+
+  const handleTestDevicePush = async () => {
+    if (!accessToken) return;
+    setPushTesting(true);
+    setPushError("");
+    setPushNotice("");
+    try {
+      const res = await fetch("/api/dashboard/push", {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setPushError(json.error || "Не удалось отправить тестовый пуш.");
+      } else {
+        setPushNotice(`Тестовый пуш отправлен на устройств: ${json.sentCount}`);
+        playOrderChime(true);
+      }
+    } catch {
+      setPushError("Ошибка сети при отправке тестового пуша.");
+    } finally {
+      setPushTesting(false);
+    }
+  };
+
+  const handleRemovePushDevice = async (subId: string) => {
+    if (!accessToken) return;
+    try {
+      const res = await fetch(
+        `/api/dashboard/push?id=${encodeURIComponent(subId)}`,
+        {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }
+      );
+      if (res.ok) {
+        setPushSubscriptions((prev) => prev.filter((item) => item.id !== subId));
+        await loadPushSettings(accessToken);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const publicUrl = `${origin}/${business.slug}`;
   const qrPublicUrl = `${publicUrl}?ref=qr`;
   const billingInfo = getBillingStatus(business);
@@ -1690,6 +2134,23 @@ export default function DashboardPage() {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={handleToggleSound}
+            title={soundEnabled ? "Звук уведомлений включён" : "Звук уведомлений выключен"}
+            className={`p-2 rounded-full border transition tiyin-press ${
+              soundEnabled
+                ? "bg-[#F5F5F7] border-[#E5E5EA] text-[#1D1D1F]"
+                : "bg-[#F5F5F7] border-[#E5E5EA] text-[#86868B]"
+            }`}
+          >
+            {soundEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-[#0071E3]" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={openCreateInvoiceModal}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-semibold tiyin-press"
           >
@@ -1710,6 +2171,40 @@ export default function DashboardPage() {
 
       {/* MAIN CONTENT AREA */}
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 pt-5 pb-28 md:py-8 md:px-8">
+        {liveAlertBanner && (
+          <div className="mb-4 bg-[#1D1D1F] text-white px-4 py-3.5 rounded-[18px] flex items-center justify-between gap-3 shadow-lg">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-full bg-[#34C759]/20 text-[#34C759] flex items-center justify-center shrink-0">
+                <BellRing className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-bold truncate">{liveAlertBanner.title}</div>
+                <div className="text-xs text-white/70 truncate">{liveAlertBanner.subtitle}</div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("orders");
+                  setOrdersSubTab("orders");
+                  setLiveAlertBanner(null);
+                }}
+                className="px-3 py-1.5 rounded-full bg-white text-[#1D1D1F] text-xs font-bold hover:bg-white/90 transition"
+              >
+                Открыть
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveAlertBanner(null)}
+                className="p-1.5 rounded-full text-white/60 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
         {saveNotice && (
           <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-4 py-3 rounded-2xl flex items-center gap-2 shadow-sm">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -2381,6 +2876,141 @@ export default function DashboardPage() {
                     })}
                   </div>
                 )}
+
+                {/* PWA WEB PUSH & LIVE SOUND NOTIFICATIONS CARD */}
+                <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="w-10 h-10 rounded-2xl bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
+                        <Bell className="w-5 h-5" />
+                      </span>
+                      <div>
+                        <h2 className="font-bold text-base text-[#1D1D1F]">
+                          Пуш-уведомления и звук на телефоне (PWA)
+                        </h2>
+                        <p className="text-xs text-[#86868B] mt-0.5 leading-relaxed">
+                          Получайте системные уведомления со звуком на экран блокировки, даже когда приложение или браузер закрыты.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleSound}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border shrink-0 self-start transition ${
+                        soundEnabled
+                          ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
+                          : "bg-[#F5F5F7] text-[#86868B] border-[#E5E5EA]"
+                      }`}
+                    >
+                      {soundEnabled ? (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>Звук в кабинете: Вкл</span>
+                        </>
+                      ) : (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5" />
+                          <span>Звук: Выкл</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {isIosBrowserNotInstalled && (
+                    <div className="rounded-2xl bg-amber-50 border border-amber-200/80 p-3.5 text-xs text-amber-950 space-y-1 leading-relaxed">
+                      <div className="font-bold">Как включить пуши на iPhone:</div>
+                      <div>
+                        1. Нажмите кнопку <strong>«Поделиться»</strong> внизу Safari → выберите <strong>«На экран «Домой»»</strong>.
+                      </div>
+                      <div>
+                        2. Откройте иконку <strong>TIYIN OS</strong> с рабочего стола и нажмите кнопку подключения ниже.
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={pushSubscribing}
+                      onClick={handleEnableDevicePush}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0071E3] hover:bg-[#0062C4] text-white text-xs font-semibold transition disabled:opacity-50"
+                    >
+                      <Smartphone className="w-4 h-4" />
+                      <span>
+                        {pushSubscribing
+                          ? "Подключаем..."
+                          : currentDeviceSubscribed
+                          ? "Это устройство подключено ✓"
+                          : "Включить пуши на этом устройстве"}
+                      </span>
+                    </button>
+
+                    {pushSubscriptions.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={pushTesting}
+                        onClick={handleTestDevicePush}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold transition disabled:opacity-50"
+                      >
+                        <BellRing className="w-3.5 h-3.5 text-[#0071E3]" />
+                        <span>{pushTesting ? "Отправка..." : "Тестовый пуш"}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => playOrderChime(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold transition"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-[#86868B]" />
+                      <span>Проверить звук</span>
+                    </button>
+                  </div>
+
+                  {pushNotice && (
+                    <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                      {pushNotice}
+                    </div>
+                  )}
+
+                  {pushError && (
+                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                      {pushError}
+                    </div>
+                  )}
+
+                  {pushSubscriptions.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                        Подключённые устройства ({pushSubscriptions.length})
+                      </div>
+                      {pushSubscriptions.map((sub) => (
+                        <div
+                          key={sub.id}
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/80"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#1D1D1F] truncate">
+                              {sub.device_label || "Устройство"}
+                            </div>
+                            <div className="text-[11px] text-[#86868B]">
+                              Подключено {formatDate(sub.created_at)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePushDevice(sub.id)}
+                            title="Отключить устройство"
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
 
                 {/* INSTANT TELEGRAM ORDER RECIPIENTS (BOTTOM OF ORDERS TAB) */}
                 <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
