@@ -14,97 +14,12 @@ async function getOwnedBusiness(req: NextRequest) {
 
   const { data: biz } = await admin
     .from("businesses")
-    .select("id, slug, name")
+    .select("*")
     .eq("owner_id", userRes.user.id)
     .maybeSingle();
 
   if (!biz) return null;
   return { admin, business: biz };
-}
-
-export async function GET(req: NextRequest) {
-  try {
-    const owned = await getOwnedBusiness(req);
-    if (!owned) {
-      return NextResponse.json({ error: "Требуется авторизация" }, { status: 401 });
-    }
-
-    const { admin, business } = owned;
-    const { data: invoices, error } = await admin
-      .from("business_invoices")
-      .select("*")
-      .eq("business_id", business.id)
-      .order("created_at", { ascending: false })
-      .limit(100);
-
-    if (error) {
-      return NextResponse.json({
-        ok: true,
-        needsMigration: true,
-        invoices: [],
-      });
-    }
-
-    const list = Array.isArray(invoices) ? invoices : [];
-    const codes = list.map((inv) => inv.code).filter(Boolean);
-
-    if (codes.length > 0) {
-      const { data: linkedOrders } = await admin
-        .from("orders")
-        .select("id, order_code, payment_status, receipt_url, payment_provider, client_phone")
-        .eq("business_id", business.id)
-        .in("order_code", codes);
-
-      if (Array.isArray(linkedOrders) && linkedOrders.length > 0) {
-        const ordMap = new Map(linkedOrders.map((o) => [o.order_code, o]));
-        for (const inv of list) {
-          const ord = ordMap.get(inv.code);
-          if (!ord) continue;
-          const nextStatus = ord.payment_status || inv.payment_status;
-          const nextReceipt = ord.receipt_url || inv.receipt_url || "";
-          const nextProvider = ord.payment_provider || inv.payment_provider || "";
-          const nextPhone =
-            ord.client_phone && ord.client_phone !== "Не указан"
-              ? ord.client_phone
-              : inv.client_phone || "";
-
-          if (
-            nextStatus !== inv.payment_status ||
-            nextReceipt !== (inv.receipt_url || "") ||
-            nextProvider !== (inv.payment_provider || "") ||
-            nextPhone !== (inv.client_phone || "")
-          ) {
-            inv.payment_status = nextStatus;
-            inv.receipt_url = nextReceipt;
-            inv.payment_provider = nextProvider;
-            inv.client_phone = nextPhone;
-            if (nextStatus === "paid" && !inv.paid_at) {
-              inv.paid_at = new Date().toISOString();
-            }
-            await admin
-              .from("business_invoices")
-              .update({
-                order_id: ord.id,
-                payment_status: nextStatus,
-                receipt_url: nextReceipt,
-                payment_provider: nextProvider,
-                client_phone: nextPhone,
-                paid_at: inv.paid_at || null,
-              })
-              .eq("id", inv.id)
-              .eq("business_id", business.id);
-          }
-        }
-      }
-    }
-
-    return NextResponse.json({ ok: true, invoices: list });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка загрузки счетов" },
-      { status: 500 }
-    );
-  }
 }
 
 export async function POST(req: NextRequest) {
@@ -134,6 +49,10 @@ export async function POST(req: NextRequest) {
     }
 
     const { admin, business } = owned;
+    const deliveryEnabled =
+      typeof body?.deliveryEnabled === "boolean"
+        ? body.deliveryEnabled
+        : Boolean(business.invoice_delivery_enabled);
 
     let created = null;
     let lastError = null;
@@ -148,6 +67,7 @@ export async function POST(req: NextRequest) {
           title,
           amount,
           comment,
+          delivery_enabled: deliveryEnabled,
           payment_status: "unpaid",
         })
         .select("*")
@@ -167,6 +87,42 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { data: createdOrder } = await admin
+      .from("orders")
+      .insert({
+        order_code: created.code,
+        business_id: business.id,
+        client_name: "Счёт на оплату",
+        client_phone: "Ожидает клиента",
+        comment: comment || `Счёт ${created.code}`,
+        items: [
+          {
+            name: title,
+            price: amount,
+            quantity: 1,
+          },
+        ],
+        total_price: amount,
+        status: "new",
+        source: "invoice",
+        payment_method: "Счёт по ссылке",
+        payment_provider: "",
+        payment_status: "unpaid",
+        delivery_method: deliveryEnabled ? "Уточняется в счёте" : "Счёт на оплату",
+        delivery_fee: 0,
+        delivery_address: "",
+      })
+      .select("id")
+      .single();
+
+    if (createdOrder?.id) {
+      await admin
+        .from("business_invoices")
+        .update({ order_id: createdOrder.id })
+        .eq("id", created.id);
+      created.order_id = createdOrder.id;
+    }
+
     return NextResponse.json({ ok: true, invoice: created });
   } catch (err) {
     return NextResponse.json(
@@ -183,20 +139,50 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Требуется авторизация" }, { status: 401 });
     }
 
+    const code = String(req.nextUrl.searchParams.get("code") || "").trim().toUpperCase();
     const id = String(req.nextUrl.searchParams.get("id") || "").trim();
-    if (!id) {
+
+    if (!code && !id) {
       return NextResponse.json({ error: "Не указан счёт" }, { status: 400 });
     }
 
     const { admin, business } = owned;
-    const { error } = await admin
-      .from("business_invoices")
-      .delete()
-      .eq("id", id)
-      .eq("business_id", business.id);
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    if (code) {
+      await admin
+        .from("business_invoices")
+        .delete()
+        .eq("code", code)
+        .eq("business_id", business.id);
+
+      await admin
+        .from("orders")
+        .delete()
+        .eq("order_code", code)
+        .eq("business_id", business.id)
+        .neq("payment_status", "paid");
+    } else if (id) {
+      const { data: inv } = await admin
+        .from("business_invoices")
+        .select("code")
+        .eq("id", id)
+        .eq("business_id", business.id)
+        .maybeSingle();
+
+      await admin
+        .from("business_invoices")
+        .delete()
+        .eq("id", id)
+        .eq("business_id", business.id);
+
+      if (inv?.code) {
+        await admin
+          .from("orders")
+          .delete()
+          .eq("order_code", inv.code)
+          .eq("business_id", business.id)
+          .neq("payment_status", "paid");
+      }
     }
 
     return NextResponse.json({ ok: true });
