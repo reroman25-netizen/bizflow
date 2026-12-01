@@ -1,0 +1,612 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import {
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  ExternalLink,
+  FileText,
+  MapPin,
+  Phone,
+  ShieldCheck,
+  Upload,
+  AlertCircle,
+} from "lucide-react";
+
+interface InvoiceData {
+  id: string;
+  code: string;
+  title: string;
+  amount: number;
+  comment: string;
+  clientPhone: string;
+  paymentProvider: string;
+  paymentStatus: string;
+  receiptUrl: string;
+  orderId: string;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+interface InvoiceBusiness {
+  id: string;
+  name: string;
+  slug: string;
+  city: string;
+  category: string;
+  tagline: string;
+  logoUrl: string;
+  phone: string;
+  whatsapp: string;
+  telegram: string;
+  instagram: string;
+  address: string;
+  address2gis: string;
+  workingHours: string;
+  kaspiPayLink: string;
+  brandColor: string;
+}
+
+interface AvailableMethods {
+  kaspi: boolean;
+  halyk: boolean;
+  freedom: boolean;
+}
+
+function formatKZT(amount: number): string {
+  return new Intl.NumberFormat("ru-RU").format(Math.round(amount || 0)) + " ₸";
+}
+
+function loadExternalScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof document === "undefined") {
+      reject(new Error("Browser only"));
+      return;
+    }
+    const existing = document.querySelector(`script[src="${src}"]`);
+    if (existing) {
+      resolve();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () =>
+      reject(new Error("Не удалось загрузить платёжный виджет банка."));
+    document.head.appendChild(script);
+  });
+}
+
+export default function InvoicePaymentPage() {
+  const params = useParams<{ code: string }>();
+  const searchParams = useSearchParams();
+  const rawCode = decodeURIComponent(params?.code || "").trim().toUpperCase();
+
+  const [loading, setLoading] = useState(true);
+  const [notFoundError, setNotFoundError] = useState("");
+  const [invoice, setInvoice] = useState<InvoiceData | null>(null);
+  const [business, setBusiness] = useState<InvoiceBusiness | null>(null);
+  const [methods, setMethods] = useState<AvailableMethods>({
+    kaspi: false,
+    halyk: false,
+    freedom: false,
+  });
+
+  const [clientPhone, setClientPhone] = useState("");
+  const [payingProvider, setPayingProvider] = useState<string | null>(null);
+  const [actionError, setActionError] = useState("");
+  const [kaspiOpened, setKaspiOpened] = useState(false);
+
+  const [uploadingReceipt, setUploadingReceipt] = useState(false);
+  const [receiptSuccessUrl, setReceiptSuccessUrl] = useState("");
+
+  const paymentCallbackStatus = searchParams?.get("payment") || "";
+
+  const loadInvoice = useCallback(async () => {
+    if (!rawCode) {
+      setNotFoundError("Счёт не найден");
+      setLoading(false);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/pay/${encodeURIComponent(rawCode)}`, {
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setNotFoundError(json.error || "Счёт не найден или удалён");
+      } else {
+        setInvoice(json.invoice);
+        setBusiness(json.business);
+        setMethods(json.availableMethods || { kaspi: false, halyk: false, freedom: false });
+        if (json.invoice?.clientPhone) {
+          setClientPhone((prev) => prev || json.invoice.clientPhone);
+        }
+        if (json.invoice?.receiptUrl) {
+          setReceiptSuccessUrl(json.invoice.receiptUrl);
+        }
+      }
+    } catch {
+      setNotFoundError("Ошибка загрузки счёта. Проверьте интернет.");
+    } finally {
+      setLoading(false);
+    }
+  }, [rawCode]);
+
+  useEffect(() => {
+    loadInvoice();
+  }, [loadInvoice]);
+
+  const handleStartPay = async (provider: "kaspi" | "halyk" | "freedom") => {
+    if (!invoice || !business) return;
+    setPayingProvider(provider);
+    setActionError("");
+
+    try {
+      const prepRes = await fetch(`/api/pay/${encodeURIComponent(invoice.code)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider,
+          clientPhone: clientPhone.trim(),
+        }),
+      });
+      const prepJson = await prepRes.json();
+
+      if (!prepRes.ok || !prepJson.ok) {
+        setActionError(prepJson.error || "Не удалось подготовить оплату");
+        setPayingProvider(null);
+        return;
+      }
+
+      setInvoice((prev) =>
+        prev
+          ? {
+              ...prev,
+              orderId: prepJson.orderId || prev.orderId,
+              paymentProvider: provider,
+            }
+          : prev
+      );
+
+      if (provider === "kaspi") {
+        setKaspiOpened(true);
+        setPayingProvider(null);
+        if (prepJson.kaspiPayLink) {
+          window.open(prepJson.kaspiPayLink, "_blank", "noopener,noreferrer");
+        }
+        return;
+      }
+
+      const initEndpoint =
+        provider === "halyk"
+          ? "/api/payments/halyk/init"
+          : "/api/payments/freedom/init";
+
+      const initRes = await fetch(initEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: prepJson.orderId,
+          orderCode: prepJson.orderCode,
+        }),
+      });
+      const initJson = await initRes.json();
+
+      if (!initRes.ok || !initJson.ok) {
+        setActionError(initJson.error || "Не удалось открыть окно оплаты банка");
+        setPayingProvider(null);
+        return;
+      }
+
+      if (provider === "freedom" && initJson.redirectUrl) {
+        window.location.href = initJson.redirectUrl;
+        return;
+      }
+
+      if (provider === "halyk" && initJson.scriptUrl && initJson.paymentObject) {
+        await loadExternalScript(initJson.scriptUrl);
+        const win = window as unknown as {
+          halyk?: { pay?: (obj: unknown) => void };
+        };
+        if (win.halyk?.pay) {
+          setPayingProvider(null);
+          win.halyk.pay(initJson.paymentObject);
+          return;
+        }
+        setActionError("Виджет Halyk ePay не загрузился. Обновите страницу.");
+      }
+    } catch {
+      setActionError("Ошибка сети при переходе к оплате.");
+    } finally {
+      setPayingProvider(null);
+    }
+  };
+
+  const handleReceiptUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !invoice || !business) return;
+
+    setUploadingReceipt(true);
+    setActionError("");
+
+    try {
+      let currentOrderId = invoice.orderId;
+      if (!currentOrderId) {
+        const prepRes = await fetch(`/api/pay/${encodeURIComponent(invoice.code)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            provider: "kaspi",
+            clientPhone: clientPhone.trim(),
+          }),
+        });
+        const prepJson = await prepRes.json();
+        if (prepRes.ok && prepJson.orderId) {
+          currentOrderId = prepJson.orderId;
+        }
+      }
+
+      const fd = new FormData();
+      fd.append("file", file);
+      if (currentOrderId) fd.append("orderId", currentOrderId);
+      fd.append("orderCode", invoice.code);
+      fd.append("businessId", business.id);
+
+      const res = await fetch("/api/orders/receipt", {
+        method: "POST",
+        body: fd,
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setActionError(json.error || "Не удалось загрузить чек.");
+      } else {
+        setReceiptSuccessUrl(json.receiptUrl || "uploaded");
+        setInvoice((prev) =>
+          prev
+            ? {
+                ...prev,
+                paymentStatus: "pending_review",
+                receiptUrl: json.receiptUrl || prev.receiptUrl,
+              }
+            : prev
+        );
+      }
+    } catch {
+      setActionError("Ошибка сети при отправке чека.");
+    } finally {
+      setUploadingReceipt(false);
+      e.target.value = "";
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
+        <div className="text-sm font-medium text-[#86868B]">Загружаем счёт на оплату...</div>
+      </div>
+    );
+  }
+
+  if (notFoundError || !invoice || !business) {
+    return (
+      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
+        <div className="max-w-sm w-full bg-white rounded-[24px] border border-[#E5E5EA] p-6 text-center space-y-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <div className="w-11 h-11 rounded-full bg-[#FF3B30]/10 text-[#FF3B30] flex items-center justify-center mx-auto">
+            <AlertCircle className="w-5 h-5" />
+          </div>
+          <div className="text-base font-bold text-[#1D1D1F]">
+            {notFoundError || "Счёт не найден"}
+          </div>
+          <p className="text-xs text-[#86868B] leading-relaxed">
+            Возможно, ссылка устарела или продавец отменил этот счёт. Запросите новую ссылку у продавца.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const isPaid = invoice.paymentStatus === "paid";
+  const isPendingReview = invoice.paymentStatus === "pending_review" || Boolean(receiptSuccessUrl);
+  const hasAnyMethod = methods.kaspi || methods.halyk || methods.freedom;
+  const waDigits = (business.whatsapp || "").replace(/\D/g, "");
+
+  return (
+    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] py-6 px-4 sm:py-10 flex flex-col items-center justify-between">
+      <div className="w-full max-w-[440px] space-y-3.5">
+        {/* 1. COMPANY CARD */}
+        <div className="bg-white rounded-[22px] border border-[#E5E5EA] p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
+          <div className="flex items-center gap-3.5">
+            {business.logoUrl ? (
+              <img
+                src={business.logoUrl}
+                alt={business.name}
+                className="w-12 h-12 rounded-[14px] object-cover border border-[#E5E5EA] shrink-0"
+              />
+            ) : (
+              <div className="w-12 h-12 rounded-[14px] bg-[#1D1D1F] text-white font-bold text-lg flex items-center justify-center shrink-0">
+                {business.name.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-[16px] text-[#1D1D1F] truncate leading-snug">
+                {business.name}
+              </div>
+              <div className="text-xs text-[#86868B] truncate">
+                {[business.city, business.category].filter(Boolean).join(" · ")}
+              </div>
+              {business.workingHours && (
+                <div className="text-[11px] text-[#86868B] mt-0.5 flex items-center gap-1">
+                  <Clock className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{business.workingHours}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {(business.address || waDigits || business.phone) && (
+            <div className="pt-2.5 border-t border-[#E5E5EA]/70 flex flex-wrap items-center gap-2 text-xs">
+              {waDigits && (
+                <a
+                  href={`https://wa.me/${waDigits}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] font-medium transition"
+                >
+                  <span>WhatsApp</span>
+                  <ExternalLink className="w-3 h-3 text-[#86868B]" />
+                </a>
+              )}
+              {business.phone && (
+                <a
+                  href={`tel:${business.phone}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] font-medium transition"
+                >
+                  <Phone className="w-3 h-3 text-[#86868B]" />
+                  <span>{business.phone}</span>
+                </a>
+              )}
+              {business.address && (
+                <a
+                  href={
+                    business.address2gis ||
+                    `https://2gis.kz/search/${encodeURIComponent(
+                      `${business.city} ${business.address}`
+                    )}`
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] font-medium transition max-w-full"
+                >
+                  <MapPin className="w-3 h-3 text-[#86868B] shrink-0" />
+                  <span className="truncate">{business.address}</span>
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 2. INVOICE & PAYMENT CARD */}
+        <div className="bg-white rounded-[24px] border border-[#E5E5EA] p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-5">
+          {/* Header & status */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#86868B]">
+              Счёт {invoice.code}
+            </span>
+            {isPaid ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#34C759]/12 text-[#248A3D] text-xs font-semibold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Оплачено
+              </span>
+            ) : isPendingReview ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-semibold">
+                <Clock className="w-3.5 h-3.5" />
+                Чек на проверке
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F5F7] text-[#1D1D1F] text-xs font-semibold">
+                К оплате
+              </span>
+            )}
+          </div>
+
+          {/* Title & Amount */}
+          <div className="space-y-1.5">
+            <div className="text-[15px] font-semibold text-[#1D1D1F] leading-snug">
+              {invoice.title}
+            </div>
+            {invoice.comment && (
+              <div className="text-xs text-[#86868B] leading-relaxed">
+                {invoice.comment}
+              </div>
+            )}
+            <div className="pt-2 text-[34px] font-bold text-[#1D1D1F] tracking-[-0.03em] leading-none tiyin-price">
+              {formatKZT(invoice.amount)}
+            </div>
+          </div>
+
+          {paymentCallbackStatus === "failed" && !isPaid && (
+            <div className="p-3 rounded-[14px] bg-[#FF3B30]/10 text-[#FF3B30] text-xs font-medium">
+              Оплата не была завершена. Вы можете попробовать ещё раз или выбрать другой способ.
+            </div>
+          )}
+
+          {actionError && (
+            <div className="p-3 rounded-[14px] bg-[#FF3B30]/10 text-[#FF3B30] text-xs font-medium">
+              {actionError}
+            </div>
+          )}
+
+          {isPaid ? (
+            <div className="p-4 rounded-[16px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-1.5 text-center">
+              <div className="w-10 h-10 rounded-full bg-[#34C759]/15 text-[#248A3D] flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div className="text-sm font-bold text-[#1D1D1F]">
+                Оплата подтверждена
+              </div>
+              <p className="text-xs text-[#86868B]">
+                Продавец уже получил уведомление об оплате счёта {invoice.code}.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* COMPACT OPTIONAL PHONE FIELD */}
+              <div className="pt-3 border-t border-[#E5E5EA]/70">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[11px] font-medium text-[#86868B]">
+                    Ваш телефон (необязательно)
+                  </label>
+                  <span className="text-[10px] text-[#86868B]">
+                    для квитанции
+                  </span>
+                </div>
+                <input
+                  type="tel"
+                  value={clientPhone}
+                  onChange={(e) => setClientPhone(e.target.value)}
+                  placeholder="+7 7XX XXX XX XX"
+                  className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                />
+              </div>
+
+              {/* PAYMENT METHODS */}
+              <div className="space-y-2.5">
+                <div className="text-xs font-semibold text-[#1D1D1F]">
+                  Выберите способ оплаты
+                </div>
+
+                {!hasAnyMethod && (
+                  <div className="p-3.5 rounded-[14px] bg-[#F5F5F7] text-xs text-[#86868B]">
+                    Продавец пока не настроил онлайн-оплату в кабинете. Свяжитесь с магазином по контактам выше.
+                  </div>
+                )}
+
+                {methods.halyk && (
+                  <button
+                    type="button"
+                    disabled={payingProvider !== null}
+                    onClick={() => handleStartPay("halyk")}
+                    className="w-full p-3.5 rounded-[16px] bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white flex items-center justify-between gap-3 transition disabled:opacity-50"
+                  >
+                    <div className="flex items-center gap-3 text-left">
+                      <span className="w-9 h-9 rounded-[10px] bg-[#00805F] text-white font-bold text-sm flex items-center justify-center shrink-0">
+                        H
+                      </span>
+                      <div>
+                        <div className="text-sm font-semibold leading-tight">
+                          {payingProvider === "halyk"
+                            ? "Открываем Halyk ePay..."
+                            : "Карта, Apple Pay или Google Pay"}
+                        </div>
+                        <div className="text-[11px] text-white/65 mt-0.5">
+                          Мгновенная онлайн-оплата · Halyk ePay
+                        </div>
+                      </div>
+                    </div>
+                    <CreditCard className="w-4 h-4 text-white/70 shrink-0" />
+                  </button>
+                )}
+
+                {methods.freedom && (
+                  <button
+                    type="button"
+                    disabled={payingProvider !== null}
+                    onClick={() => handleStartPay("freedom")}
+                    className="w-full p-3.5 rounded-[16px] bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white flex items-center justify-between gap-3 transition disabled:opacity-50"
+                  >
+                    <div className="flex items-center gap-3 text-left">
+                      <span className="w-9 h-9 rounded-[10px] bg-[#00B140] text-white font-bold text-sm flex items-center justify-center shrink-0">
+                        F
+                      </span>
+                      <div>
+                        <div className="text-sm font-semibold leading-tight">
+                          {payingProvider === "freedom"
+                            ? "Переходим к оплате..."
+                            : "Карта, Apple Pay или Google Pay"}
+                        </div>
+                        <div className="text-[11px] text-white/65 mt-0.5">
+                          Мгновенная онлайн-оплата · Freedom Pay
+                        </div>
+                      </div>
+                    </div>
+                    <CreditCard className="w-4 h-4 text-white/70 shrink-0" />
+                  </button>
+                )}
+
+                {methods.kaspi && (
+                  <div className="rounded-[16px] border border-[#E5E5EA] bg-[#FBFBFD] p-3.5 space-y-3">
+                    <button
+                      type="button"
+                      disabled={payingProvider !== null}
+                      onClick={() => handleStartPay("kaspi")}
+                      className="w-full py-3 px-4 rounded-[12px] bg-[#F14635] hover:bg-[#D93829] text-white font-semibold text-sm flex items-center justify-center gap-2 transition disabled:opacity-50"
+                    >
+                      <span>
+                        {payingProvider === "kaspi"
+                          ? "Открываем Kaspi..."
+                          : "Оплатить через Kaspi Pay"}
+                      </span>
+                      <ExternalLink className="w-4 h-4" />
+                    </button>
+
+                    <div className="space-y-2">
+                      <div className="text-[11px] text-[#86868B] leading-relaxed">
+                        {kaspiOpened
+                          ? "После оплаты в приложении Kaspi прикрепите чек ниже — продавец сразу получит его в Telegram:"
+                          : "После перевода по кнопке выше прикрепите чек Kaspi (фото или PDF):"}
+                      </div>
+
+                      {receiptSuccessUrl ? (
+                        <div className="p-2.5 rounded-[11px] bg-[#34C759]/12 text-[#248A3D] text-xs font-semibold flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5">
+                            <FileText className="w-4 h-4 shrink-0" />
+                            Чек отправлен продавцу
+                          </span>
+                          <label className="text-[11px] underline cursor-pointer">
+                            Заменить
+                            <input
+                              type="file"
+                              accept="image/*,application/pdf"
+                              onChange={handleReceiptUpload}
+                              className="hidden"
+                            />
+                          </label>
+                        </div>
+                      ) : (
+                        <label className="w-full py-2.5 px-3 rounded-[11px] bg-white hover:bg-[#F5F5F7] border border-dashed border-[#C7C7CC] text-xs font-semibold text-[#1D1D1F] flex items-center justify-center gap-2 cursor-pointer transition">
+                          <Upload className="w-4 h-4 text-[#0071E3]" />
+                          <span>
+                            {uploadingReceipt
+                              ? "Загружаем чек..."
+                              : "Прикрепить чек Kaspi (фото / PDF)"}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf"
+                            disabled={uploadingReceipt}
+                            onChange={handleReceiptUpload}
+                            className="hidden"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* SUBTLE FOOTER */}
+      <div className="mt-6 flex items-center gap-1.5 text-[11px] text-[#86868B]">
+        <ShieldCheck className="w-3.5 h-3.5" />
+        <span>Платёжная страница · TIYIN OS</span>
+      </div>
+    </div>
+  );
+}
