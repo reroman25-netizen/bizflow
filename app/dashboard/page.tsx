@@ -406,6 +406,46 @@ export default function DashboardPage() {
     init();
   }, [router, loadBusinessData]);
 
+  const loadTrackingLinks = useCallback(
+    async (tokenStr: string, periodVal: "today" | "7d" | "30d" | "all") => {
+      if (!tokenStr) return;
+      setTrackingLoading(true);
+      try {
+        const res = await fetch(
+          `/api/dashboard/tracking-links?period=${periodVal}`,
+          {
+            headers: { Authorization: `Bearer ${tokenStr}` },
+          }
+        );
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.links)) {
+            setTrackingLinks(json.links);
+          }
+          if (json.stats) {
+            setVisitStats({
+              totalVisits: Number(json.stats.totalVisits || 0),
+              directCount: Number(json.stats.directCount || 0),
+              qrCount: Number(json.stats.qrCount || 0),
+              customCounts: json.stats.customCounts || {},
+            });
+          }
+        }
+      } catch {
+        // ignore
+      } finally {
+        setTrackingLoading(false);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (activeTab === "settings" && settingsSection === "share" && accessToken) {
+      loadTrackingLinks(accessToken, visitPeriod);
+    }
+  }, [activeTab, settingsSection, accessToken, visitPeriod, loadTrackingLinks]);
+
   const openSettings = (sec: SettingsSection) => {
     setActiveTab("settings");
     setSettingsSection(sec);
@@ -1253,46 +1293,6 @@ export default function DashboardPage() {
       </div>
     );
   }
-
-  const loadTrackingLinks = useCallback(
-    async (tokenStr: string, periodVal: "today" | "7d" | "30d" | "all") => {
-      if (!tokenStr) return;
-      setTrackingLoading(true);
-      try {
-        const res = await fetch(
-          `/api/dashboard/tracking-links?period=${periodVal}`,
-          {
-            headers: { Authorization: `Bearer ${tokenStr}` },
-          }
-        );
-        if (res.ok) {
-          const json = await res.json();
-          if (Array.isArray(json.links)) {
-            setTrackingLinks(json.links);
-          }
-          if (json.stats) {
-            setVisitStats({
-              totalVisits: Number(json.stats.totalVisits || 0),
-              directCount: Number(json.stats.directCount || 0),
-              qrCount: Number(json.stats.qrCount || 0),
-              customCounts: json.stats.customCounts || {},
-            });
-          }
-        }
-      } catch {
-        // ignore
-      } finally {
-        setTrackingLoading(false);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (activeTab === "settings" && settingsSection === "share" && accessToken) {
-      loadTrackingLinks(accessToken, visitPeriod);
-    }
-  }, [activeTab, settingsSection, accessToken, visitPeriod, loadTrackingLinks]);
 
   const handleCreateTrackingLink = async (e: React.FormEvent) => {
     e.preventDefault();
