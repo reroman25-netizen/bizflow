@@ -48,19 +48,16 @@ export async function GET(
       return NextResponse.json({ error: "Счёт не найден или удалён" }, { status: 404 });
     }
 
-    const { data: biz } = await admin
+    const { data: biz, error: bizErr } = await admin
       .from("businesses")
-      .select(
-        "id, name, slug, city, category, tagline, logo_url, phone, whatsapp, telegram, instagram, address, address_2gis, working_hours, kaspi_pay_link, halyk_api_enabled, freedom_api_enabled, brand_color"
-      )
+      .select("*")
       .eq("id", invoice.business_id)
       .maybeSingle();
 
-    if (!biz) {
+    if (bizErr || !biz) {
       return NextResponse.json({ error: "Магазин не найден" }, { status: 404 });
     }
 
-    // Синхронизируем статус из таблицы orders (если банк уже прислал вебхук или загружен чек)
     const { data: linkedOrder } = await admin
       .from("orders")
       .select("id, payment_status, receipt_url, payment_provider, client_phone")
@@ -202,7 +199,7 @@ export async function POST(
     const [bizRes, chanRes] = await Promise.all([
       admin
         .from("businesses")
-        .select("id, name, slug, kaspi_pay_link, halyk_api_enabled, freedom_api_enabled")
+        .select("*")
         .eq("id", invoice.business_id)
         .maybeSingle(),
       admin
@@ -230,7 +227,6 @@ export async function POST(
     const formattedPhone = rawPhone ? normalizeKzPhone(rawPhone) : "";
     let clientId: string | null = invoice.client_id || null;
 
-    // Если клиент указал номер телефона — сохраняем/обновляем его в базе клиентов конкретного бизнеса
     if (formattedPhone) {
       const { data: existingClient } = await admin
         .from("clients")
@@ -277,8 +273,6 @@ export async function POST(
 
     const phoneForOrder = formattedPhone || invoice.client_phone || "Не указан";
 
-    // Создаём или обновляем связанный заказ с order_code = INV-XXXX,
-    // чтобы работали существующие API чеков Kaspi, Halyk/Freedom вебхуки и Telegram-уведомления
     const { data: existingOrder } = await admin
       .from("orders")
       .select("id, notified_at")
@@ -346,7 +340,6 @@ export async function POST(
       })
       .eq("id", invoice.id);
 
-    // Для Kaspi Pay сразу отправляем уведомление в Telegram о выставленном/открытом счёте (ожидает чек)
     if (provider === "kaspi" && !existingOrder?.notified_at) {
       const recipientChatIds = resolveOrderRecipientChatIds(
         chanRes.data?.owner_telegram_chat_id,
