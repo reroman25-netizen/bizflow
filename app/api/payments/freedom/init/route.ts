@@ -88,6 +88,10 @@ export async function POST(req: NextRequest) {
 
     const baseUrl = getBaseUrl(req);
     const encodedSlug = encodeURIComponent(biz.slug);
+    const isInvoice = order.order_code.toUpperCase().startsWith("INV-");
+    const returnBase = isInvoice
+      ? `${baseUrl}/pay/${encodeURIComponent(order.order_code.toUpperCase())}`
+      : `${baseUrl}/${encodedSlug}`;
     const salt = crypto.randomBytes(12).toString("hex");
 
     const params: Record<string, string> = {
@@ -98,10 +102,10 @@ export async function POST(req: NextRequest) {
       pg_description: `Заказ ${order.order_code} — ${biz.name}`,
       pg_salt: salt,
       pg_result_url: `${baseUrl}/api/payments/freedom/webhook`,
-      pg_success_url: `${baseUrl}/${encodedSlug}?payment=success&order=${encodeURIComponent(
+      pg_success_url: `${returnBase}?payment=success&order=${encodeURIComponent(
         order.order_code
       )}&provider=freedom`,
-      pg_failure_url: `${baseUrl}/${encodedSlug}?payment=failed&order=${encodeURIComponent(
+      pg_failure_url: `${returnBase}?payment=failed&order=${encodeURIComponent(
         order.order_code
       )}&provider=freedom`,
       pg_request_method: "POST",
