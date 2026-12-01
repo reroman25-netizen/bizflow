@@ -46,6 +46,7 @@ import {
   Link2,
   BarChart3,
   Receipt,
+  Archive,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -186,26 +187,26 @@ export default function DashboardPage() {
   const [creatingTrackLink, setCreatingTrackLink] = useState(false);
   const [trackLinkError, setTrackLinkError] = useState("");
 
-  // Payment links / Invoices module
-  const [invoices, setInvoices] = useState<
-    {
-      id: string;
-      code: string;
-      title: string;
-      amount: number;
-      comment: string;
-      client_phone: string;
-      payment_provider: string;
-      payment_status: string;
-      receipt_url: string;
-      created_at: string;
-    }[]
-  >([]);
-  const [invoicesLoading, setInvoicesLoading] = useState(false);
+  // Orders archive toggle (latest 10 shown in main list, older in archive)
+  const [showOrdersArchive, setShowOrdersArchive] = useState(false);
+  const [copiedInvoiceCode, setCopiedInvoiceCode] = useState<string | null>(null);
+
+  // Invoice slide customization settings (stored on businesses)
+  const [invShowLogo, setInvShowLogo] = useState(true);
+  const [invShowAddress, setInvShowAddress] = useState(true);
+  const [invShowContacts, setInvShowContacts] = useState(true);
+  const [invShowClientPhone, setInvShowClientPhone] = useState(true);
+  const [invDeliveryEnabled, setInvDeliveryEnabled] = useState(false);
+  const [invShowKaspi, setInvShowKaspi] = useState(true);
+  const [invShowHalyk, setInvShowHalyk] = useState(true);
+  const [invShowFreedom, setInvShowFreedom] = useState(true);
+
+  // Create invoice modal
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [newInvoiceTitle, setNewInvoiceTitle] = useState("");
   const [newInvoiceAmount, setNewInvoiceAmount] = useState("");
   const [newInvoiceComment, setNewInvoiceComment] = useState("");
+  const [newInvoiceDelivery, setNewInvoiceDelivery] = useState(false);
   const [creatingInvoice, setCreatingInvoice] = useState(false);
   const [invoiceFormError, setInvoiceFormError] = useState("");
   const [createdInvoiceResult, setCreatedInvoiceResult] = useState<{
@@ -213,7 +214,6 @@ export default function DashboardPage() {
     title: string;
     amount: number;
   } | null>(null);
-  const [copiedInvoiceCode, setCopiedInvoiceCode] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -298,6 +298,15 @@ export default function DashboardPage() {
       offer_version: (biz as Business).offer_version || "",
     };
     setBusiness(typedBiz);
+    const rawBiz = biz as Record<string, unknown>;
+    setInvShowLogo(rawBiz.invoice_show_logo !== false);
+    setInvShowAddress(rawBiz.invoice_show_address !== false);
+    setInvShowContacts(rawBiz.invoice_show_contacts !== false);
+    setInvShowClientPhone(rawBiz.invoice_show_client_phone !== false);
+    setInvDeliveryEnabled(Boolean(rawBiz.invoice_delivery_enabled));
+    setInvShowKaspi(rawBiz.invoice_show_kaspi !== false);
+    setInvShowHalyk(rawBiz.invoice_show_halyk !== false);
+    setInvShowFreedom(rawBiz.invoice_show_freedom !== false);
 
     const [prodRes, ordRes, cliRes, delivRes] = await Promise.all([
       supabase
@@ -477,32 +486,6 @@ export default function DashboardPage() {
     }
   }, [activeTab, settingsSection, accessToken, visitPeriod, loadTrackingLinks]);
 
-  const loadInvoices = useCallback(async (tokenStr: string) => {
-    if (!tokenStr) return;
-    setInvoicesLoading(true);
-    try {
-      const res = await fetch("/api/dashboard/invoices", {
-        headers: { Authorization: `Bearer ${tokenStr}` },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json.invoices)) {
-          setInvoices(json.invoices);
-        }
-      }
-    } catch {
-      // ignore
-    } finally {
-      setInvoicesLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === "settings" && settingsSection === "payments" && accessToken) {
-      loadInvoices(accessToken);
-    }
-  }, [activeTab, settingsSection, accessToken, loadInvoices]);
-
   const openSettings = (sec: SettingsSection) => {
     setActiveTab("settings");
     setSettingsSection(sec);
@@ -674,6 +657,21 @@ export default function DashboardPage() {
         setPaymentSaveError(json.error || "Не удалось сохранить настройки оплаты.");
         return;
       }
+      const supabase = getSupabaseClient();
+      await supabase
+        .from("businesses")
+        .update({
+          invoice_show_logo: invShowLogo,
+          invoice_show_address: invShowAddress,
+          invoice_show_contacts: invShowContacts,
+          invoice_show_client_phone: invShowClientPhone,
+          invoice_delivery_enabled: invDeliveryEnabled,
+          invoice_show_kaspi: invShowKaspi,
+          invoice_show_halyk: invShowHalyk,
+          invoice_show_freedom: invShowFreedom,
+        })
+        .eq("id", business.id);
+
       const s = json.settings;
       if (s) {
         setBusiness({
@@ -1407,6 +1405,7 @@ export default function DashboardPage() {
     setNewInvoiceTitle("");
     setNewInvoiceAmount("");
     setNewInvoiceComment("");
+    setNewInvoiceDelivery(invDeliveryEnabled);
     setInvoiceFormError("");
     setCreatedInvoiceResult(null);
     setInvoiceModalOpen(true);
@@ -1439,19 +1438,22 @@ export default function DashboardPage() {
           title,
           amount: amountNum,
           comment: newInvoiceComment.trim(),
+          deliveryEnabled: newInvoiceDelivery,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.invoice) {
         setInvoiceFormError(json.error || "Не удалось создать счёт");
       } else {
-        setInvoices((prev) => [json.invoice, ...prev]);
         setCreatedInvoiceResult({
           code: json.invoice.code,
           title: json.invoice.title,
           amount: Number(json.invoice.amount),
         });
         showNotice(`Счёт ${json.invoice.code} создан`);
+        if (userId) {
+          loadBusinessData(userId);
+        }
       }
     } catch {
       setInvoiceFormError("Ошибка сети при создании счёта");
@@ -1460,18 +1462,19 @@ export default function DashboardPage() {
     }
   };
 
-  const handleDeleteInvoice = async (invoiceId: string) => {
+  const handleDeleteInvoiceByCode = async (orderId: string, invoiceCode: string) => {
     if (!accessToken) return;
     try {
       const res = await fetch(
-        `/api/dashboard/invoices?id=${encodeURIComponent(invoiceId)}`,
+        `/api/dashboard/invoices?code=${encodeURIComponent(invoiceCode)}`,
         {
           method: "DELETE",
           headers: { Authorization: `Bearer ${accessToken}` },
         }
       );
       if (res.ok) {
-        setInvoices((prev) => prev.filter((item) => item.id !== invoiceId));
+        setOrders((prev) => prev.filter((o) => o.id !== orderId));
+        showNotice(`Счёт ${invoiceCode} удалён`);
       }
     } catch {
       // ignore
@@ -2100,38 +2103,84 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            {ordersSubTab === "orders" ? (
+            {ordersSubTab === "orders" ? (() => {
+              const visibleOrdersList = showOrdersArchive
+                ? filteredOrders.slice(10)
+                : filteredOrders.slice(0, 10);
+              const archivedOrdersCount = Math.max(0, filteredOrders.length - 10);
+
+              return (
               <>
-                <div className="flex flex-wrap gap-2">
-                  {[
-                    { id: "all", label: "Все" },
-                    { id: "web", label: "Витрина" },
-                    { id: "whatsapp", label: "WhatsApp" },
-                    { id: "instagram", label: "Instagram" },
-                    { id: "telegram", label: "Telegram" },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setOrderSourceFilter(f.id)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tiyin-press ${
-                        orderSourceFilter === f.id
-                          ? "bg-[#1D1D1F] text-white"
-                          : "bg-white border border-[#E5E5EA] text-[#1D1D1F] hover:bg-[#F5F5F7]"
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { id: "all", label: "Все" },
+                      { id: "invoice", label: "Счета" },
+                      { id: "web", label: "Витрина" },
+                      { id: "whatsapp", label: "WhatsApp" },
+                      { id: "instagram", label: "Instagram" },
+                      { id: "telegram", label: "Telegram" },
+                    ].map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          setOrderSourceFilter(f.id);
+                          setShowOrdersArchive(false);
+                        }}
+                        className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tiyin-press ${
+                          orderSourceFilter === f.id
+                            ? "bg-[#1D1D1F] text-white"
+                            : "bg-white border border-[#E5E5EA] text-[#1D1D1F] hover:bg-[#F5F5F7]"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowOrdersArchive((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition tiyin-press ${
+                      showOrdersArchive
+                        ? "bg-[#0071E3] text-white border-[#0071E3]"
+                        : "bg-white text-[#1D1D1F] border-[#E5E5EA] hover:bg-[#F5F5F7]"
+                    }`}
+                  >
+                    <Archive className="w-3.5 h-3.5" />
+                    <span>
+                      {showOrdersArchive
+                        ? "Последние 10"
+                        : `Архив (${archivedOrdersCount})`}
+                    </span>
+                  </button>
                 </div>
 
-                {filteredOrders.length === 0 ? (
+                {showOrdersArchive && (
+                  <div className="px-4 py-2.5 rounded-[14px] bg-white border border-[#E5E5EA] flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#86868B]">
+                      Архив заказов (все заказы и счета старше последних 10)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowOrdersArchive(false)}
+                      className="font-semibold text-[#0071E3] hover:underline shrink-0"
+                    >
+                      ← К последним 10
+                    </button>
+                  </div>
+                )}
+
+                {visibleOrdersList.length === 0 ? (
                   <div className="bg-white p-8 rounded-[24px] border border-[#E9ECF1] text-center text-sm text-[#858B98] font-medium shadow-tiyin-card">
-                    Заказов в этом разделе пока нет.
+                    {showOrdersArchive
+                      ? "В архиве пока пусто — сюда попадают заказы после первых 10."
+                      : "Заказов в этом разделе пока нет."}
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {filteredOrders.map((ord) => {
+                    {visibleOrdersList.map((ord) => {
                       const src = SOURCE_LABELS[ord.source || "web"] || SOURCE_LABELS.web;
                       const isKaspi =
                         ord.payment_provider === "kaspi" ||
@@ -2205,9 +2254,49 @@ export default function DashboardPage() {
                                   </span>
                                 )}
                               </div>
+                              {ord.delivery_address && (
+                                <div className="text-xs font-semibold text-[#1D1D1F]">
+                                  Адрес доставки: {ord.delivery_address}
+                                </div>
+                              )}
                               {ord.comment && (
                                 <div className="text-xs text-slate-500">
-                                  Комментарий / адрес: {ord.comment}
+                                  Комментарий: {ord.comment}
+                                </div>
+                              )}
+                              {ord.source === "invoice" && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(`${origin}/pay/${ord.order_code}`);
+                                      setCopiedInvoiceCode(ord.order_code);
+                                      setTimeout(() => setCopiedInvoiceCode(null), 2000);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[11px] font-semibold text-[#1D1D1F]"
+                                  >
+                                    {copiedInvoiceCode === ord.order_code ? (
+                                      <>
+                                        <Check className="w-3 h-3 text-[#34C759]" />
+                                        <span className="text-[#248A3D]">Ссылка скопирована</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3 text-[#86868B]" />
+                                        <span>Ссылка на счёт</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  {payStatus !== "paid" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteInvoiceByCode(ord.id, ord.order_code)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-[11px] font-medium text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>Удалить счёт</span>
+                                    </button>
+                                  )}
                                 </div>
                               )}
                               <div className="text-sm text-slate-700 pt-1">
@@ -2435,7 +2524,8 @@ export default function DashboardPage() {
                   </div>
                 </div>
               </>
-            ) : (
+              );
+            })() : (
               /* SUB-TAB: CLIENTS DATABASE */
               <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-x-auto">
                 <table className="w-full text-left text-sm">
@@ -3433,16 +3523,16 @@ export default function DashboardPage() {
               </form>
             )}
 
-            {/* SUB-SECTION: PAYMENTS (INVOICES + KASPI + HALYK EPAY + FREEDOM PAY) */}
+            {/* SUB-SECTION: PAYMENTS & INVOICE SLIDE SETTINGS */}
             {settingsSection === "payments" && (
-              <div className="space-y-5 max-w-2xl">
+              <form onSubmit={handleSavePaymentSettings} className="space-y-4 max-w-2xl">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h1 className="text-2xl font-bold text-[#1D1D1F]">
-                      Подключение оплаты и счета
+                      Подключение оплаты
                     </h1>
                     <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
-                      Выставляйте счета по ссылке для WhatsApp и настраивайте приём платежей напрямую на ваш счёт.
+                      Настройте приём платежей и внешний вид страницы счёта для клиентов из WhatsApp.
                     </p>
                   </div>
                   <button
@@ -3455,143 +3545,156 @@ export default function DashboardPage() {
                   </button>
                 </div>
 
-                {/* INVOICES / PAYMENT LINKS HISTORY */}
-                <div className="bg-white p-5 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-9 h-9 rounded-[11px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
-                        <Receipt className="w-4 h-4" />
-                      </span>
-                      <div>
-                        <div className="font-semibold text-sm text-[#1D1D1F]">
-                          Счета на оплату по ссылке ({invoices.length})
-                        </div>
-                        <div className="text-xs text-[#86868B]">
-                          Отправляйте клиенту в WhatsApp или Instagram — способы оплаты подтягиваются автоматически
-                        </div>
+                {/* INVOICE SLIDE CONSTRUCTOR */}
+                <div className="bg-white p-5 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+                  <div className="flex items-start gap-3">
+                    <span className="w-9 h-9 rounded-[11px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
+                      <Receipt className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <div className="font-semibold text-sm text-[#1D1D1F]">
+                        Настройка страницы счёта для клиента
+                      </div>
+                      <div className="text-xs text-[#86868B] mt-0.5">
+                        Выберите, какие банки, контакты и поля увидит клиент, когда откроет ссылку на оплату
                       </div>
                     </div>
                   </div>
 
-                  {invoicesLoading ? (
-                    <div className="py-4 text-center text-xs text-[#86868B]">
-                      Загружаем счета...
+                  {/* Banks shown on invoice */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                      Способы оплаты на странице счёта
                     </div>
-                  ) : invoices.length === 0 ? (
-                    <div className="p-4 rounded-[14px] bg-[#F5F5F7] text-xs text-[#86868B] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <span>
-                        Выставленных счетов пока нет. Создайте ссылку на оплату для клиента в переписке.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={openCreateInvoiceModal}
-                        className="px-3.5 py-2 rounded-full bg-white border border-[#E5E5EA] text-[#1D1D1F] font-semibold shrink-0 hover:bg-[#FAFAFC]"
-                      >
-                        Создать первый счёт
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="rounded-[16px] border border-[#E5E5EA] divide-y divide-[#E5E5EA]/70 overflow-hidden">
-                      {invoices.map((inv) => {
-                        const payUrl = `${origin}/pay/${inv.code}`;
-                        const isCopied = copiedInvoiceCode === inv.code;
-                        return (
-                          <div
-                            key={inv.id}
-                            className="p-3.5 sm:px-4 bg-[#FBFBFD] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                          >
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-xs font-bold text-[#1D1D1F]">
-                                  {inv.code}
-                                </span>
-                                {inv.payment_status === "paid" ? (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#34C759]/12 text-[#248A3D] text-[10px] font-semibold">
-                                    Оплачено
-                                    {inv.payment_provider === "halyk"
-                                      ? " · Halyk ePay"
-                                      : inv.payment_provider === "freedom"
-                                      ? " · Freedom Pay"
-                                      : ""}
-                                  </span>
-                                ) : inv.payment_status === "pending_review" ? (
-                                  <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-[10px] font-semibold">
-                                    Чек Kaspi на проверке
-                                  </span>
-                                ) : (
-                                  <span className="px-2 py-0.5 rounded-full bg-[#E5E5EA]/80 text-[#424245] text-[10px] font-semibold">
-                                    Ожидает оплаты
-                                  </span>
-                                )}
-                                <span className="text-xs font-bold text-[#1D1D1F] tiyin-price">
-                                  · {formatKZT(inv.amount)}
-                                </span>
-                              </div>
-                              <div className="text-xs font-medium text-[#1D1D1F] truncate">
-                                {inv.title}
-                              </div>
-                              <div className="text-[11px] text-[#86868B] flex flex-wrap items-center gap-2">
-                                <span>{formatDate(inv.created_at)}</span>
-                                {inv.client_phone && (
-                                  <span className="font-medium text-[#1D1D1F]">
-                                    • Тел: {inv.client_phone}
-                                  </span>
-                                )}
-                                {inv.receipt_url && (
-                                  <a
-                                    href={inv.receipt_url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="text-[#0071E3] font-semibold hover:underline"
-                                  >
-                                    Открыть чек ↗
-                                  </a>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigator.clipboard.writeText(payUrl);
-                                  setCopiedInvoiceCode(inv.code);
-                                  setTimeout(() => setCopiedInvoiceCode(null), 2000);
-                                }}
-                                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-[10px] bg-white hover:bg-[#F5F5F7] border border-[#E5E5EA] text-xs font-semibold text-[#1D1D1F]"
-                              >
-                                {isCopied ? (
-                                  <>
-                                    <Check className="w-3.5 h-3.5 text-[#34C759]" />
-                                    <span className="text-[#248A3D]">Скопировано</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="w-3.5 h-3.5 text-[#86868B]" />
-                                    <span>Ссылка</span>
-                                  </>
-                                )}
-                              </button>
-
-                              {inv.payment_status !== "paid" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteInvoice(inv.id)}
-                                  title="Удалить счёт"
-                                  className="p-2 rounded-[10px] text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
-                            </div>
+                    <div className="grid sm:grid-cols-3 gap-2">
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Kaspi Pay</div>
+                          <div className="text-[10px] text-[#86868B]">
+                            {business.kaspi_pay_link?.trim() ? "Подключён" : "Не настроен"}
                           </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowKaspi}
+                          onChange={(e) => setInvShowKaspi(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
 
-                <form onSubmit={handleSavePaymentSettings} className="space-y-4">
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Halyk ePay</div>
+                          <div className="text-[10px] text-[#86868B]">
+                            {halykApiEnabled ? "Apple / Google Pay" : "Не настроен"}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowHalyk}
+                          onChange={(e) => setInvShowHalyk(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Freedom Pay</div>
+                          <div className="text-[10px] text-[#86868B]">
+                            {freedomApiEnabled ? "Apple / Google Pay" : "Не настроен"}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowFreedom}
+                          onChange={(e) => setInvShowFreedom(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Card blocks & fields */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                      Блоки и поля в счёте
+                    </div>
+                    <div className="rounded-[14px] border border-[#E5E5EA] divide-y divide-[#E5E5EA]/70 overflow-hidden">
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Логотип компании</div>
+                          <div className="text-[11px] text-[#86868B]">Показывать аватар бренда в шапке счёта</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowLogo}
+                          onChange={(e) => setInvShowLogo(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Адрес и 2ГИС компании</div>
+                          <div className="text-[11px] text-[#86868B]">Отключите, если работаете онлайн или на выезд</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowAddress}
+                          onChange={(e) => setInvShowAddress(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Телефон и WhatsApp продавца</div>
+                          <div className="text-[11px] text-[#86868B]">Кнопки быстрой связи с вами внутри счёта</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowContacts}
+                          onChange={(e) => setInvShowContacts(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Поле телефона клиента</div>
+                          <div className="text-[11px] text-[#86868B]">Для квитанции и сохранения клиента в вашу базу</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowClientPhone}
+                          onChange={(e) => setInvShowClientPhone(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">
+                            Доставка и адрес клиента
+                          </div>
+                          <div className="text-[11px] text-[#86868B]">
+                            Тариф из «Настройки → Доставка»:{" "}
+                            <strong className="text-[#1D1D1F]">
+                              {evaluateClientDelivery({ ...business, delivery_enabled: true }, 0).shortBadge || "Бесплатно"}
+                            </strong>
+                            {business.delivery_api_enabled ? " · Яндекс Доставка" : ""}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invDeliveryEnabled}
+                          onChange={(e) => setInvDeliveryEnabled(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
 
                 {/* Why Online API Payments Banner */}
                 <div className="rounded-3xl bg-gradient-to-br from-neutral-950 to-slate-900 text-white p-5 shadow-sm space-y-2.5">
@@ -3982,7 +4085,6 @@ export default function DashboardPage() {
                   {savingPayments ? "Сохраняем..." : "Сохранить настройки оплаты"}
                 </button>
               </form>
-              </div>
             )}
 
             {/* SUB-SECTION: YANDEX DELIVERY (BYOK) */}
@@ -4449,7 +4551,7 @@ export default function DashboardPage() {
                   Счёт на оплату по ссылке
                 </div>
                 <div className="text-xs text-[#86868B]">
-                  Отправьте клиенту в WhatsApp или Instagram
+                  Счёт сразу появится в «Заказах» с пометкой «Счёт»
                 </div>
               </div>
               <button
@@ -4531,7 +4633,7 @@ export default function DashboardPage() {
               <form onSubmit={handleCreateInvoice} className="p-5 space-y-4">
                 {!hasPaymentConfigured && (
                   <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-xs text-amber-950">
-                    Подключите Kaspi Pay, Halyk ePay или Freedom Pay в разделе «Настройки → Оплата», чтобы клиент смог оплатить счёт.
+                    Подключите Kaspi Pay, Halyk ePay или Freedom Pay в разделе «Настройки → Подключение оплаты», чтобы клиент смог оплатить счёт.
                   </div>
                 )}
 
@@ -4543,7 +4645,7 @@ export default function DashboardPage() {
                     type="text"
                     value={newInvoiceTitle}
                     onChange={(e) => setNewInvoiceTitle(e.target.value)}
-                    placeholder="Например: Замена масла + фильтр"
+                    placeholder="Например: Пицца Пепперони или Замена масла"
                     maxLength={140}
                     className="w-full px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
                   />
@@ -4582,6 +4684,29 @@ export default function DashboardPage() {
                   />
                 </div>
 
+                <label className="p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-semibold text-[#1D1D1F]">
+                      Запросить адрес доставки у клиента
+                    </div>
+                    <div className="text-[11px] text-[#86868B]">
+                      Стоимость:{" "}
+                      <strong className="text-[#1D1D1F]">
+                        {evaluateClientDelivery(
+                          { ...business, delivery_enabled: true },
+                          Math.round(Number(newInvoiceAmount || 0))
+                        ).shortBadge || "Бесплатно"}
+                      </strong>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={newInvoiceDelivery}
+                    onChange={(e) => setNewInvoiceDelivery(e.target.checked)}
+                    className="w-4 h-4 accent-[#0071E3]"
+                  />
+                </label>
+
                 <div>
                   <label className="text-xs font-medium text-[#86868B] block mb-1">
                     Комментарий (необязательно)
@@ -4590,7 +4715,7 @@ export default function DashboardPage() {
                     type="text"
                     value={newInvoiceComment}
                     onChange={(e) => setNewInvoiceComment(e.target.value)}
-                    placeholder="Например: Заказ из WhatsApp, самовывоз"
+                    placeholder="Например: Заказ из WhatsApp"
                     maxLength={250}
                     className="w-full px-3.5 py-2 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-xs text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
                   />
