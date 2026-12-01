@@ -249,9 +249,12 @@ export default function DashboardPage() {
   // Live sound & PWA Web Push notifications
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [liveAlertBanner, setLiveAlertBanner] = useState<{
+    badge: string;
     title: string;
     subtitle: string;
+    itemsPreview?: string;
     orderId?: string;
+    createdAtLabel?: string;
   } | null>(null);
   const [pushSupported, setPushSupported] = useState(false);
   const [pushPermission, setPushPermission] = useState<NotificationPermission>("default");
@@ -645,6 +648,13 @@ export default function DashboardPage() {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {});
       const onSwMessage = (event: MessageEvent) => {
         if (event.data?.type === "TIYIN_PUSH_RECEIVED") {
+          const p = event.data?.payload || {};
+          setLiveAlertBanner({
+            badge: "TIYIN OS",
+            title: String(p.title || "Новое уведомление в кабинете"),
+            subtitle: String(p.body || "Откройте раздел «Заказы» для просмотра"),
+            createdAtLabel: "сейчас",
+          });
           playOrderChime();
           if (userId) {
             loadBusinessData(userId);
@@ -658,13 +668,52 @@ export default function DashboardPage() {
     }
   }, [playOrderChime, userId, loadBusinessData]);
 
+  // Auto-hide floating top notification banner after 12 seconds
+  useEffect(() => {
+    if (!liveAlertBanner) return;
+    const t = window.setTimeout(() => {
+      setLiveAlertBanner(null);
+    }, 12000);
+    return () => window.clearTimeout(t);
+  }, [liveAlertBanner]);
+
+  const fireSystemBannerNotification = useCallback(
+    async (title: string, body: string, tag: string) => {
+      if (typeof window === "undefined" || !("Notification" in window)) return;
+      if (Notification.permission !== "granted") return;
+      try {
+        if ("serviceWorker" in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration("/");
+          if (reg && "showNotification" in reg) {
+            await reg.showNotification(title, {
+              body,
+              icon: "/tiyin-mark-light.png",
+              badge: "/tiyin-mark-light.png",
+              tag,
+              data: { url: "/dashboard?tab=orders" },
+            });
+            return;
+          }
+        }
+        new Notification(title, {
+          body,
+          icon: "/tiyin-mark-light.png",
+          tag,
+        });
+      } catch {
+        // ignore system notification errors
+      }
+    },
+    []
+  );
+
   useEffect(() => {
     if (accessToken && business?.id) {
       loadPushSettings(accessToken);
     }
   }, [accessToken, business?.id, loadPushSettings]);
 
-  // Live Orders & Payments sync (Supabase Realtime + 15s background check + sound chime)
+  // Live Orders & Payments sync (Supabase Realtime + 15s background check + sound chime + banner)
   useEffect(() => {
     if (!business?.id) return;
     const supabase = getSupabaseClient();
@@ -672,30 +721,48 @@ export default function DashboardPage() {
     const processIncomingOrders = (latestList: Order[]) => {
       if (!ordersSnapshotReadyRef.current) return;
       const snap = knownOrdersSnapshotRef.current;
-      let alertToShow: { title: string; subtitle: string; orderId?: string } | null = null;
+      let alertToShow: {
+        badge: string;
+        title: string;
+        subtitle: string;
+        itemsPreview?: string;
+        orderId?: string;
+        createdAtLabel?: string;
+        tag: string;
+      } | null = null;
 
       for (const ord of latestList) {
         const prev = snap.get(ord.id);
         const curPay = ord.payment_status || "unpaid";
         const curReceipt = ord.receipt_url || "";
+        const itemsText = Array.isArray(ord.items)
+          ? ord.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")
+          : "";
 
         if (!prev) {
           snap.set(ord.id, { paymentStatus: curPay, receiptUrl: curReceipt });
+          const isInvoice = ord.source === "invoice";
           alertToShow = {
-            title: `${ord.source === "invoice" ? "Новый счёт" : "Новый заказ"} ${ord.order_code} · ${formatKZT(ord.total_price)}`,
+            badge: isInvoice ? "Счёт по ссылке" : "Новый заказ",
+            title: `${ord.order_code} · ${formatKZT(ord.total_price)}`,
             subtitle: `${ord.client_name} • ${ord.client_phone}`,
+            itemsPreview: itemsText,
             orderId: ord.id,
+            createdAtLabel: "сейчас",
+            tag: `live-order-${ord.id}`,
           };
         } else {
           const becamePaid = prev.paymentStatus !== "paid" && curPay === "paid";
           const gotReceipt = !prev.receiptUrl && Boolean(curReceipt);
           if (becamePaid || gotReceipt) {
             alertToShow = {
-              title: becamePaid
-                ? `Оплата подтверждена · ${ord.order_code} (${formatKZT(ord.total_price)})`
-                : `Получен чек Kaspi · ${ord.order_code} (${formatKZT(ord.total_price)})`,
+              badge: becamePaid ? "Оплата подтверждена" : "Чек Kaspi Pay",
+              title: `${ord.order_code} · ${formatKZT(ord.total_price)}`,
               subtitle: `${ord.client_name} • ${ord.client_phone}`,
+              itemsPreview: itemsText,
               orderId: ord.id,
+              createdAtLabel: "сейчас",
+              tag: `live-pay-${ord.id}-${curPay}-${Boolean(curReceipt)}`,
             };
           }
           snap.set(ord.id, { paymentStatus: curPay, receiptUrl: curReceipt });
@@ -704,8 +771,22 @@ export default function DashboardPage() {
 
       if (alertToShow) {
         setOrders(latestList);
-        setLiveAlertBanner(alertToShow);
+        setLiveAlertBanner({
+          badge: alertToShow.badge,
+          title: alertToShow.title,
+          subtitle: alertToShow.subtitle,
+          itemsPreview: alertToShow.itemsPreview,
+          orderId: alertToShow.orderId,
+          createdAtLabel: alertToShow.createdAtLabel,
+        });
         playOrderChime();
+        fireSystemBannerNotification(
+          `${alertToShow.badge}: ${alertToShow.title}`,
+          alertToShow.itemsPreview
+            ? `${alertToShow.subtitle} — ${alertToShow.itemsPreview}`
+            : alertToShow.subtitle,
+          alertToShow.tag
+        );
       }
     };
 
@@ -748,7 +829,7 @@ export default function DashboardPage() {
       window.clearInterval(intervalId);
       supabase.removeChannel(channel);
     };
-  }, [business?.id, playOrderChime]);
+  }, [business?.id, playOrderChime, fireSystemBannerNotification]);
 
   const loadTrackingLinks = useCallback(
     async (tokenStr: string, periodVal: "today" | "7d" | "30d" | "all") => {
@@ -2169,41 +2250,72 @@ export default function DashboardPage() {
         </div>
       </header>
 
+      {/* FLOATING WHATSAPP / iOS-STYLE TOP HEADS-UP NOTIFICATION BANNER */}
+      {liveAlertBanner && (
+        <div
+          style={{ top: "max(12px, env(safe-area-inset-top))" }}
+          className="fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-full sm:max-w-[430px] z-[120]"
+        >
+          <div
+            onClick={() => {
+              setActiveTab("orders");
+              setOrdersSubTab("orders");
+              setLiveAlertBanner(null);
+            }}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                setActiveTab("orders");
+                setOrdersSubTab("orders");
+                setLiveAlertBanner(null);
+              }
+            }}
+            className="w-full text-left bg-[#1C1C1E]/95 backdrop-blur-2xl text-white p-3.5 rounded-[22px] border border-white/15 shadow-[0_18px_40px_rgba(0,0,0,0.32)] flex items-start gap-3 cursor-pointer active:scale-[0.99] transition"
+          >
+            <div className="w-10 h-10 rounded-[12px] bg-[#34C759] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+              <BellRing className="w-5 h-5" />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#34C759]">
+                  {liveAlertBanner.badge}
+                </span>
+                <span className="text-[11px] text-white/50 shrink-0">
+                  {liveAlertBanner.createdAtLabel || "сейчас"}
+                </span>
+              </div>
+              <div className="text-[14px] font-bold text-white leading-snug truncate mt-0.5">
+                {liveAlertBanner.title}
+              </div>
+              <div className="text-xs text-white/80 truncate mt-0.5">
+                {liveAlertBanner.subtitle}
+              </div>
+              {liveAlertBanner.itemsPreview && (
+                <div className="text-[11px] text-white/55 truncate mt-0.5">
+                  {liveAlertBanner.itemsPreview}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setLiveAlertBanner(null);
+              }}
+              aria-label="Закрыть уведомление"
+              className="p-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white/75 hover:text-white shrink-0 transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* MAIN CONTENT AREA */}
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 pt-5 pb-28 md:py-8 md:px-8">
-        {liveAlertBanner && (
-          <div className="mb-4 bg-[#1D1D1F] text-white px-4 py-3.5 rounded-[18px] flex items-center justify-between gap-3 shadow-lg">
-            <div className="flex items-center gap-3 min-w-0">
-              <span className="w-9 h-9 rounded-full bg-[#34C759]/20 text-[#34C759] flex items-center justify-center shrink-0">
-                <BellRing className="w-4 h-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-bold truncate">{liveAlertBanner.title}</div>
-                <div className="text-xs text-white/70 truncate">{liveAlertBanner.subtitle}</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("orders");
-                  setOrdersSubTab("orders");
-                  setLiveAlertBanner(null);
-                }}
-                className="px-3 py-1.5 rounded-full bg-white text-[#1D1D1F] text-xs font-bold hover:bg-white/90 transition"
-              >
-                Открыть
-              </button>
-              <button
-                type="button"
-                onClick={() => setLiveAlertBanner(null)}
-                className="p-1.5 rounded-full text-white/60 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
 
         {saveNotice && (
           <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-4 py-3 rounded-2xl flex items-center gap-2 shadow-sm">
@@ -2960,11 +3072,25 @@ export default function DashboardPage() {
 
                     <button
                       type="button"
-                      onClick={() => playOrderChime(true)}
+                      onClick={() => {
+                        playOrderChime(true);
+                        setLiveAlertBanner({
+                          badge: "Новый заказ",
+                          title: "ORD-4812 · 12 500 ₸",
+                          subtitle: "Пример уведомления в кабинете",
+                          itemsPreview: "Так будет всплывать каждый новый заказ и оплата",
+                          createdAtLabel: "сейчас",
+                        });
+                        fireSystemBannerNotification(
+                          "Новый заказ ORD-4812 · 12 500 ₸",
+                          "Так будет приходить уведомление о заказе на экран",
+                          `preview-${Date.now()}`
+                        );
+                      }}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold transition"
                     >
                       <Volume2 className="w-3.5 h-3.5 text-[#86868B]" />
-                      <span>Проверить звук</span>
+                      <span>Проверить звук и баннер</span>
                     </button>
                   </div>
 
