@@ -13,6 +13,8 @@ import {
   ShieldCheck,
   Upload,
   AlertCircle,
+  Truck,
+  Store,
 } from "lucide-react";
 
 interface InvoiceData {
@@ -26,6 +28,9 @@ interface InvoiceData {
   paymentStatus: string;
   receiptUrl: string;
   orderId: string;
+  deliveryMethod: string;
+  deliveryFee: number;
+  deliveryAddress: string;
   createdAt: string;
   paidAt: string | null;
 }
@@ -47,6 +52,17 @@ interface InvoiceBusiness {
   workingHours: string;
   kaspiPayLink: string;
   brandColor: string;
+}
+
+interface SlideConfig {
+  showLogo: boolean;
+  showAddress: boolean;
+  showContacts: boolean;
+  showClientPhone: boolean;
+  deliveryEnabled: boolean;
+  deliveryFee: number;
+  deliveryIsFree: boolean;
+  deliveryLabel: string;
 }
 
 interface AvailableMethods {
@@ -89,6 +105,16 @@ export default function InvoicePaymentPage() {
   const [notFoundError, setNotFoundError] = useState("");
   const [invoice, setInvoice] = useState<InvoiceData | null>(null);
   const [business, setBusiness] = useState<InvoiceBusiness | null>(null);
+  const [slideConfig, setSlideConfig] = useState<SlideConfig>({
+    showLogo: true,
+    showAddress: true,
+    showContacts: true,
+    showClientPhone: true,
+    deliveryEnabled: false,
+    deliveryFee: 0,
+    deliveryIsFree: true,
+    deliveryLabel: "Бесплатно",
+  });
   const [methods, setMethods] = useState<AvailableMethods>({
     kaspi: false,
     halyk: false,
@@ -96,6 +122,8 @@ export default function InvoicePaymentPage() {
   });
 
   const [clientPhone, setClientPhone] = useState("");
+  const [deliveryMethod, setDeliveryMethod] = useState<"Самовывоз" | "Доставка курьером">("Самовывоз");
+  const [deliveryAddress, setDeliveryAddress] = useState("");
   const [payingProvider, setPayingProvider] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [kaspiOpened, setKaspiOpened] = useState(false);
@@ -121,9 +149,18 @@ export default function InvoicePaymentPage() {
       } else {
         setInvoice(json.invoice);
         setBusiness(json.business);
+        if (json.slideConfig) {
+          setSlideConfig(json.slideConfig);
+        }
         setMethods(json.availableMethods || { kaspi: false, halyk: false, freedom: false });
         if (json.invoice?.clientPhone) {
           setClientPhone((prev) => prev || json.invoice.clientPhone);
+        }
+        if (json.invoice?.deliveryMethod === "Доставка курьером") {
+          setDeliveryMethod("Доставка курьером");
+        }
+        if (json.invoice?.deliveryAddress) {
+          setDeliveryAddress((prev) => prev || json.invoice.deliveryAddress);
         }
         if (json.invoice?.receiptUrl) {
           setReceiptSuccessUrl(json.invoice.receiptUrl);
@@ -140,8 +177,23 @@ export default function InvoicePaymentPage() {
     loadInvoice();
   }, [loadInvoice]);
 
+  const activeDeliveryFee =
+    slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
+      ? Number(slideConfig.deliveryFee || 0)
+      : 0;
+  const grandTotal = (invoice?.amount || 0) + activeDeliveryFee;
+
   const handleStartPay = async (provider: "kaspi" | "halyk" | "freedom") => {
     if (!invoice || !business) return;
+    if (
+      slideConfig.deliveryEnabled &&
+      deliveryMethod === "Доставка курьером" &&
+      !deliveryAddress.trim()
+    ) {
+      setActionError("Укажите адрес доставки (улицу и номер дома).");
+      return;
+    }
+
     setPayingProvider(provider);
     setActionError("");
 
@@ -151,7 +203,12 @@ export default function InvoicePaymentPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider,
-          clientPhone: clientPhone.trim(),
+          clientPhone: slideConfig.showClientPhone ? clientPhone.trim() : "",
+          deliveryMethod: slideConfig.deliveryEnabled ? deliveryMethod : "Счёт на оплату",
+          deliveryAddress:
+            slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
+              ? deliveryAddress.trim()
+              : "",
         }),
       });
       const prepJson = await prepRes.json();
@@ -168,6 +225,12 @@ export default function InvoicePaymentPage() {
               ...prev,
               orderId: prepJson.orderId || prev.orderId,
               paymentProvider: provider,
+              deliveryMethod: slideConfig.deliveryEnabled ? deliveryMethod : prev.deliveryMethod,
+              deliveryFee: activeDeliveryFee,
+              deliveryAddress:
+                slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
+                  ? deliveryAddress.trim()
+                  : "",
             }
           : prev
       );
@@ -230,25 +293,35 @@ export default function InvoicePaymentPage() {
     const file = e.target.files?.[0];
     if (!file || !invoice || !business) return;
 
+    if (
+      slideConfig.deliveryEnabled &&
+      deliveryMethod === "Доставка курьером" &&
+      !deliveryAddress.trim()
+    ) {
+      setActionError("Сначала укажите адрес доставки, затем прикрепите чек.");
+      e.target.value = "";
+      return;
+    }
+
     setUploadingReceipt(true);
     setActionError("");
 
     try {
-      let currentOrderId = invoice.orderId;
-      if (!currentOrderId) {
-        const prepRes = await fetch(`/api/pay/${encodeURIComponent(invoice.code)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            provider: "kaspi",
-            clientPhone: clientPhone.trim(),
-          }),
-        });
-        const prepJson = await prepRes.json();
-        if (prepRes.ok && prepJson.orderId) {
-          currentOrderId = prepJson.orderId;
-        }
-      }
+      const prepRes = await fetch(`/api/pay/${encodeURIComponent(invoice.code)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider: "kaspi",
+          clientPhone: slideConfig.showClientPhone ? clientPhone.trim() : "",
+          deliveryMethod: slideConfig.deliveryEnabled ? deliveryMethod : "Счёт на оплату",
+          deliveryAddress:
+            slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
+              ? deliveryAddress.trim()
+              : "",
+        }),
+      });
+      const prepJson = await prepRes.json();
+      const currentOrderId = prepJson.orderId || invoice.orderId;
 
       const fd = new FormData();
       fd.append("file", file);
@@ -313,6 +386,9 @@ export default function InvoicePaymentPage() {
   const isPendingReview = invoice.paymentStatus === "pending_review" || Boolean(receiptSuccessUrl);
   const hasAnyMethod = methods.kaspi || methods.halyk || methods.freedom;
   const waDigits = (business.whatsapp || "").replace(/\D/g, "");
+  const showContactsBar =
+    (slideConfig.showContacts && (waDigits || business.phone)) ||
+    (slideConfig.showAddress && business.address);
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] py-6 px-4 sm:py-10 flex flex-col items-center justify-between">
@@ -320,17 +396,18 @@ export default function InvoicePaymentPage() {
         {/* 1. COMPANY CARD */}
         <div className="bg-white rounded-[22px] border border-[#E5E5EA] p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
           <div className="flex items-center gap-3.5">
-            {business.logoUrl ? (
-              <img
-                src={business.logoUrl}
-                alt={business.name}
-                className="w-12 h-12 rounded-[14px] object-cover border border-[#E5E5EA] shrink-0"
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-[14px] bg-[#1D1D1F] text-white font-bold text-lg flex items-center justify-center shrink-0">
-                {business.name.slice(0, 1).toUpperCase()}
-              </div>
-            )}
+            {slideConfig.showLogo &&
+              (business.logoUrl ? (
+                <img
+                  src={business.logoUrl}
+                  alt={business.name}
+                  className="w-12 h-12 rounded-[14px] object-cover border border-[#E5E5EA] shrink-0"
+                />
+              ) : (
+                <div className="w-12 h-12 rounded-[14px] bg-[#1D1D1F] text-white font-bold text-lg flex items-center justify-center shrink-0">
+                  {business.name.slice(0, 1).toUpperCase()}
+                </div>
+              ))}
             <div className="min-w-0 flex-1">
               <div className="font-bold text-[16px] text-[#1D1D1F] truncate leading-snug">
                 {business.name}
@@ -347,9 +424,9 @@ export default function InvoicePaymentPage() {
             </div>
           </div>
 
-          {(business.address || waDigits || business.phone) && (
+          {showContactsBar && (
             <div className="pt-2.5 border-t border-[#E5E5EA]/70 flex flex-wrap items-center gap-2 text-xs">
-              {waDigits && (
+              {slideConfig.showContacts && waDigits && (
                 <a
                   href={`https://wa.me/${waDigits}`}
                   target="_blank"
@@ -360,7 +437,7 @@ export default function InvoicePaymentPage() {
                   <ExternalLink className="w-3 h-3 text-[#86868B]" />
                 </a>
               )}
-              {business.phone && (
+              {slideConfig.showContacts && business.phone && (
                 <a
                   href={`tel:${business.phone}`}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] font-medium transition"
@@ -369,7 +446,7 @@ export default function InvoicePaymentPage() {
                   <span>{business.phone}</span>
                 </a>
               )}
-              {business.address && (
+              {slideConfig.showAddress && business.address && (
                 <a
                   href={
                     business.address2gis ||
@@ -391,7 +468,6 @@ export default function InvoicePaymentPage() {
 
         {/* 2. INVOICE & PAYMENT CARD */}
         <div className="bg-white rounded-[24px] border border-[#E5E5EA] p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-5">
-          {/* Header & status */}
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#86868B]">
               Счёт {invoice.code}
@@ -413,7 +489,6 @@ export default function InvoicePaymentPage() {
             )}
           </div>
 
-          {/* Title & Amount */}
           <div className="space-y-1.5">
             <div className="text-[15px] font-semibold text-[#1D1D1F] leading-snug">
               {invoice.title}
@@ -424,8 +499,13 @@ export default function InvoicePaymentPage() {
               </div>
             )}
             <div className="pt-2 text-[34px] font-bold text-[#1D1D1F] tracking-[-0.03em] leading-none tiyin-price">
-              {formatKZT(invoice.amount)}
+              {formatKZT(isPaid ? invoice.amount + Number(invoice.deliveryFee || 0) : grandTotal)}
             </div>
+            {!isPaid && activeDeliveryFee > 0 && (
+              <div className="text-xs text-[#86868B] pt-1">
+                Сумма: {formatKZT(invoice.amount)} + доставка {formatKZT(activeDeliveryFee)}
+              </div>
+            )}
           </div>
 
           {paymentCallbackStatus === "failed" && !isPaid && (
@@ -451,27 +531,116 @@ export default function InvoicePaymentPage() {
               <p className="text-xs text-[#86868B]">
                 Продавец уже получил уведомление об оплате счёта {invoice.code}.
               </p>
+              {invoice.deliveryAddress && (
+                <div className="text-xs font-medium text-[#1D1D1F] pt-1">
+                  Адрес доставки: {invoice.deliveryAddress}
+                </div>
+              )}
             </div>
           ) : (
             <>
-              {/* COMPACT OPTIONAL PHONE FIELD */}
-              <div className="pt-3 border-t border-[#E5E5EA]/70">
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-medium text-[#86868B]">
-                    Ваш телефон (необязательно)
-                  </label>
-                  <span className="text-[10px] text-[#86868B]">
-                    для квитанции
-                  </span>
+              {/* DELIVERY SELECTOR & ADDRESS (if enabled by business) */}
+              {slideConfig.deliveryEnabled && (
+                <div className="pt-3 border-t border-[#E5E5EA]/70 space-y-2.5">
+                  <div className="text-xs font-semibold text-[#1D1D1F]">
+                    Способ получения
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeliveryMethod("Самовывоз");
+                        if (actionError) setActionError("");
+                      }}
+                      className={`p-2.5 rounded-[12px] border text-left transition flex items-center gap-2 ${
+                        deliveryMethod === "Самовывоз"
+                          ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
+                          : "bg-[#F5F5F7] text-[#1D1D1F] border-[#E5E5EA]"
+                      }`}
+                    >
+                      <Store className="w-4 h-4 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">Самовывоз</div>
+                        <div
+                          className={`text-[10px] ${
+                            deliveryMethod === "Самовывоз" ? "text-white/70" : "text-[#86868B]"
+                          }`}
+                        >
+                          0 ₸
+                        </div>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeliveryMethod("Доставка курьером");
+                        if (actionError) setActionError("");
+                      }}
+                      className={`p-2.5 rounded-[12px] border text-left transition flex items-center gap-2 ${
+                        deliveryMethod === "Доставка курьером"
+                          ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
+                          : "bg-[#F5F5F7] text-[#1D1D1F] border-[#E5E5EA]"
+                      }`}
+                    >
+                      <Truck className="w-4 h-4 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">Доставка</div>
+                        <div
+                          className={`text-[10px] ${
+                            deliveryMethod === "Доставка курьером"
+                              ? "text-white/70"
+                              : "text-[#86868B]"
+                          }`}
+                        >
+                          {slideConfig.deliveryIsFree
+                            ? "Бесплатно"
+                            : `+${formatKZT(slideConfig.deliveryFee)}`}
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+
+                  {deliveryMethod === "Доставка курьером" && (
+                    <div>
+                      <label className="text-[11px] font-medium text-[#86868B] block mb-1">
+                        Куда привезти заказ (адрес доставки)
+                      </label>
+                      <input
+                        type="text"
+                        value={deliveryAddress}
+                        onChange={(e) => {
+                          setDeliveryAddress(e.target.value);
+                          if (actionError) setActionError("");
+                        }}
+                        placeholder="Улица, дом, подъезд, квартира"
+                        className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                      />
+                    </div>
+                  )}
                 </div>
-                <input
-                  type="tel"
-                  value={clientPhone}
-                  onChange={(e) => setClientPhone(e.target.value)}
-                  placeholder="+7 7XX XXX XX XX"
-                  className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
-                />
-              </div>
+              )}
+
+              {/* COMPACT OPTIONAL PHONE FIELD (if enabled by business) */}
+              {slideConfig.showClientPhone && (
+                <div className="pt-3 border-t border-[#E5E5EA]/70">
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-medium text-[#86868B]">
+                      Ваш телефон (необязательно)
+                    </label>
+                    <span className="text-[10px] text-[#86868B]">
+                      для квитанции
+                    </span>
+                  </div>
+                  <input
+                    type="tel"
+                    value={clientPhone}
+                    onChange={(e) => setClientPhone(e.target.value)}
+                    placeholder="+7 7XX XXX XX XX"
+                    className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                  />
+                </div>
+              )}
 
               {/* PAYMENT METHODS */}
               <div className="space-y-2.5">
@@ -481,7 +650,7 @@ export default function InvoicePaymentPage() {
 
                 {!hasAnyMethod && (
                   <div className="p-3.5 rounded-[14px] bg-[#F5F5F7] text-xs text-[#86868B]">
-                    Продавец пока не настроил онлайн-оплату в кабинете. Свяжитесь с магазином по контактам выше.
+                    Продавец пока не включил способы оплаты для счёта. Свяжитесь с магазином по контактам выше.
                   </div>
                 )}
 
@@ -602,7 +771,6 @@ export default function InvoicePaymentPage() {
         </div>
       </div>
 
-      {/* SUBTLE FOOTER */}
       <div className="mt-6 flex items-center gap-1.5 text-[11px] text-[#86868B]">
         <ShieldCheck className="w-3.5 h-3.5" />
         <span>Платёжная страница · TIYIN OS</span>
