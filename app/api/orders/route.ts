@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
         .select("id, name, price")
         .eq("business_id", businessId)
         .in("id", productIds),
-      admin.from("businesses").select("name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge").eq("id", businessId).maybeSingle(),
+      admin.from("businesses").select("name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_api_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge").eq("id", businessId).maybeSingle(),
       admin
         .from("business_channels")
         .select("owner_telegram_chat_id, telegram_order_recipients")
@@ -195,8 +195,9 @@ export async function POST(req: NextRequest) {
       (paymentProvider === "halyk" && Boolean(bizRes.data?.halyk_api_enabled)) ||
       (paymentProvider === "freedom" && Boolean(bizRes.data?.freedom_api_enabled));
 
-    // Для онлайн-оплаты через Halyk ePay / Freedom Pay уведомление отправим мгновенно после подтверждения от банка (вебхука)
-    if (!requiresOnlinePayment) {
+    // Вариант А: для Kaspi Pay отправим единое уведомление с фото чека и кнопкой подтверждения в /api/orders/receipt,
+    // а для Halyk ePay / Freedom Pay — мгновенно после подтверждения от банка (вебхука).
+    if (!requiresOnlinePayment && paymentProvider !== "kaspi") {
       const recipientChatIds = resolveOrderRecipientChatIds(
         chanRes.data?.owner_telegram_chat_id,
         chanRes.data?.telegram_order_recipients
@@ -212,10 +213,10 @@ export async function POST(req: NextRequest) {
           clientName: String(clientName).trim(),
           clientPhone: normalizedPhone,
           paymentMethod: finalPayment,
-          paymentStatusLabel:
-            paymentProvider === "kaspi" ? "ожидает чек" : undefined,
           deliveryMethod: finalDelivery,
           deliveryFee,
+          deliveryAddress: cleanDeliveryAddress,
+          hasYandexDelivery: Boolean(bizRes.data?.delivery_api_enabled),
           comment: String(comment || "").trim(),
           items: verifiedItems,
           totalPrice,
