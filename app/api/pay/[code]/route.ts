@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { calculateCashbackBreakdown, getEffectiveBonusBalance, redeemClientBonusForOrder } from "@/lib/cashback";
+import { calculateCashbackBreakdown, findOrMergeClientByPhone, getEffectiveBonusBalance, redeemClientBonusForOrder } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
 
@@ -121,7 +121,11 @@ export async function GET(
       ? normalizeKzPhone(invoice.client_phone)
       : "";
 
-    const cashbackEnabled = Boolean(biz.cashback_enabled);
+    const invoiceCashbackAllowed =
+      typeof invoice.cashback_enabled === "boolean"
+        ? invoice.cashback_enabled
+        : biz.invoice_cashback_enabled !== false;
+    const cashbackEnabled = Boolean(biz.cashback_enabled) && invoiceCashbackAllowed;
     const cashbackPercent = Number(biz.cashback_percent ?? 5);
     const cashbackMaxRedeemPercent = Number(biz.cashback_max_redeem_percent ?? 50);
     const cashbackWelcomeBonus = Number(biz.cashback_welcome_bonus ?? 0);
@@ -140,22 +144,29 @@ export async function GET(
         bonus_expires_at?: string | null;
       } | null = null;
 
-      if (invoice.client_id) {
+      if (lookupPhone) {
+        clientRow = await findOrMergeClientByPhone({
+          businessId: invoice.business_id,
+          rawPhone: lookupPhone,
+          createIfMissing: false,
+        });
+      }
+      if (!clientRow && invoice.client_id) {
         const { data: cById } = await admin
           .from("clients")
-          .select("id, bonus_balance, bonus_expires_at")
+          .select("id, phone, bonus_balance, bonus_expires_at")
           .eq("id", invoice.client_id)
           .maybeSingle();
-        clientRow = cById;
-      }
-      if (!clientRow && lookupPhone) {
-        const { data: cByPhone } = await admin
-          .from("clients")
-          .select("id, bonus_balance, bonus_expires_at")
-          .eq("business_id", invoice.business_id)
-          .eq("phone", lookupPhone)
-          .maybeSingle();
-        clientRow = cByPhone;
+        if (cById?.phone) {
+          clientRow =
+            (await findOrMergeClientByPhone({
+              businessId: invoice.business_id,
+              rawPhone: cById.phone,
+              createIfMissing: false,
+            })) || cById;
+        } else {
+          clientRow = cById;
+        }
       }
 
       if (clientRow) {
@@ -370,32 +381,16 @@ export async function POST(
     } | null = null;
 
     if (formattedPhone) {
-      const { data: existingClient } = await admin
-        .from("clients")
-        .select("*")
-        .eq("business_id", invoice.business_id)
-        .eq("phone", formattedPhone)
-        .maybeSingle();
-
-      if (existingClient) {
-        clientId = existingClient.id;
-        clientRecord = existingClient;
-      } else {
-        const { data: newClient } = await admin
-          .from("clients")
-          .insert({
-            business_id: invoice.business_id,
-            name: "Клиент (по счёту)",
-            phone: formattedPhone,
-            orders_count: 1,
-            total_spent: rawTotalBeforeBonus,
-            last_order_at: new Date().toISOString(),
-            bonus_balance: 0,
-          })
-          .select("*")
-          .single();
-        clientId = newClient?.id || null;
-        clientRecord = newClient || null;
+      const unifiedCli = await findOrMergeClientByPhone({
+        businessId: invoice.business_id,
+        rawPhone: formattedPhone,
+        createIfMissing: true,
+        clientName: "Клиент (по счёту)",
+        initialSpent: rawTotalBeforeBonus,
+      });
+      if (unifiedCli) {
+        clientId = unifiedCli.id;
+        clientRecord = unifiedCli;
       }
     } else if (clientId) {
       const { data: existingById } = await admin
@@ -405,6 +400,13 @@ export async function POST(
         .maybeSingle();
       clientRecord = existingById || null;
     }
+
+    const invoiceCashbackAllowed =
+      typeof invoice.cashback_enabled === "boolean"
+        ? invoice.cashback_enabled
+        : biz.invoice_cashback_enabled !== false;
+    const isInvoiceCashbackEnabled =
+      Boolean(biz.cashback_enabled) && invoiceCashbackAllowed;
 
     const expireDays =
       biz.cashback_expire_days && Number(biz.cashback_expire_days) > 0
@@ -423,7 +425,7 @@ export async function POST(
     const cbCalc = calculateCashbackBreakdown({
       orderSubtotalBeforeBonus: rawTotalBeforeBonus,
       clientAvailableBalance: alreadySpentOnInvoice > 0 ? 0 : clientAvailBonus,
-      cashbackEnabled: Boolean(biz.cashback_enabled),
+      cashbackEnabled: isInvoiceCashbackEnabled,
       cashbackPercent: Number(biz.cashback_percent ?? 5),
       maxRedeemPercent: Number(biz.cashback_max_redeem_percent ?? 50),
       useBonus: alreadySpentOnInvoice > 0 ? false : useBonus,
@@ -432,7 +434,7 @@ export async function POST(
     const appliedBonusSpent =
       alreadySpentOnInvoice > 0 ? alreadySpentOnInvoice : cbCalc.bonusSpent;
     const totalPrice = Math.max(0, rawTotalBeforeBonus - appliedBonusSpent);
-    const expectedBonusEarned = Boolean(biz.cashback_enabled)
+    const expectedBonusEarned = isInvoiceCashbackEnabled
       ? Math.floor((totalPrice * Math.min(100, Math.max(0, Number(biz.cashback_percent ?? 5)))) / 100)
       : 0;
 
