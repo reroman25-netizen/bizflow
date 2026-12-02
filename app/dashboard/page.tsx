@@ -52,6 +52,7 @@ import {
   Volume2,
   VolumeX,
   Smartphone,
+  Gift,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -94,7 +95,7 @@ import {
 } from "@/lib/brandColor";
 
 type MainTab = "home" | "orders" | "ai" | "catalog" | "settings";
-type SettingsSection = "menu" | "company" | "payments" | "delivery" | "contacts" | "clients" | "share";
+type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share";
 
 const SOURCE_LABELS: Record<string, { label: string; className: string }> = {
   web: { label: "Витрина", className: "bg-slate-100 text-slate-700" },
@@ -194,6 +195,25 @@ export default function DashboardPage() {
   const [showFreedomGuide, setShowFreedomGuide] = useState(false);
 
   const [savingPayments, setSavingPayments] = useState(false);
+
+  // Cashback & Loyalty settings
+  const [cashbackEnabled, setCashbackEnabled] = useState(false);
+  const [cashbackPercent, setCashbackPercent] = useState("5");
+  const [cashbackMaxRedeem, setCashbackMaxRedeem] = useState(50);
+  const [cashbackWelcomeBonus, setCashbackWelcomeBonus] = useState("0");
+  const [cashbackExpireDays, setCashbackExpireDays] = useState<number | null>(null);
+  const [savingCashback, setSavingCashback] = useState(false);
+
+  // Client Bonus History & Manual Adjustment Modal
+  const [bonusModalClient, setBonusModalClient] = useState<(ClientRecord & { bonus_balance?: number }) | null>(null);
+  const [bonusModalMode, setBonusModalMode] = useState<"add" | "deduct">("add");
+  const [bonusModalAmount, setBonusModalAmount] = useState("500");
+  const [bonusModalNote, setBonusModalNote] = useState("");
+  const [bonusModalTransactions, setBonusModalTransactions] = useState<
+    { id: string; type: string; amount: number; balance_after: number; order_code: string; note: string; created_at: string }[]
+  >([]);
+  const [bonusModalLoading, setBonusModalLoading] = useState(false);
+  const [bonusModalSaving, setBonusModalSaving] = useState(false);
   const [activatingPro, setActivatingPro] = useState(false);
   const [paymentSaveError, setPaymentSaveError] = useState("");
   const [addProductOpen, setAddProductOpen] = useState(false);
@@ -372,6 +392,15 @@ export default function DashboardPage() {
     setInvShowKaspi(rawBiz.invoice_show_kaspi !== false);
     setInvShowHalyk(rawBiz.invoice_show_halyk !== false);
     setInvShowFreedom(rawBiz.invoice_show_freedom !== false);
+    setCashbackEnabled(Boolean(rawBiz.cashback_enabled));
+    setCashbackPercent(String(rawBiz.cashback_percent ?? 5));
+    setCashbackMaxRedeem(Number(rawBiz.cashback_max_redeem_percent ?? 50));
+    setCashbackWelcomeBonus(String(rawBiz.cashback_welcome_bonus ?? 0));
+    setCashbackExpireDays(
+      rawBiz.cashback_expire_days && Number(rawBiz.cashback_expire_days) > 0
+        ? Number(rawBiz.cashback_expire_days)
+        : null
+    );
 
     const [prodRes, ordRes, cliRes, delivRes] = await Promise.all([
       supabase
@@ -1333,6 +1362,20 @@ export default function DashboardPage() {
       .eq("id", orderId);
     if (!error) {
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
+      if (status === "cancelled" && accessToken) {
+        fetch("/api/dashboard/cashback", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accessToken}`,
+          },
+          body: JSON.stringify({ action: "refund_order", orderId }),
+        })
+          .then(() => {
+            if (userId) loadBusinessData(userId);
+          })
+          .catch(() => {});
+      }
     }
   };
 
@@ -1357,11 +1400,164 @@ export default function DashboardPage() {
           payment_status: paymentStatus,
         });
       }
+
+      if (paymentStatus === "paid" && accessToken) {
+        try {
+          const cbRes = await fetch("/api/dashboard/cashback", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${accessToken}`,
+            },
+            body: JSON.stringify({ action: "award_order", orderId }),
+          });
+          const cbJson = await cbRes.json();
+          const granted =
+            Number(cbJson?.awarded || 0) + Number(cbJson?.welcomeAwarded || 0);
+          if (userId) {
+            await loadBusinessData(userId);
+          }
+          showNotice(
+            granted > 0
+              ? `Оплата подтверждена! Клиенту начислено +${formatKZT(granted)} кэшбэка`
+              : "Оплата по заказу подтверждена!"
+          );
+          return;
+        } catch {
+          // fallback notice below
+        }
+      }
+
       showNotice(
         paymentStatus === "paid"
           ? "Оплата по заказу подтверждена!"
           : "Статус оплаты обновлён."
       );
+    }
+  };
+
+  const handleSaveCashbackSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken) return;
+    setSavingCashback(true);
+    try {
+      const res = await fetch("/api/dashboard/cashback", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          cashback_enabled: cashbackEnabled,
+          cashback_percent: Number(cashbackPercent || 5),
+          cashback_max_redeem_percent: cashbackMaxRedeem,
+          cashback_welcome_bonus: Number(cashbackWelcomeBonus || 0),
+          cashback_expire_days: cashbackExpireDays,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setUploadError(json.error || "Не удалось сохранить настройки кэшбэка");
+      } else {
+        setBusiness((prev) =>
+          prev
+            ? ({
+                ...prev,
+                cashback_enabled: json.settings.cashback_enabled,
+                cashback_percent: json.settings.cashback_percent,
+                cashback_max_redeem_percent: json.settings.cashback_max_redeem_percent,
+                cashback_welcome_bonus: json.settings.cashback_welcome_bonus,
+                cashback_expire_days: json.settings.cashback_expire_days,
+              } as Business)
+            : prev
+        );
+        showNotice("Настройки кэшбэка сохранены!");
+      }
+    } catch {
+      setUploadError("Ошибка сети при сохранении кэшбэка");
+    } finally {
+      setSavingCashback(false);
+    }
+  };
+
+  const openClientBonusModal = async (
+    clientRow: ClientRecord & { bonus_balance?: number }
+  ) => {
+    setBonusModalClient(clientRow);
+    setBonusModalMode("add");
+    setBonusModalAmount("500");
+    setBonusModalNote("");
+    setBonusModalTransactions([]);
+    if (!accessToken) return;
+    setBonusModalLoading(true);
+    try {
+      const res = await fetch(
+        `/api/dashboard/cashback?clientId=${encodeURIComponent(clientRow.id)}`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }
+      );
+      const json = await res.json();
+      if (res.ok && Array.isArray(json.transactions)) {
+        setBonusModalTransactions(json.transactions);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setBonusModalLoading(false);
+    }
+  };
+
+  const handleSubmitManualBonus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken || !bonusModalClient) return;
+    const amt = Math.round(Number(bonusModalAmount || 0));
+    if (amt <= 0) return;
+    setBonusModalSaving(true);
+    try {
+      const res = await fetch("/api/dashboard/cashback", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          action: "adjust_client",
+          clientId: bonusModalClient.id,
+          mode: bonusModalMode,
+          amount: amt,
+          note: bonusModalNote.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        setUploadError(json.error || "Не удалось изменить бонусы");
+      } else {
+        const nextBal = Number(json.balanceAfter ?? 0);
+        setBonusModalClient((prev) =>
+          prev ? { ...prev, bonus_balance: nextBal } : prev
+        );
+        setClients((prev) =>
+          prev.map((c) =>
+            c.id === bonusModalClient.id
+              ? ({ ...c, bonus_balance: nextBal } as ClientRecord)
+              : c
+          )
+        );
+        if (Array.isArray(json.transactions)) {
+          setBonusModalTransactions(json.transactions);
+        }
+        setBonusModalNote("");
+        showNotice(
+          bonusModalMode === "add"
+            ? `Начислено +${formatKZT(amt)} бонусов!`
+            : `Списано −${formatKZT(amt)} бонусов!`
+        );
+      }
+    } catch {
+      setUploadError("Ошибка сети при изменении бонусов");
+    } finally {
+      setBonusModalSaving(false);
     }
   };
 
@@ -2913,6 +3109,21 @@ export default function DashboardPage() {
                                       .join(", ")
                                   : ""}
                               </div>
+                              {(Number((ord as unknown as { bonus_spent?: number }).bonus_spent || 0) > 0 ||
+                                Number((ord as unknown as { bonus_earned?: number }).bonus_earned || 0) > 0) && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                  {Number((ord as unknown as { bonus_spent?: number }).bonus_spent || 0) > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                                      🎁 Списано бонусами: −{formatKZT(Number((ord as unknown as { bonus_spent?: number }).bonus_spent || 0))}
+                                    </span>
+                                  )}
+                                  {Number((ord as unknown as { bonus_earned?: number }).bonus_earned || 0) > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                                      ✨ Кэшбэк: +{formatKZT(Number((ord as unknown as { bonus_earned?: number }).bonus_earned || 0))}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
@@ -3282,16 +3493,16 @@ export default function DashboardPage() {
               </>
               );
             })() : (
-              /* SUB-TAB: CLIENTS DATABASE */
+              /* SUB-TAB: CLIENTS DATABASE + BONUS BALANCES */
               <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                     <tr>
                       <th className="px-5 py-3">Клиент</th>
                       <th className="px-5 py-3">Телефон</th>
-                      <th className="px-5 py-3">Заказов</th>
-                      <th className="px-5 py-3">Сумма</th>
-                      <th className="px-5 py-3">Последний заказ</th>
+                      <th className="px-5 py-3">Заказов / Выручка</th>
+                      <th className="px-5 py-3">Бонусы (1 б. = 1 ₸)</th>
+                      <th className="px-5 py-3 text-right">Управление</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -3302,21 +3513,50 @@ export default function DashboardPage() {
                         </td>
                       </tr>
                     ) : (
-                      clients.map((c) => (
-                        <tr key={c.id}>
-                          <td className="px-5 py-3.5 font-medium text-neutral-950">
-                            {c.name}
-                          </td>
-                          <td className="px-5 py-3.5 text-slate-600">{c.phone}</td>
-                          <td className="px-5 py-3.5 text-slate-600">{c.orders_count}</td>
-                          <td className="px-5 py-3.5 font-semibold text-neutral-950">
-                            {formatKZT(c.total_spent)}
-                          </td>
-                          <td className="px-5 py-3.5 text-xs text-slate-500">
-                            {formatDate(c.last_order_at)}
-                          </td>
-                        </tr>
-                      ))
+                      clients.map((c) => {
+                        const bonusBal = Number(
+                          (c as unknown as { bonus_balance?: number }).bonus_balance || 0
+                        );
+                        return (
+                          <tr key={c.id}>
+                            <td className="px-5 py-3.5">
+                              <div className="font-medium text-neutral-950">{c.name}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {formatDate(c.last_order_at)}
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5 text-slate-600">{c.phone}</td>
+                            <td className="px-5 py-3.5">
+                              <div className="font-semibold text-neutral-950">
+                                {formatKZT(c.total_spent)}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Заказов: {c.orders_count}
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold">
+                                <Gift className="w-3.5 h-3.5" />
+                                {formatKZT(bonusBal)}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openClientBonusModal(
+                                    c as ClientRecord & { bonus_balance?: number }
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-neutral-900 transition"
+                              >
+                                <Gift className="w-3.5 h-3.5 text-[#0071E3]" />
+                                <span>История и ± бонусы</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -3542,6 +3782,29 @@ export default function DashboardPage() {
                           {business.delivery_enabled
                             ? evaluateClientDelivery(business, 0).shortBadge || "Включена"
                             : "Настроить цены доставки и API Яндекс Курьера"}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSettingsSection("cashback")}
+                    className="w-full px-5 py-4 flex items-center justify-between gap-3 hover:bg-slate-50 transition text-left"
+                  >
+                    <div className="flex items-center gap-3.5">
+                      <span className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                        <Gift className="w-5 h-5" />
+                      </span>
+                      <div>
+                        <div className="font-semibold text-sm text-neutral-950">
+                          Кэшбэк и бонусы (1 бонус = 1 ₸)
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {cashbackEnabled
+                            ? `Включён · ${cashbackPercent}% кэшбэк · оплата бонусами до ${cashbackMaxRedeem}%`
+                            : "Начислить бонусы клиентам после оплаты"}
                         </div>
                       </div>
                     </div>
@@ -4857,6 +5120,168 @@ export default function DashboardPage() {
               />
             )}
 
+            {/* SUB-SECTION: CASHBACK & LOYALTY PROGRAM */}
+            {settingsSection === "cashback" && (
+              <form
+                onSubmit={handleSaveCashbackSettings}
+                className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-5"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Gift className="w-5 h-5" />
+                    </span>
+                    <div>
+                      <h1 className="text-lg sm:text-xl font-bold text-neutral-950">
+                        Кэшбэк и бонусы (1 бонус = 1 ₸)
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                        Бонусы привязываются к номеру телефона клиента и начисляются автоматически только после подтверждённой оплаты.
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-100 border border-slate-200 cursor-pointer shrink-0">
+                    <span className="text-xs font-bold text-neutral-900">
+                      {cashbackEnabled ? "Вкл" : "Выкл"}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={cashbackEnabled}
+                      onChange={(e) => setCashbackEnabled(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                  </label>
+                </div>
+
+                {/* Percent presets */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Процент начисления с покупок
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {["3", "5", "10"].map((pctOpt) => (
+                      <button
+                        key={pctOpt}
+                        type="button"
+                        onClick={() => setCashbackPercent(pctOpt)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                          cashbackPercent === pctOpt
+                            ? "bg-neutral-950 text-white border-neutral-950"
+                            : "bg-slate-50 text-neutral-800 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {pctOpt}%
+                      </button>
+                    ))}
+                    <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                      <span className="text-xs text-slate-500">Свой:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        step={0.5}
+                        value={cashbackPercent}
+                        onChange={(e) => setCashbackPercent(e.target.value)}
+                        className="w-14 bg-transparent text-xs font-bold text-neutral-950 focus:outline-none"
+                      />
+                      <span className="text-xs font-bold text-slate-500">%</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Max redeem percent */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Сколько от суммы заказа можно оплатить бонусами
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[30, 50, 100].map((redeemOpt) => (
+                      <button
+                        key={redeemOpt}
+                        type="button"
+                        onClick={() => setCashbackMaxRedeem(redeemOpt)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                          cashbackMaxRedeem === redeemOpt
+                            ? "bg-neutral-950 text-white border-neutral-950"
+                            : "bg-slate-50 text-neutral-800 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        До {redeemOpt}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Welcome bonus */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Приветственный бонус за первый оплаченный заказ (₸)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    step={50}
+                    value={cashbackWelcomeBonus}
+                    onChange={(e) => setCashbackWelcomeBonus(e.target.value)}
+                    placeholder="500"
+                    className="w-full sm:w-56 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-neutral-950 focus:outline-none focus:bg-white focus:border-[#0071E3]"
+                  />
+                  <div className="text-[11px] text-slate-500">
+                    Поставьте 0, если приветственный бонус не нужен.
+                  </div>
+                </div>
+
+                {/* Expiration days */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Срок действия бонусов
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { label: "Бессрочно", val: null },
+                      { label: "30 дней", val: 30 },
+                      { label: "60 дней", val: 60 },
+                      { label: "90 дней", val: 90 },
+                    ].map((expOpt) => (
+                      <button
+                        key={expOpt.label}
+                        type="button"
+                        onClick={() => setCashbackExpireDays(expOpt.val)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                          cashbackExpireDays === expOpt.val
+                            ? "bg-neutral-950 text-white border-neutral-950"
+                            : "bg-slate-50 text-neutral-800 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {expOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live example card */}
+                <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200/80 p-3.5 text-xs text-emerald-950 leading-relaxed">
+                  💡 <strong>Пример расчёта:</strong> с заказа на <strong>10 000 ₸</strong> клиент получит{" "}
+                  <strong>{formatKZT(Math.floor((10000 * Number(cashbackPercent || 5)) / 100))}</strong> кэшбэка сразу после подтверждения оплаты
+                  {Number(cashbackWelcomeBonus || 0) > 0
+                    ? ` (а за 1-й заказ — ещё +${formatKZT(Number(cashbackWelcomeBonus))} приветственных)`
+                    : ""}
+                  .
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={savingCashback}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-neutral-950 text-white text-sm font-semibold hover:bg-neutral-800 disabled:opacity-50 transition shadow-sm"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingCashback ? "Сохраняем..." : "Сохранить настройки кэшбэка"}
+                </button>
+              </form>
+            )}
+
             {/* SUB-SECTION: CLIENTS */}
             {settingsSection === "clients" && (
               <div className="space-y-4">
@@ -5492,6 +5917,149 @@ export default function DashboardPage() {
                 </button>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* CLIENT BONUS HISTORY & MANUAL ADJUSTMENT MODAL */}
+      {bonusModalClient && (
+        <div
+          onClick={() => setBonusModalClient(null)}
+          className="fixed inset-0 z-[110] bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-[460px] bg-white rounded-t-[26px] sm:rounded-[26px] border border-[#E5E5EA] p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-[#86868B]">
+                  Бонусный счёт клиента
+                </div>
+                <div className="text-lg font-bold text-[#1D1D1F] mt-0.5">
+                  {bonusModalClient.name} • {bonusModalClient.phone}
+                </div>
+                <div className="inline-flex items-center gap-1.5 mt-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-sm font-extrabold">
+                  <Gift className="w-4 h-4" />
+                  Баланс: {formatKZT(Number(bonusModalClient.bonus_balance || 0))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBonusModalClient(null)}
+                className="p-2 rounded-full bg-[#F5F5F7] text-[#86868B] hover:text-[#1D1D1F]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitManualBonus}
+              className="rounded-2xl bg-[#F5F5F7] border border-[#E5E5EA] p-3.5 space-y-3"
+            >
+              <div className="text-xs font-bold text-[#1D1D1F]">
+                Ручное начисление или списание (на кассе / подарок)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBonusModalMode("add")}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    bonusModalMode === "add"
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-neutral-800 border-slate-200"
+                  }`}
+                >
+                  + Начислить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBonusModalMode("deduct")}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    bonusModalMode === "deduct"
+                      ? "bg-red-600 text-white border-red-600"
+                      : "bg-white text-neutral-800 border-slate-200"
+                  }`}
+                >
+                  − Списать
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={bonusModalAmount}
+                  onChange={(e) => setBonusModalAmount(e.target.value)}
+                  placeholder="Сумма ₸"
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-bold text-[#1D1D1F] focus:outline-none focus:border-[#0071E3]"
+                />
+                <input
+                  type="text"
+                  value={bonusModalNote}
+                  onChange={(e) => setBonusModalNote(e.target.value)}
+                  placeholder="Комментарий (напр. Покупка на кассе)"
+                  maxLength={120}
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-[#1D1D1F] focus:outline-none focus:border-[#0071E3]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={bonusModalSaving}
+                className="w-full py-2.5 rounded-xl bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-bold transition disabled:opacity-50"
+              >
+                {bonusModalSaving
+                  ? "Выполняем..."
+                  : bonusModalMode === "add"
+                  ? `Начислить +${formatKZT(Number(bonusModalAmount || 0))}`
+                  : `Списать −${formatKZT(Number(bonusModalAmount || 0))}`}
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#1D1D1F]">
+                История начислений и списаний
+              </div>
+              {bonusModalLoading ? (
+                <div className="text-xs text-slate-400 py-4 text-center">
+                  Загружаем историю...
+                </div>
+              ) : bonusModalTransactions.length === 0 ? (
+                <div className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-4 text-center">
+                  Операций по бонусам пока не было.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+                  {bonusModalTransactions.map((tx) => {
+                    const isPositive = Number(tx.amount) >= 0;
+                    return (
+                      <div
+                        key={tx.id}
+                        className="px-3.5 py-2.5 bg-white flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-neutral-900 truncate">
+                            {tx.note || (isPositive ? "Начисление" : "Списание")}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {formatDate(tx.created_at)} • Остаток: {formatKZT(tx.balance_after)}
+                          </div>
+                        </div>
+                        <span
+                          className={`font-extrabold shrink-0 ${
+                            isPositive ? "text-emerald-600" : "text-red-600"
+                          }`}
+                        >
+                          {isPositive ? `+${formatKZT(tx.amount)}` : `−${formatKZT(Math.abs(tx.amount))}`}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
