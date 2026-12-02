@@ -1,5 +1,6 @@
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { sendPushToBusiness } from "@/lib/webPush";
+import { awardCashbackForPaidOrder } from "@/lib/cashback";
 
 async function resolveBusinessIdForPush(params: {
   businessId?: string;
@@ -388,6 +389,8 @@ export async function notifyOwnerNewOrder(params: {
   deliveryAddress?: string;
   hasYandexDelivery?: boolean;
   comment?: string;
+  bonusSpent?: number;
+  bonusEarned?: number;
   items: { name: string; quantity: number; price: number }[];
   totalPrice: number;
 }) {
@@ -437,8 +440,14 @@ export async function notifyOwnerNewOrder(params: {
     cleanComment ? `💬 Комментарий: ${escapeHtml(cleanComment)}` : "",
     ``,
     itemsLines,
+    params.bonusSpent && params.bonusSpent > 0
+      ? `🎁 Списано бонусами: <b>−${fmt(params.bonusSpent)} ₸</b>`
+      : "",
     ``,
     `💰 <b>Итого: ${fmt(params.totalPrice)} ₸</b>`,
+    params.bonusEarned && params.bonusEarned > 0
+      ? `✨ После подтверждения оплаты начислится <b>+${fmt(params.bonusEarned)} ₸</b> кэшбэка`
+      : "",
   ]
     .filter(Boolean)
     .join("\n");
@@ -485,6 +494,8 @@ export async function notifyRecipientsKaspiReceipt(params: {
   deliveryAddress?: string;
   hasYandexDelivery?: boolean;
   comment?: string;
+  bonusSpent?: number;
+  bonusEarned?: number;
   items?: { name: string; quantity: number; price: number }[];
   totalPrice: number;
   receiptUrl: string;
@@ -526,8 +537,14 @@ export async function notifyRecipientsKaspiReceipt(params: {
     cleanComment ? `💬 Комментарий: ${escapeHtml(cleanComment)}` : "",
     itemsLines ? `` : "",
     itemsLines,
+    params.bonusSpent && params.bonusSpent > 0
+      ? `🎁 Списано бонусами: <b>−${fmt(params.bonusSpent)} ₸</b>`
+      : "",
     ``,
     `💰 <b>Итого: ${fmt(params.totalPrice)} ₸</b>`,
+    params.bonusEarned && params.bonusEarned > 0
+      ? `✨ После подтверждения начислится <b>+${fmt(params.bonusEarned)} ₸</b> кэшбэка`
+      : "",
   ]
     .filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""))
     .join("\n");
@@ -653,7 +670,13 @@ export async function handleTelegramConfirmPaymentCallback(params: {
       }
     }
 
-    await answerCallback("✅ Оплата подтверждена!");
+    const cbRes = await awardCashbackForPaidOrder(order.id);
+    const totalBonusGranted = cbRes.awarded + cbRes.welcomeAwarded;
+    await answerCallback(
+      totalBonusGranted > 0
+        ? `✅ Оплата подтверждена! Клиенту начислено +${totalBonusGranted} ₸ кэшбэка`
+        : "✅ Оплата подтверждена!"
+    );
 
     const updatedMarkup = buildOrderAndReceiptInlineKeyboard({
       orderId: order.id,
