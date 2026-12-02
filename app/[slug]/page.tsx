@@ -42,6 +42,9 @@ import {
   Percent,
   RefreshCw,
   Flag,
+  Gift,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -393,6 +396,21 @@ export default function BusinessStorefrontPage() {
   const [comment, setComment] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
 
+  // Cashback & Loyalty balance on Storefront
+  const [cashbackEnabled, setCashbackEnabled] = useState(false);
+  const [cashbackPercent, setCashbackPercent] = useState(5);
+  const [cashbackMaxRedeem, setCashbackMaxRedeem] = useState(50);
+  const [cashbackWelcomeBonus, setCashbackWelcomeBonus] = useState(0);
+  const [clientBonusBalance, setClientBonusBalance] = useState(0);
+  const [clientBonusTx, setClientBonusTx] = useState<
+    { id: string; type: string; amount: number; balance_after: number; order_code: string; note: string; created_at: string }[]
+  >([]);
+  const [bonusHistoryOpen, setBonusHistoryOpen] = useState(false);
+  const [bonusLookupOpen, setBonusLookupOpen] = useState(false);
+  const [bonusLookupPhone, setBonusLookupPhone] = useState("+7 ");
+  const [bonusLoading, setBonusLoading] = useState(false);
+  const [useBonusInCart, setUseBonusInCart] = useState(false);
+
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
@@ -430,6 +448,49 @@ export default function BusinessStorefrontPage() {
       setLoadingMyOrders(false);
     }
   }, []);
+
+  const fetchClientCashback = useCallback(
+    async (businessId: string, phoneOverride?: string) => {
+      if (!businessId) return;
+      const storedPhone =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("tiyin_client_phone") || ""
+          : "";
+      const targetPhone = (phoneOverride ?? storedPhone).trim();
+      setBonusLoading(true);
+      try {
+        const qs = new URLSearchParams({ businessId });
+        if (targetPhone && targetPhone.replace(/\D/g, "").length >= 10) {
+          qs.set("phone", targetPhone);
+        }
+        const res = await fetch(`/api/storefront/cashback?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const json = await res.json();
+        if (res.ok && json.ok) {
+          setCashbackEnabled(Boolean(json.enabled));
+          setCashbackPercent(Number(json.percent ?? 5));
+          setCashbackMaxRedeem(Number(json.maxRedeemPercent ?? 50));
+          setCashbackWelcomeBonus(Number(json.welcomeBonus ?? 0));
+          setClientBonusBalance(Number(json.bonusBalance || 0));
+          setClientBonusTx(Array.isArray(json.transactions) ? json.transactions : []);
+          if (targetPhone && targetPhone.replace(/\D/g, "").length >= 10) {
+            if (typeof window !== "undefined") {
+              window.localStorage.setItem("tiyin_client_phone", targetPhone);
+            }
+            setClientPhone((prev) =>
+              prev.replace(/\D/g, "").length >= 10 ? prev : targetPhone
+            );
+          }
+        }
+      } catch {
+        // ignore
+      } finally {
+        setBonusLoading(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -531,6 +592,7 @@ export default function BusinessStorefrontPage() {
 
       setLoading(false);
       loadMyOrders(typedBiz.id);
+      fetchClientCashback(typedBiz.id);
 
       if (typeof window !== "undefined") {
         try {
@@ -558,7 +620,17 @@ export default function BusinessStorefrontPage() {
     };
 
     if (slug) loadStorefront();
-  }, [slug, loadMyOrders]);
+  }, [slug, loadMyOrders, fetchClientCashback]);
+
+  useEffect(() => {
+    if (!business?.id || !cashbackEnabled) return;
+    const digits = clientPhone.replace(/\D/g, "");
+    if (digits.length < 10) return;
+    const t = window.setTimeout(() => {
+      fetchClientCashback(business.id, clientPhone.trim());
+    }, 500);
+    return () => window.clearTimeout(t);
+  }, [clientPhone, business?.id, cashbackEnabled, fetchClientCashback]);
 
   if (loading) {
     return <StorefrontSkeleton />;
@@ -799,7 +871,20 @@ export default function BusinessStorefrontPage() {
     deliveryMethod === "Доставка курьером" && deliveryEval.enabled
       ? deliveryEval.fee
       : 0;
-  const checkoutGrandTotal = cartTotal + activeDeliveryFee;
+  const subtotalBeforeBonus = cartTotal + activeDeliveryFee;
+  const maxRedeemableInCart =
+    cashbackEnabled && clientBonusBalance > 0
+      ? Math.min(
+          clientBonusBalance,
+          Math.floor((subtotalBeforeBonus * cashbackMaxRedeem) / 100),
+          subtotalBeforeBonus
+        )
+      : 0;
+  const appliedBonusInCart = useBonusInCart ? maxRedeemableInCart : 0;
+  const checkoutGrandTotal = Math.max(0, subtotalBeforeBonus - appliedBonusInCart);
+  const expectedEarnedInCart = cashbackEnabled
+    ? Math.floor((checkoutGrandTotal * cashbackPercent) / 100)
+    : 0;
   const deliveryMinBlocked =
     deliveryMethod === "Доставка курьером" &&
     deliveryEval.enabled &&
@@ -913,12 +998,18 @@ export default function BusinessStorefrontPage() {
           deliveryAddress:
             deliveryMethod === "Доставка курьером" ? deliveryAddress.trim() : "",
           termsAccepted: checkoutTermsAccepted,
+          useBonus: useBonusInCart,
           source: "web",
           items: cartItems.map((i) => ({ productId: i.productId, quantity: i.quantity })),
         }),
       });
       const json = await res.json();
       if (res.ok) {
+        if (typeof window !== "undefined" && clientPhone.trim().replace(/\D/g, "").length >= 10) {
+          window.localStorage.setItem("tiyin_client_phone", clientPhone.trim());
+        }
+        setUseBonusInCart(false);
+        fetchClientCashback(business.id, clientPhone.trim());
         if (json.orderCode) {
           saveOrderCodeLocally(business.id, json.orderCode);
           loadMyOrders(business.id);
@@ -1446,6 +1537,124 @@ export default function BusinessStorefrontPage() {
         {/* ================= TAB 1: МАГАЗИН ================= */}
         {bottomTab === "shop" && (
           <div className="pt-3 space-y-4">
+            {/* CLIENT CASHBACK & BONUS BALANCE BANNER */}
+            {cashbackEnabled && (
+              <div className="px-3.5">
+                <div className="rounded-[20px] bg-white border border-[#E9ECF1] p-3.5 shadow-tiyin-card space-y-2.5">
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-9 h-9 rounded-[12px] bg-[#ECFDF3] text-[#027A48] flex items-center justify-center shrink-0">
+                        <Gift className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        {clientBonusBalance > 0 ? (
+                          <>
+                            <div className="text-xs font-extrabold text-[#08090D] truncate">
+                              Ваши бонусы: <span className="text-[#027A48]">{formatKZT(clientBonusBalance)}</span>
+                            </div>
+                            <div className="text-[11px] text-[#858B98] truncate">
+                              1 бонус = 1 ₸ · оплата до {cashbackMaxRedeem}% заказа
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="text-xs font-extrabold text-[#08090D] truncate">
+                              Кэшбэк {cashbackPercent}% за каждый заказ
+                            </div>
+                            <div className="text-[11px] text-[#858B98] truncate">
+                              {cashbackWelcomeBonus > 0
+                                ? `+${formatKZT(cashbackWelcomeBonus)} бонусов за 1-й заказ`
+                                : "Копите бонусы и оплачивайте ими заказы"}
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {clientBonusBalance > 0 || clientBonusTx.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setBonusHistoryOpen((prev) => !prev)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] text-[11px] font-bold text-[#08090D] shrink-0"
+                      >
+                        <span>История</span>
+                        {bonusHistoryOpen ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setBonusLookupOpen((prev) => !prev)}
+                        className="px-2.5 py-1.5 rounded-full bg-[#ECFDF3] text-[#027A48] text-[11px] font-bold shrink-0"
+                      >
+                        Мои бонусы
+                      </button>
+                    )}
+                  </div>
+
+                  {bonusLookupOpen && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        fetchClientCashback(business.id, bonusLookupPhone);
+                        setBonusLookupOpen(false);
+                      }}
+                      className="flex items-center gap-2 pt-1"
+                    >
+                      <input
+                        type="tel"
+                        value={bonusLookupPhone}
+                        onChange={(e) => setBonusLookupPhone(e.target.value)}
+                        placeholder="+7 7XX XXX XX XX"
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#F7F8FA] border border-[#E9ECF1] text-xs font-semibold text-[#08090D] focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={bonusLoading}
+                        style={{ backgroundColor: brandColor }}
+                        className="px-3.5 py-2 rounded-xl text-white text-xs font-bold shrink-0"
+                      >
+                        {bonusLoading ? "..." : "Проверить"}
+                      </button>
+                    </form>
+                  )}
+
+                  {bonusHistoryOpen && (
+                    <div className="pt-2 border-t border-[#F1F3F6] space-y-1.5">
+                      {clientBonusTx.length === 0 ? (
+                        <div className="text-[11px] text-[#858B98]">
+                          История начислений пока пуста.
+                        </div>
+                      ) : (
+                        clientBonusTx.slice(0, 6).map((tx) => {
+                          const pos = Number(tx.amount) >= 0;
+                          return (
+                            <div
+                              key={tx.id}
+                              className="flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <span className="text-[#4E5564] truncate">
+                                {tx.note || (pos ? "Начисление" : "Списание")}
+                              </span>
+                              <span
+                                className={`font-extrabold shrink-0 ${
+                                  pos ? "text-[#027A48]" : "text-rose-600"
+                                }`}
+                              >
+                                {pos ? `+${formatKZT(tx.amount)}` : `−${formatKZT(Math.abs(tx.amount))}`}
+                              </span>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
             {/* PROMO / VIDEO SLIDES CAROUSEL */}
             {slides.length > 0 && (
               <div className="px-3.5">
@@ -3150,14 +3359,44 @@ export default function BusinessStorefrontPage() {
                           </div>
                         </>
                       )}
+                      {appliedBonusInCart > 0 && (
+                        <div className="flex justify-between items-center text-xs text-emerald-700 font-semibold">
+                          <span>Скидка бонусами</span>
+                          <span>−{formatKZT(appliedBonusInCart)}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between items-center pt-0.5">
                         <span className="text-sm font-medium text-slate-600">Итого</span>
                         <span className="text-lg font-bold text-neutral-950">
                           {formatKZT(checkoutGrandTotal)}
                         </span>
                       </div>
+                      {cashbackEnabled && expectedEarnedInCart > 0 && (
+                        <div className="text-[11px] font-semibold text-emerald-700 pt-1">
+                          ✨ После оплаты начислится +{formatKZT(expectedEarnedInCart)} кэшбэка ({cashbackPercent}%)
+                        </div>
+                      )}
                     </div>
                   </div>
+
+                  {cashbackEnabled && maxRedeemableInCart > 0 && (
+                    <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-neutral-950">
+                          🎁 Списать бонусы (доступно {formatKZT(clientBonusBalance)})
+                        </div>
+                        <div className="text-[11px] text-emerald-900/80 mt-0.5">
+                          Можно оплатить до {cashbackMaxRedeem}% от суммы (−{formatKZT(maxRedeemableInCart)})
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={useBonusInCart}
+                        onChange={(e) => setUseBonusInCart(e.target.checked)}
+                        className="w-5 h-5 accent-emerald-600 shrink-0 cursor-pointer"
+                      />
+                    </div>
+                  )}
 
                   <div className="space-y-2">
                     <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
