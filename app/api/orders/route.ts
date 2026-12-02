@@ -5,6 +5,7 @@ import {
   resolveOrderRecipientChatIds,
 } from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
+import { calculateCashbackBreakdown, getEffectiveBonusBalance, redeemClientBonusForOrder } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,8 @@ export async function POST(req: NextRequest) {
       deliveryMethod,
       deliveryAddress,
       termsAccepted,
+      useBonus,
+      bonusSpent: requestedBonusSpent,
     } = body;
 
     if (
@@ -71,7 +74,7 @@ export async function POST(req: NextRequest) {
         .select("id, name, price")
         .eq("business_id", businessId)
         .in("id", productIds),
-      admin.from("businesses").select("name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_api_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge").eq("id", businessId).maybeSingle(),
+      admin.from("businesses").select("name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_api_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge, cashback_enabled, cashback_percent, cashback_max_redeem_percent, cashback_expire_days").eq("id", businessId).maybeSingle(),
       admin
         .from("business_channels")
         .select("owner_telegram_chat_id, telegram_order_recipients")
@@ -124,7 +127,7 @@ export async function POST(req: NextRequest) {
       deliveryFee = evalDeliv.fee;
     }
 
-    const totalPrice = itemsSubtotal + deliveryFee;
+    const rawTotalBeforeBonus = itemsSubtotal + deliveryFee;
 
     const { data: existingClient } = await admin
       .from("clients")
@@ -132,6 +135,37 @@ export async function POST(req: NextRequest) {
       .eq("business_id", businessId)
       .eq("phone", normalizedPhone)
       .maybeSingle();
+
+    const expireDays =
+      bizRes.data?.cashback_expire_days && Number(bizRes.data.cashback_expire_days) > 0
+        ? Number(bizRes.data.cashback_expire_days)
+        : null;
+
+    const clientAvailBonus = existingClient
+      ? getEffectiveBonusBalance({
+          bonusBalance: existingClient.bonus_balance,
+          bonusExpiresAt: existingClient.bonus_expires_at,
+          expireDays,
+        })
+      : 0;
+
+    const wantsBonus =
+      Boolean(useBonus) || Number(requestedBonusSpent || 0) > 0;
+
+    const cbCalc = calculateCashbackBreakdown({
+      orderSubtotalBeforeBonus: rawTotalBeforeBonus,
+      clientAvailableBalance: clientAvailBonus,
+      cashbackEnabled: Boolean(bizRes.data?.cashback_enabled),
+      cashbackPercent: Number(bizRes.data?.cashback_percent ?? 5),
+      maxRedeemPercent: Number(bizRes.data?.cashback_max_redeem_percent ?? 50),
+      useBonus: wantsBonus,
+      requestedBonusAmount:
+        Number(requestedBonusSpent || 0) > 0
+          ? Number(requestedBonusSpent)
+          : undefined,
+    });
+
+    const totalPrice = cbCalc.payableAmount;
 
     let clientId: string | null = null;
     if (existingClient) {
@@ -156,6 +190,7 @@ export async function POST(req: NextRequest) {
           orders_count: 1,
           total_spent: totalPrice,
           last_order_at: new Date().toISOString(),
+          bonus_balance: 0,
         })
         .select("id")
         .single();
@@ -174,6 +209,8 @@ export async function POST(req: NextRequest) {
         comment: String(comment || "").trim(),
         items: verifiedItems,
         total_price: totalPrice,
+        bonus_spent: cbCalc.bonusSpent,
+        bonus_earned: cbCalc.bonusEarned,
         status: "new",
         source: orderSource,
         payment_method: finalPayment,
@@ -189,6 +226,28 @@ export async function POST(req: NextRequest) {
 
     if (orderErr) {
       return NextResponse.json({ error: orderErr.message }, { status: 500 });
+    }
+
+    let actualBonusSpent = 0;
+    if (clientId && cbCalc.bonusSpent > 0 && createdOrder?.id) {
+      actualBonusSpent = await redeemClientBonusForOrder({
+        businessId,
+        clientId,
+        orderId: createdOrder.id,
+        orderCode,
+        requestedBonusSpent: cbCalc.bonusSpent,
+        expireDays,
+      });
+      if (actualBonusSpent !== cbCalc.bonusSpent) {
+        const correctedTotal = Math.max(0, rawTotalBeforeBonus - actualBonusSpent);
+        await admin
+          .from("orders")
+          .update({
+            bonus_spent: actualBonusSpent,
+            total_price: correctedTotal,
+          })
+          .eq("id", createdOrder.id);
+      }
     }
 
     const requiresOnlinePayment =
@@ -218,8 +277,10 @@ export async function POST(req: NextRequest) {
           deliveryAddress: cleanDeliveryAddress,
           hasYandexDelivery: Boolean(bizRes.data?.delivery_api_enabled),
           comment: String(comment || "").trim(),
+          bonusSpent: actualBonusSpent,
+          bonusEarned: cbCalc.bonusEarned,
           items: verifiedItems,
-          totalPrice,
+          totalPrice: Math.max(0, rawTotalBeforeBonus - actualBonusSpent),
         });
       }
 
