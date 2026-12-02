@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
+  findOrMergeClientByPhone,
   getEffectiveBonusBalance,
-  normalizeKzPhoneForCashback,
 } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
@@ -57,13 +57,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const normalizedPhone = normalizeKzPhoneForCashback(rawPhone);
-    const { data: client } = await admin
-      .from("clients")
-      .select("id, name, phone, bonus_balance, bonus_expires_at")
-      .eq("business_id", biz.id)
-      .eq("phone", normalizedPhone)
-      .maybeSingle();
+    const client = await findOrMergeClientByPhone({
+      businessId: biz.id,
+      rawPhone,
+      createIfMissing: false,
+    });
 
     if (!client) {
       return NextResponse.json({
