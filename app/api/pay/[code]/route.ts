@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
+import { calculateCashbackBreakdown, getEffectiveBonusBalance, redeemClientBonusForOrder } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ function isValidOptionalPhone(raw: string): boolean {
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ code: string }> | { code: string } }
 ) {
   try {
@@ -113,6 +114,67 @@ export async function GET(
       baseAmount
     );
 
+    const queryPhoneRaw = String(req.nextUrl.searchParams.get("phone") || "").trim();
+    const lookupPhone = queryPhoneRaw
+      ? normalizeKzPhone(queryPhoneRaw)
+      : invoice.client_phone
+      ? normalizeKzPhone(invoice.client_phone)
+      : "";
+
+    const cashbackEnabled = Boolean(biz.cashback_enabled);
+    const cashbackPercent = Number(biz.cashback_percent ?? 5);
+    const cashbackMaxRedeemPercent = Number(biz.cashback_max_redeem_percent ?? 50);
+    const cashbackWelcomeBonus = Number(biz.cashback_welcome_bonus ?? 0);
+    const cashbackExpireDays =
+      biz.cashback_expire_days && Number(biz.cashback_expire_days) > 0
+        ? Number(biz.cashback_expire_days)
+        : null;
+
+    let clientBonusBalance = 0;
+    let clientBonusTransactions: unknown[] = [];
+
+    if (cashbackEnabled && (invoice.client_id || lookupPhone)) {
+      let clientRow: {
+        id: string;
+        bonus_balance?: number | null;
+        bonus_expires_at?: string | null;
+      } | null = null;
+
+      if (invoice.client_id) {
+        const { data: cById } = await admin
+          .from("clients")
+          .select("id, bonus_balance, bonus_expires_at")
+          .eq("id", invoice.client_id)
+          .maybeSingle();
+        clientRow = cById;
+      }
+      if (!clientRow && lookupPhone) {
+        const { data: cByPhone } = await admin
+          .from("clients")
+          .select("id, bonus_balance, bonus_expires_at")
+          .eq("business_id", invoice.business_id)
+          .eq("phone", lookupPhone)
+          .maybeSingle();
+        clientRow = cByPhone;
+      }
+
+      if (clientRow) {
+        clientBonusBalance = getEffectiveBonusBalance({
+          bonusBalance: clientRow.bonus_balance,
+          bonusExpiresAt: clientRow.bonus_expires_at,
+          expireDays: cashbackExpireDays,
+        });
+        const { data: txData } = await admin
+          .from("cashback_transactions")
+          .select("id, type, amount, balance_after, order_code, note, created_at")
+          .eq("business_id", invoice.business_id)
+          .eq("client_id", clientRow.id)
+          .order("created_at", { ascending: false })
+          .limit(10);
+        clientBonusTransactions = Array.isArray(txData) ? txData : [];
+      }
+    }
+
     const hasKaspi =
       Boolean(biz.kaspi_pay_link?.trim()) && biz.invoice_show_kaspi !== false;
     const hasHalykApi =
@@ -136,8 +198,18 @@ export async function GET(
         deliveryMethod: invoice.delivery_method || linkedOrder?.delivery_method || "",
         deliveryFee: Number(invoice.delivery_fee ?? linkedOrder?.delivery_fee ?? 0),
         deliveryAddress: invoice.delivery_address || linkedOrder?.delivery_address || "",
+        bonusSpent: Number(invoice.bonus_spent || 0),
+        bonusEarned: Number(invoice.bonus_earned || 0),
         createdAt: invoice.created_at,
         paidAt: invoice.paid_at || null,
+      },
+      cashback: {
+        enabled: cashbackEnabled,
+        percent: cashbackPercent,
+        maxRedeemPercent: cashbackMaxRedeemPercent,
+        welcomeBonus: cashbackWelcomeBonus,
+        clientBalance: clientBonusBalance,
+        transactions: clientBonusTransactions,
       },
       business: {
         id: biz.id,
@@ -199,6 +271,7 @@ export async function POST(
     const rawPhone = String(body?.clientPhone || "").trim();
     const requestedDelivery = String(body?.deliveryMethod || "").trim();
     const rawAddress = String(body?.deliveryAddress || "").trim().slice(0, 260);
+    const useBonus = Boolean(body?.useBonus);
 
     if (!["kaspi", "halyk", "freedom"].includes(provider)) {
       return NextResponse.json({ error: "Выберите способ оплаты" }, { status: 400 });
@@ -285,9 +358,16 @@ export async function POST(
       }
     }
 
-    const totalPrice = baseAmount + deliveryFee;
+    const rawTotalBeforeBonus = baseAmount + deliveryFee;
     const formattedPhone = rawPhone ? normalizeKzPhone(rawPhone) : "";
     let clientId: string | null = invoice.client_id || null;
+    let clientRecord: {
+      id: string;
+      orders_count?: number | null;
+      total_spent?: number | null;
+      bonus_balance?: number | null;
+      bonus_expires_at?: string | null;
+    } | null = null;
 
     if (formattedPhone) {
       const { data: existingClient } = await admin
@@ -299,16 +379,7 @@ export async function POST(
 
       if (existingClient) {
         clientId = existingClient.id;
-        if (!invoice.client_id) {
-          await admin
-            .from("clients")
-            .update({
-              orders_count: (existingClient.orders_count || 0) + 1,
-              total_spent: (existingClient.total_spent || 0) + totalPrice,
-              last_order_at: new Date().toISOString(),
-            })
-            .eq("id", existingClient.id);
-        }
+        clientRecord = existingClient;
       } else {
         const { data: newClient } = await admin
           .from("clients")
@@ -317,13 +388,63 @@ export async function POST(
             name: "Клиент (по счёту)",
             phone: formattedPhone,
             orders_count: 1,
-            total_spent: totalPrice,
+            total_spent: rawTotalBeforeBonus,
             last_order_at: new Date().toISOString(),
+            bonus_balance: 0,
           })
-          .select("id")
+          .select("*")
           .single();
         clientId = newClient?.id || null;
+        clientRecord = newClient || null;
       }
+    } else if (clientId) {
+      const { data: existingById } = await admin
+        .from("clients")
+        .select("*")
+        .eq("id", clientId)
+        .maybeSingle();
+      clientRecord = existingById || null;
+    }
+
+    const expireDays =
+      biz.cashback_expire_days && Number(biz.cashback_expire_days) > 0
+        ? Number(biz.cashback_expire_days)
+        : null;
+
+    const alreadySpentOnInvoice = Math.max(0, Math.round(Number(invoice.bonus_spent || 0)));
+    const clientAvailBonus = clientRecord
+      ? getEffectiveBonusBalance({
+          bonusBalance: clientRecord.bonus_balance,
+          bonusExpiresAt: clientRecord.bonus_expires_at,
+          expireDays,
+        })
+      : 0;
+
+    const cbCalc = calculateCashbackBreakdown({
+      orderSubtotalBeforeBonus: rawTotalBeforeBonus,
+      clientAvailableBalance: alreadySpentOnInvoice > 0 ? 0 : clientAvailBonus,
+      cashbackEnabled: Boolean(biz.cashback_enabled),
+      cashbackPercent: Number(biz.cashback_percent ?? 5),
+      maxRedeemPercent: Number(biz.cashback_max_redeem_percent ?? 50),
+      useBonus: alreadySpentOnInvoice > 0 ? false : useBonus,
+    });
+
+    const appliedBonusSpent =
+      alreadySpentOnInvoice > 0 ? alreadySpentOnInvoice : cbCalc.bonusSpent;
+    const totalPrice = Math.max(0, rawTotalBeforeBonus - appliedBonusSpent);
+    const expectedBonusEarned = Boolean(biz.cashback_enabled)
+      ? Math.floor((totalPrice * Math.min(100, Math.max(0, Number(biz.cashback_percent ?? 5)))) / 100)
+      : 0;
+
+    if (clientRecord && !invoice.client_id && formattedPhone) {
+      await admin
+        .from("clients")
+        .update({
+          orders_count: (clientRecord.orders_count || 0) + 1,
+          total_spent: (clientRecord.total_spent || 0) + totalPrice,
+          last_order_at: new Date().toISOString(),
+        })
+        .eq("id", clientRecord.id);
     }
 
     const paymentMethodLabel =
@@ -354,6 +475,8 @@ export async function POST(
           client_phone: phoneForOrder,
           comment: cleanInvoiceComment,
           total_price: totalPrice,
+          bonus_spent: appliedBonusSpent,
+          bonus_earned: expectedBonusEarned,
           payment_method: paymentMethodLabel,
           payment_provider: provider,
           delivery_method: finalDeliveryMethod,
@@ -379,6 +502,8 @@ export async function POST(
             },
           ],
           total_price: totalPrice,
+          bonus_spent: appliedBonusSpent,
+          bonus_earned: expectedBonusEarned,
           status: "new",
           source: "invoice",
           payment_method: paymentMethodLabel,
@@ -400,6 +525,24 @@ export async function POST(
       orderId = createdOrder.id;
     }
 
+    if (alreadySpentOnInvoice === 0 && appliedBonusSpent > 0 && clientId) {
+      const actualDeducted = await redeemClientBonusForOrder({
+        businessId: invoice.business_id,
+        clientId,
+        orderId,
+        orderCode: invoice.code,
+        requestedBonusSpent: appliedBonusSpent,
+        expireDays,
+      });
+      if (actualDeducted !== appliedBonusSpent) {
+        const adjTotal = Math.max(0, rawTotalBeforeBonus - actualDeducted);
+        await admin
+          .from("orders")
+          .update({ bonus_spent: actualDeducted, total_price: adjTotal })
+          .eq("id", orderId);
+      }
+    }
+
     await admin
       .from("business_invoices")
       .update({
@@ -410,6 +553,8 @@ export async function POST(
         delivery_method: finalDeliveryMethod,
         delivery_fee: deliveryFee,
         delivery_address: cleanAddress,
+        bonus_spent: appliedBonusSpent,
+        bonus_earned: expectedBonusEarned,
       })
       .eq("id", invoice.id);
 
@@ -423,6 +568,8 @@ export async function POST(
       orderCode: invoice.code,
       businessId: invoice.business_id,
       totalPrice,
+      bonusSpent: appliedBonusSpent,
+      bonusEarned: expectedBonusEarned,
       kaspiPayLink: provider === "kaspi" ? biz.kaspi_pay_link.trim() : "",
     });
   } catch (err) {
