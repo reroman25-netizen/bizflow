@@ -5,7 +5,7 @@ import {
   resolveOrderRecipientChatIds,
 } from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { calculateCashbackBreakdown, getEffectiveBonusBalance, redeemClientBonusForOrder } from "@/lib/cashback";
+import { calculateCashbackBreakdown, findOrMergeClientByPhone, getEffectiveBonusBalance, normalizeKzPhoneForCashback, redeemClientBonusForOrder } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
 
     const finalPayment = String(paymentMethod || "Согласуем с менеджером");
     const paymentProvider = detectProvider(finalPayment);
-    const normalizedPhone = String(clientPhone).trim();
+    const normalizedPhone = normalizeKzPhoneForCashback(String(clientPhone).trim());
 
     if (paymentProvider === "kaspi" && !isValidKzPhone(normalizedPhone)) {
       return NextResponse.json(
@@ -129,12 +129,11 @@ export async function POST(req: NextRequest) {
 
     const rawTotalBeforeBonus = itemsSubtotal + deliveryFee;
 
-    const { data: existingClient } = await admin
-      .from("clients")
-      .select("*")
-      .eq("business_id", businessId)
-      .eq("phone", normalizedPhone)
-      .maybeSingle();
+    const existingClient = await findOrMergeClientByPhone({
+      businessId,
+      rawPhone: normalizedPhone,
+      createIfMissing: false,
+    });
 
     const expireDays =
       bizRes.data?.cashback_expire_days && Number(bizRes.data.cashback_expire_days) > 0
@@ -173,28 +172,23 @@ export async function POST(req: NextRequest) {
       await admin
         .from("clients")
         .update({
-          name: String(clientName).trim(),
+          name: String(clientName).trim() || existingClient.name,
+          phone: normalizedPhone,
           orders_count: (existingClient.orders_count || 0) + 1,
           total_spent: (existingClient.total_spent || 0) + totalPrice,
           last_order_at: new Date().toISOString(),
         })
         .eq("id", existingClient.id);
     } else {
-      const { data: newClient } = await admin
-        .from("clients")
-        .insert({
-          business_id: businessId,
-          user_id: userId || null,
-          name: String(clientName).trim(),
-          phone: normalizedPhone,
-          orders_count: 1,
-          total_spent: totalPrice,
-          last_order_at: new Date().toISOString(),
-          bonus_balance: 0,
-        })
-        .select("id")
-        .single();
-      clientId = newClient?.id || null;
+      const createdCli = await findOrMergeClientByPhone({
+        businessId,
+        rawPhone: normalizedPhone,
+        createIfMissing: true,
+        clientName: String(clientName).trim(),
+        initialSpent: totalPrice,
+        userId: userId || null,
+      });
+      clientId = createdCli?.id || null;
     }
 
     const { data: createdOrder, error: orderErr } = await admin
