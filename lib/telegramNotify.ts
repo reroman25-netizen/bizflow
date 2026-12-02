@@ -99,6 +99,69 @@ export function resolveOrderRecipientChatIds(
   return result;
 }
 
+let webhookSyncPromise: Promise<void> | null = null;
+let webhookSyncedForUrl = "";
+
+export async function ensureTelegramWebhookRegistered(
+  explicitToken?: string
+): Promise<{ ok: boolean; webhookUrl: string; error?: string }> {
+  const token = (
+    explicitToken ||
+    process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    ""
+  ).trim();
+  const baseUrl = getAppBaseUrl();
+  if (!token || !baseUrl.startsWith("https://")) {
+    return { ok: false, webhookUrl: "", error: "Missing token or HTTPS site URL" };
+  }
+
+  const targetWebhookUrl = `${baseUrl}/api/telegram/webhook`;
+  if (webhookSyncedForUrl === targetWebhookUrl) {
+    return { ok: true, webhookUrl: targetWebhookUrl };
+  }
+
+  if (webhookSyncPromise) {
+    await webhookSyncPromise;
+    return {
+      ok: webhookSyncedForUrl === targetWebhookUrl,
+      webhookUrl: targetWebhookUrl,
+    };
+  }
+
+  webhookSyncPromise = (async () => {
+    try {
+      const secretToken = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
+      const setPayload: Record<string, unknown> = {
+        url: targetWebhookUrl,
+        allowed_updates: ["message", "callback_query"],
+      };
+      if (secretToken) {
+        setPayload.secret_token = secretToken;
+      }
+
+      const res = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(setPayload),
+      });
+      if (res.ok) {
+        webhookSyncedForUrl = targetWebhookUrl;
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      webhookSyncPromise = null;
+    }
+  })();
+
+  await webhookSyncPromise;
+  return {
+    ok: webhookSyncedForUrl === targetWebhookUrl,
+    webhookUrl: targetWebhookUrl,
+  };
+}
+
 export async function sendTelegramMessage(
   chatId: string,
   htmlText: string,
@@ -107,6 +170,8 @@ export async function sendTelegramMessage(
   const token = (process.env.TELEGRAM_NOTIFY_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const cleanChatId = (chatId || "").trim();
   if (!token || !cleanChatId) return false;
+
+  void ensureTelegramWebhookRegistered(token);
 
   try {
     const payload: Record<string, unknown> = {
@@ -142,9 +207,57 @@ export async function sendTelegramMedia(params: {
   const cleanChatId = (params.chatId || "").trim();
   if (!token || !cleanChatId || !params.fileUrl) return false;
 
+  void ensureTelegramWebhookRegistered(token);
+
   const method = params.isPdf ? "sendDocument" : "sendPhoto";
   const mediaField = params.isPdf ? "document" : "photo";
 
+  // 1. Сначала пробуем скачать файл чека на сервере и передать бинарно через FormData —
+  // так Telegram гарантированно прикрепляет фото/PDF над текстом, даже если URL на self-hosted Supabase
+  try {
+    const fileRes = await fetch(params.fileUrl, { cache: "no-store" });
+    if (fileRes.ok) {
+      const arrayBuf = await fileRes.arrayBuffer();
+      if (arrayBuf.byteLength > 0 && arrayBuf.byteLength <= 15 * 1024 * 1024) {
+        const contentType =
+          fileRes.headers.get("content-type") ||
+          (params.isPdf ? "application/pdf" : "image/jpeg");
+        const ext = params.isPdf
+          ? "pdf"
+          : contentType.includes("png")
+          ? "png"
+          : contentType.includes("webp")
+          ? "webp"
+          : "jpg";
+
+        const fd = new FormData();
+        fd.append("chat_id", cleanChatId);
+        fd.append(
+          mediaField,
+          new Blob([arrayBuf], { type: contentType }),
+          `receipt.${ext}`
+        );
+        fd.append("caption", params.captionHtml);
+        fd.append("parse_mode", "HTML");
+        if (params.replyMarkup) {
+          fd.append("reply_markup", JSON.stringify(params.replyMarkup));
+        }
+
+        const uploadRes = await fetch(
+          `https://api.telegram.org/bot${token}/${method}`,
+          {
+            method: "POST",
+            body: fd,
+          }
+        );
+        if (uploadRes.ok) return true;
+      }
+    }
+  } catch {
+    // fallback to URL method below
+  }
+
+  // 2. Запасной вариант — передача прямой ссылки в Telegram API
   try {
     const payload: Record<string, unknown> = {
       chat_id: cleanChatId,
@@ -165,7 +278,6 @@ export async function sendTelegramMedia(params: {
 
     if (res.ok) return true;
 
-    // Если Telegram не смог скачать файл напрямую по URL — отправляем текстовое сообщение со ссылкой на чек
     const fallbackText = `${params.captionHtml}\n\n📎 <a href="${escapeHtml(params.fileUrl)}">Открыть / скачать чек</a>`;
     return sendTelegramMessage(cleanChatId, fallbackText, params.replyMarkup);
   } catch {
@@ -216,60 +328,49 @@ function buildOrderAndReceiptInlineKeyboard(params: {
   receiptUrl?: string;
   includeConfirmPayment?: boolean;
 }): Record<string, unknown> | undefined {
+  // Каждая кнопка на всю ширину (1 кнопка в ряд), как в карточке кабинета — текст не обрезается с «...»
   const inlineRows: Record<string, unknown>[][] = [];
 
-  // Ряд 1: Подтверждение оплаты и просмотр чека (для Kaspi Pay)
-  const payRow: Record<string, unknown>[] = [];
-  if (params.includeConfirmPayment && params.orderId) {
-    payRow.push({
-      text: "✅ Подтвердить оплату",
-      callback_data: `confirm_pay:${params.orderId}`,
-    });
-  }
   if (params.receiptUrl) {
-    payRow.push({
-      text: "🧾 Открыть чек",
-      url: params.receiptUrl,
-    });
-  }
-  if (payRow.length > 0) {
-    inlineRows.push(payRow);
+    inlineRows.push([
+      {
+        text: "🧾 Посмотреть чек",
+        url: params.receiptUrl,
+      },
+    ]);
   }
 
-  // Ряд 2: Доставка — Яндекс Курьер (если включён) ИЛИ 2ГИС (только если своя доставка без Яндекс API)
-  const delivRow: Record<string, unknown>[] = [];
-  if (params.deliveryMethod === "Доставка курьером") {
-    if (params.hasYandexDelivery && params.orderId) {
-      delivRow.push({
-        text: "🚕 Вызвать курьера",
+  if (params.includeConfirmPayment && params.orderId) {
+    inlineRows.push([
+      {
+        text: "✅ Подтвердить оплату",
+        callback_data: `confirm_pay:${params.orderId}`,
+      },
+    ]);
+  }
+
+  // Кнопка вызова курьера — только если включена Яндекс Доставка; 2ГИС убран по запросу
+  if (
+    params.deliveryMethod === "Доставка курьером" &&
+    params.hasYandexDelivery &&
+    params.orderId
+  ) {
+    inlineRows.push([
+      {
+        text: "🚕 Вызвать курьера Яндекс",
         callback_data: `deliv_quote:${params.orderId}`,
-      });
-    } else if (!params.hasYandexDelivery && params.cleanAddress) {
-      delivRow.push({
-        text: "📍 2ГИС",
-        url: `https://2gis.kz/search/${encodeURIComponent(params.cleanAddress)}`,
-      });
-    }
-  }
-  if (delivRow.length > 0) {
-    inlineRows.push(delivRow);
+      },
+    ]);
   }
 
-  // Ряд 3: Ссылка на счёт (если счёт) и переход в кабинет
   const baseUrl = getAppBaseUrl();
   if (baseUrl.startsWith("https://")) {
-    const navRow: Record<string, unknown>[] = [];
-    if (params.source === "invoice") {
-      navRow.push({
-        text: "🔗 Ссылка на счёт",
-        url: `${baseUrl}/pay/${encodeURIComponent(params.orderCode)}`,
-      });
-    }
-    navRow.push({
-      text: "📲 Открыть в кабинете",
-      web_app: { url: `${baseUrl}/dashboard?tab=orders` },
-    });
-    inlineRows.push(navRow);
+    inlineRows.push([
+      {
+        text: "📲 Открыть в кабинете",
+        web_app: { url: `${baseUrl}/dashboard?tab=orders` },
+      },
+    ]);
   }
 
   return inlineRows.length > 0 ? { inline_keyboard: inlineRows } : undefined;
