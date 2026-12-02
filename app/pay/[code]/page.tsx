@@ -866,24 +866,46 @@ export default function InvoicePaymentPage() {
                 </div>
               )}
 
-              {/* COMPACT OPTIONAL PHONE FIELD (if enabled by business) */}
-              {slideConfig.showClientPhone && (
-                <div className="pt-3 border-t border-[#E5E5EA]/70">
-                  <div className="flex items-center justify-between mb-1">
+              {/* COMPACT PHONE FIELD (shown if enabled in slide OR if cashback is active on invoice) */}
+              {(slideConfig.showClientPhone || cashbackInfo.enabled) && (
+                <div className="pt-3 border-t border-[#E5E5EA]/70 space-y-1.5">
+                  <div className="flex items-center justify-between">
                     <label className="text-[11px] font-medium text-[#86868B]">
-                      Ваш телефон (необязательно)
+                      {cashbackInfo.enabled
+                        ? "Ваш телефон (для бонусов и кэшбэка)"
+                        : "Ваш телефон (необязательно)"}
                     </label>
                     <span className="text-[10px] text-[#86868B]">
-                      для квитанции
+                      {cashbackInfo.enabled ? `кэшбэк ${cashbackInfo.percent}%` : "для квитанции"}
                     </span>
                   </div>
                   <input
                     type="tel"
                     value={clientPhone}
-                    onChange={(e) => setClientPhone(e.target.value)}
+                    onChange={(e) => {
+                      setClientPhone(e.target.value);
+                      setUseBonus(false);
+                    }}
                     placeholder="+7 7XX XXX XX XX"
                     className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
                   />
+                  {cashbackInfo.enabled && (
+                    <div className="text-[11px]">
+                      {cashbackInfo.clientBalance > 0 ? (
+                        <span className="font-bold text-[#248A3D]">
+                          🎁 Найдено бонусов на этом номере: {formatKZT(cashbackInfo.clientBalance)}
+                        </span>
+                      ) : clientPhone.replace(/\D/g, "").length >= 10 ? (
+                        <span className="text-[#86868B]">
+                          Бонусы за этот счёт начислятся на номер {clientPhone.trim()}
+                        </span>
+                      ) : (
+                        <span className="text-[#86868B]">
+                          Введите номер телефона, чтобы проверить и списать накопленные бонусы
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
