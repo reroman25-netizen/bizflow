@@ -409,6 +409,7 @@ export default function BusinessStorefrontPage() {
   const [bonusLookupOpen, setBonusLookupOpen] = useState(false);
   const [bonusLookupPhone, setBonusLookupPhone] = useState("+7 ");
   const [bonusLoading, setBonusLoading] = useState(false);
+  const [bonusCheckedPhone, setBonusCheckedPhone] = useState("");
   const [useBonusInCart, setUseBonusInCart] = useState(false);
 
   const [chatOpen, setChatOpen] = useState(false);
@@ -475,6 +476,7 @@ export default function BusinessStorefrontPage() {
           setClientBonusBalance(Number(json.bonusBalance || 0));
           setClientBonusTx(Array.isArray(json.transactions) ? json.transactions : []);
           if (targetPhone && targetPhone.replace(/\D/g, "").length >= 10) {
+            setBonusCheckedPhone(targetPhone);
             if (typeof window !== "undefined") {
               window.localStorage.setItem("tiyin_client_phone", targetPhone);
             }
@@ -1537,124 +1539,7 @@ export default function BusinessStorefrontPage() {
         {/* ================= TAB 1: МАГАЗИН ================= */}
         {bottomTab === "shop" && (
           <div className="pt-3 space-y-4">
-            {/* CLIENT CASHBACK & BONUS BALANCE BANNER */}
-            {cashbackEnabled && (
-              <div className="px-3.5">
-                <div className="rounded-[20px] bg-white border border-[#E9ECF1] p-3.5 shadow-tiyin-card space-y-2.5">
-                  <div className="flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-9 h-9 rounded-[12px] bg-[#ECFDF3] text-[#027A48] flex items-center justify-center shrink-0">
-                        <Gift className="w-4 h-4" />
-                      </span>
-                      <div className="min-w-0">
-                        {clientBonusBalance > 0 ? (
-                          <>
-                            <div className="text-xs font-extrabold text-[#08090D] truncate">
-                              Ваши бонусы: <span className="text-[#027A48]">{formatKZT(clientBonusBalance)}</span>
-                            </div>
-                            <div className="text-[11px] text-[#858B98] truncate">
-                              1 бонус = 1 ₸ · оплата до {cashbackMaxRedeem}% заказа
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            <div className="text-xs font-extrabold text-[#08090D] truncate">
-                              Кэшбэк {cashbackPercent}% за каждый заказ
-                            </div>
-                            <div className="text-[11px] text-[#858B98] truncate">
-                              {cashbackWelcomeBonus > 0
-                                ? `+${formatKZT(cashbackWelcomeBonus)} бонусов за 1-й заказ`
-                                : "Копите бонусы и оплачивайте ими заказы"}
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </div>
 
-                    {clientBonusBalance > 0 || clientBonusTx.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => setBonusHistoryOpen((prev) => !prev)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] text-[11px] font-bold text-[#08090D] shrink-0"
-                      >
-                        <span>История</span>
-                        {bonusHistoryOpen ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setBonusLookupOpen((prev) => !prev)}
-                        className="px-2.5 py-1.5 rounded-full bg-[#ECFDF3] text-[#027A48] text-[11px] font-bold shrink-0"
-                      >
-                        Мои бонусы
-                      </button>
-                    )}
-                  </div>
-
-                  {bonusLookupOpen && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        fetchClientCashback(business.id, bonusLookupPhone);
-                        setBonusLookupOpen(false);
-                      }}
-                      className="flex items-center gap-2 pt-1"
-                    >
-                      <input
-                        type="tel"
-                        value={bonusLookupPhone}
-                        onChange={(e) => setBonusLookupPhone(e.target.value)}
-                        placeholder="+7 7XX XXX XX XX"
-                        className="flex-1 px-3 py-2 rounded-xl bg-[#F7F8FA] border border-[#E9ECF1] text-xs font-semibold text-[#08090D] focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={bonusLoading}
-                        style={{ backgroundColor: brandColor }}
-                        className="px-3.5 py-2 rounded-xl text-white text-xs font-bold shrink-0"
-                      >
-                        {bonusLoading ? "..." : "Проверить"}
-                      </button>
-                    </form>
-                  )}
-
-                  {bonusHistoryOpen && (
-                    <div className="pt-2 border-t border-[#F1F3F6] space-y-1.5">
-                      {clientBonusTx.length === 0 ? (
-                        <div className="text-[11px] text-[#858B98]">
-                          История начислений пока пуста.
-                        </div>
-                      ) : (
-                        clientBonusTx.slice(0, 6).map((tx) => {
-                          const pos = Number(tx.amount) >= 0;
-                          return (
-                            <div
-                              key={tx.id}
-                              className="flex items-center justify-between gap-2 text-[11px]"
-                            >
-                              <span className="text-[#4E5564] truncate">
-                                {tx.note || (pos ? "Начисление" : "Списание")}
-                              </span>
-                              <span
-                                className={`font-extrabold shrink-0 ${
-                                  pos ? "text-[#027A48]" : "text-rose-600"
-                                }`}
-                              >
-                                {pos ? `+${formatKZT(tx.amount)}` : `−${formatKZT(Math.abs(tx.amount))}`}
-                              </span>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
             {/* PROMO / VIDEO SLIDES CAROUSEL */}
             {slides.length > 0 && (
               <div className="px-3.5">
@@ -2096,6 +1981,118 @@ export default function BusinessStorefrontPage() {
               </button>
             </div>
 
+            {/* CLIENT BONUS & CASHBACK CARD */}
+            {cashbackEnabled && (
+              <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                      <Gift className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-neutral-950">
+                        Бонусы и кэшбэк {cashbackPercent}%
+                      </div>
+                      <div className="text-sm font-extrabold text-emerald-700">
+                        {clientBonusBalance > 0
+                          ? `Баланс: ${formatKZT(clientBonusBalance)}`
+                          : bonusCheckedPhone
+                          ? `На номере ${bonusCheckedPhone}: 0 ₸`
+                          : cashbackWelcomeBonus > 0
+                          ? `+${formatKZT(cashbackWelcomeBonus)} за 1-й заказ`
+                          : "1 бонус = 1 ₸"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setBonusLookupOpen((prev) => !prev)}
+                    className="px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800 hover:bg-emerald-50 shrink-0"
+                  >
+                    {bonusCheckedPhone ? "Другой номер" : "Проверить"}
+                  </button>
+                </div>
+
+                <div className="text-[11px] text-emerald-950/75 leading-relaxed">
+                  Оплата бонусами до <strong>{cashbackMaxRedeem}%</strong> от суммы заказа в корзине.
+                </div>
+
+                {(bonusLookupOpen || !bonusCheckedPhone) && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (bonusLookupPhone.replace(/\D/g, "").length >= 10) {
+                        fetchClientCashback(business.id, bonusLookupPhone);
+                        setBonusLookupOpen(false);
+                      }
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <input
+                      type="tel"
+                      value={bonusLookupPhone}
+                      onChange={(e) => setBonusLookupPhone(e.target.value)}
+                      placeholder="+7 7XX XXX XX XX"
+                      className="flex-1 px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-semibold text-neutral-950 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={bonusLoading}
+                      style={{ backgroundColor: brandColor }}
+                      className="px-3.5 py-2 rounded-xl text-white text-xs font-bold shrink-0"
+                    >
+                      {bonusLoading ? "..." : "Показать"}
+                    </button>
+                  </form>
+                )}
+
+                {clientBonusTx.length > 0 && (
+                  <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setBonusHistoryOpen((prev) => !prev)}
+                      className="w-full flex items-center justify-between text-[11px] font-bold text-emerald-900"
+                    >
+                      <span>История начислений и списаний ({clientBonusTx.length})</span>
+                      {bonusHistoryOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+
+                    {bonusHistoryOpen && (
+                      <div className="space-y-1.5 pt-1">
+                        {clientBonusTx.slice(0, 8).map((tx) => {
+                          const pos = Number(tx.amount) >= 0;
+                          return (
+                            <div
+                              key={tx.id}
+                              className="flex items-center justify-between gap-2 text-[11px] bg-white/80 rounded-lg px-2.5 py-1.5"
+                            >
+                              <span className="text-neutral-700 truncate">
+                                {tx.note || (pos ? "Начисление" : "Списание")}
+                              </span>
+                              <span
+                                className={`font-extrabold shrink-0 ${
+                                  pos ? "text-emerald-700" : "text-rose-600"
+                                }`}
+                              >
+                                {pos
+                                  ? `+${formatKZT(tx.amount)}`
+                                  : `−${formatKZT(Math.abs(tx.amount))}`}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {loadingMyOrders && myOrders.length === 0 ? (
               <div className="space-y-3 animate-pulse">
                 {[1, 2].map((i) => (
@@ -2439,6 +2436,118 @@ export default function BusinessStorefrontPage() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            {/* CLIENT BONUS & CASHBACK CARD */}
+            {cashbackEnabled && (
+              <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                      <Gift className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-neutral-950">
+                        Бонусы и кэшбэк {cashbackPercent}%
+                      </div>
+                      <div className="text-sm font-extrabold text-emerald-700">
+                        {clientBonusBalance > 0
+                          ? `Баланс: ${formatKZT(clientBonusBalance)}`
+                          : bonusCheckedPhone
+                          ? `На номере ${bonusCheckedPhone}: 0 ₸`
+                          : cashbackWelcomeBonus > 0
+                          ? `+${formatKZT(cashbackWelcomeBonus)} за 1-й заказ`
+                          : "1 бонус = 1 ₸"}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setBonusLookupOpen((prev) => !prev)}
+                    className="px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800 hover:bg-emerald-50 shrink-0"
+                  >
+                    {bonusCheckedPhone ? "Другой номер" : "Проверить"}
+                  </button>
+                </div>
+
+                <div className="text-[11px] text-emerald-950/75 leading-relaxed">
+                  Оплата бонусами до <strong>{cashbackMaxRedeem}%</strong> от суммы заказа в корзине.
+                </div>
+
+                {(bonusLookupOpen || !bonusCheckedPhone) && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (bonusLookupPhone.replace(/\D/g, "").length >= 10) {
+                        fetchClientCashback(business.id, bonusLookupPhone);
+                        setBonusLookupOpen(false);
+                      }
+                    }}
+                    className="flex items-center gap-2"
+                  >
+                    <input
+                      type="tel"
+                      value={bonusLookupPhone}
+                      onChange={(e) => setBonusLookupPhone(e.target.value)}
+                      placeholder="+7 7XX XXX XX XX"
+                      className="flex-1 px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-semibold text-neutral-950 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={bonusLoading}
+                      style={{ backgroundColor: brandColor }}
+                      className="px-3.5 py-2 rounded-xl text-white text-xs font-bold shrink-0"
+                    >
+                      {bonusLoading ? "..." : "Показать"}
+                    </button>
+                  </form>
+                )}
+
+                {clientBonusTx.length > 0 && (
+                  <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setBonusHistoryOpen((prev) => !prev)}
+                      className="w-full flex items-center justify-between text-[11px] font-bold text-emerald-900"
+                    >
+                      <span>История начислений и списаний ({clientBonusTx.length})</span>
+                      {bonusHistoryOpen ? (
+                        <ChevronUp className="w-3.5 h-3.5" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+
+                    {bonusHistoryOpen && (
+                      <div className="space-y-1.5 pt-1">
+                        {clientBonusTx.slice(0, 8).map((tx) => {
+                          const pos = Number(tx.amount) >= 0;
+                          return (
+                            <div
+                              key={tx.id}
+                              className="flex items-center justify-between gap-2 text-[11px] bg-white/80 rounded-lg px-2.5 py-1.5"
+                            >
+                              <span className="text-neutral-700 truncate">
+                                {tx.note || (pos ? "Начисление" : "Списание")}
+                              </span>
+                              <span
+                                className={`font-extrabold shrink-0 ${
+                                  pos ? "text-emerald-700" : "text-rose-600"
+                                }`}
+                              >
+                                {pos
+                                  ? `+${formatKZT(tx.amount)}`
+                                  : `−${formatKZT(Math.abs(tx.amount))}`}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
               {(business.tagline || business.services_description) && (
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
