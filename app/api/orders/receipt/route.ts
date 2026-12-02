@@ -75,7 +75,9 @@ export async function POST(req: NextRequest) {
     // Находим заказ и проверяем совпадение order_code
     let orderQuery = admin
       .from("orders")
-      .select("id, order_code, business_id, client_name, client_phone, total_price")
+      .select(
+        "id, order_code, business_id, source, client_name, client_phone, items, total_price, delivery_method, delivery_fee, delivery_address, comment"
+      )
       .eq("order_code", orderCode);
 
     if (orderId) {
@@ -160,21 +162,29 @@ async function finalizeReceipt(params: {
     id: string;
     order_code: string;
     business_id: string;
+    source?: string;
     client_name: string;
     client_phone: string;
+    items?: { name: string; quantity: number; price: number }[];
     total_price: number;
+    delivery_method?: string;
+    delivery_fee?: number;
+    delivery_address?: string;
+    comment?: string;
   };
   receiptUrl: string;
   isPdf: boolean;
 }) {
   const { admin, orderRow, receiptUrl, isPdf } = params;
+  const nowIso = new Date().toISOString();
 
   const { error: updErr } = await admin
     .from("orders")
     .update({
       receipt_url: receiptUrl,
-      receipt_uploaded_at: new Date().toISOString(),
+      receipt_uploaded_at: nowIso,
       payment_status: "pending_review",
+      notified_at: nowIso,
     })
     .eq("id", orderRow.id);
 
@@ -182,10 +192,21 @@ async function finalizeReceipt(params: {
     return NextResponse.json({ error: updErr.message }, { status: 500 });
   }
 
+  if (String(orderRow.order_code || "").toUpperCase().startsWith("INV-")) {
+    await admin
+      .from("business_invoices")
+      .update({
+        receipt_url: receiptUrl,
+        payment_status: "pending_review",
+      })
+      .eq("code", orderRow.order_code)
+      .eq("business_id", orderRow.business_id);
+  }
+
   const [bizRes, chanRes] = await Promise.all([
     admin
       .from("businesses")
-      .select("name")
+      .select("name, delivery_api_enabled")
       .eq("id", orderRow.business_id)
       .maybeSingle(),
     admin
@@ -204,10 +225,18 @@ async function finalizeReceipt(params: {
     await notifyRecipientsKaspiReceipt({
       chatIds,
       businessName: bizRes.data?.name || "TIYIN Space",
+      orderId: orderRow.id,
       orderCode: orderRow.order_code,
+      source: orderRow.source || "web",
       clientName: orderRow.client_name,
       clientPhone: orderRow.client_phone,
-      totalPrice: orderRow.total_price,
+      deliveryMethod: orderRow.delivery_method || "",
+      deliveryFee: Number(orderRow.delivery_fee || 0),
+      deliveryAddress: orderRow.delivery_address || "",
+      hasYandexDelivery: Boolean(bizRes.data?.delivery_api_enabled),
+      comment: orderRow.comment || "",
+      items: Array.isArray(orderRow.items) ? orderRow.items : [],
+      totalPrice: Number(orderRow.total_price || 0),
       receiptUrl,
       isPdf,
     });
