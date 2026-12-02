@@ -5,6 +5,7 @@ import {
   quoteDeliveryForOrder,
 } from "@/lib/deliveryEngine";
 import {
+  ensureTelegramWebhookRegistered,
   handleTelegramConfirmPaymentCallback,
   resolveOrderRecipientChatIds,
   sendTelegramMessage,
@@ -12,8 +13,16 @@ import {
 
 export const dynamic = "force-dynamic";
 
-async function answerCallback(callbackQueryId: string, text?: string) {
-  const token = process.env.TELEGRAM_NOTIFY_BOT_TOKEN;
+function getNotifyBotToken(): string {
+  return (
+    process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    ""
+  ).trim();
+}
+
+async function answerCallback(callbackQueryId: string, text?: string, showAlert = false) {
+  const token = getNotifyBotToken();
   if (!token || !callbackQueryId) return;
   await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
     method: "POST",
@@ -21,7 +30,7 @@ async function answerCallback(callbackQueryId: string, text?: string) {
     body: JSON.stringify({
       callback_query_id: callbackQueryId,
       text: text || undefined,
-      show_alert: false,
+      show_alert: showAlert,
     }),
   }).catch(() => {});
 }
@@ -41,6 +50,11 @@ async function isAuthorizedRecipient(businessId: string, chatId: string): Promis
   return allowed.includes(String(chatId));
 }
 
+export async function GET() {
+  const res = await ensureTelegramWebhookRegistered();
+  return NextResponse.json(res);
+}
+
 export async function POST(req: NextRequest) {
   try {
     const expectedSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
@@ -53,11 +67,11 @@ export async function POST(req: NextRequest) {
 
     const update = await req.json();
     const cb = update?.callback_query;
-    if (!cb?.data || !cb?.message?.chat?.id) {
+    if (!cb?.data) {
       return NextResponse.json({ ok: true });
     }
 
-    const chatId = String(cb.message.chat.id);
+    const chatId = String(cb.message?.chat?.id || cb.from?.id || "").trim();
     const data = String(cb.data);
     const admin = getSupabaseAdmin();
 
@@ -70,18 +84,18 @@ export async function POST(req: NextRequest) {
         .eq("id", orderId)
         .maybeSingle();
 
-      if (!order || !(await isAuthorizedRecipient(order.business_id, chatId))) {
-        await answerCallback(cb.id, "⛔ Нет прав для подтверждения оплаты");
+      if (!order || !chatId || !(await isAuthorizedRecipient(order.business_id, chatId))) {
+        await answerCallback(cb.id, "⛔ Нет прав для подтверждения оплаты", true);
         return NextResponse.json({ ok: true });
       }
 
       await handleTelegramConfirmPaymentCallback({
         callbackQueryId: cb.id,
-        chatId: cb.message.chat.id,
-        messageId: cb.message.message_id,
+        chatId: cb.message?.chat?.id || chatId,
+        messageId: Number(cb.message?.message_id || 0),
         orderId: order.id,
-        currentCaptionOrText: cb.message.caption || cb.message.text || "",
-        hasMedia: Boolean(cb.message.photo || cb.message.document),
+        currentCaptionOrText: cb.message?.caption || cb.message?.text || "",
+        hasMedia: Boolean(cb.message?.photo || cb.message?.document),
       });
 
       return NextResponse.json({ ok: true });
@@ -97,8 +111,10 @@ export async function POST(req: NextRequest) {
         .eq("id", orderId)
         .maybeSingle();
 
-      if (!order || !(await isAuthorizedRecipient(order.business_id, chatId))) {
-        await sendTelegramMessage(chatId, "⛔ Нет прав для управления этим заказом.");
+      if (!order || !chatId || !(await isAuthorizedRecipient(order.business_id, chatId))) {
+        if (chatId) {
+          await sendTelegramMessage(chatId, "⛔ Нет прав для управления этим заказом.");
+        }
         return NextResponse.json({ ok: true });
       }
 
@@ -152,8 +168,10 @@ export async function POST(req: NextRequest) {
         .eq("id", orderId)
         .maybeSingle();
 
-      if (!order || !(await isAuthorizedRecipient(order.business_id, chatId))) {
-        await sendTelegramMessage(chatId, "⛔ Нет прав для управления этим заказом.");
+      if (!order || !chatId || !(await isAuthorizedRecipient(order.business_id, chatId))) {
+        if (chatId) {
+          await sendTelegramMessage(chatId, "⛔ Нет прав для управления этим заказом.");
+        }
         return NextResponse.json({ ok: true });
       }
 
