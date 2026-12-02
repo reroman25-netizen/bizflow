@@ -75,6 +75,37 @@ function formatKZT(amount: number): string {
   return new Intl.NumberFormat("ru-RU").format(Math.round(amount || 0)) + " ₸";
 }
 
+function playPaymentAcceptedChime(): void {
+  if (typeof window === "undefined") return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === "suspended") {
+      ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    [880, 1174.66, 1318.51].forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.11 + 0.36);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.38);
+    });
+  } catch {
+    // ignore
+  }
+}
+
 function loadExternalScript(src: string): Promise<void> {
   return new Promise((resolve, reject) => {
     if (typeof document === "undefined") {
@@ -176,6 +207,64 @@ export default function InvoicePaymentPage() {
   useEffect(() => {
     loadInvoice();
   }, [loadInvoice]);
+
+  // Автоматическая проверка подтверждения оплаты каждые 3.5 сек без перезагрузки страницы
+  const shouldPollStatus =
+    Boolean(rawCode) &&
+    Boolean(invoice) &&
+    invoice?.paymentStatus !== "paid" &&
+    (invoice?.paymentStatus === "pending_review" ||
+      Boolean(receiptSuccessUrl) ||
+      paymentCallbackStatus === "success");
+
+  useEffect(() => {
+    if (!shouldPollStatus || !rawCode) return;
+    let active = true;
+
+    const checkStatusSilently = async () => {
+      try {
+        const res = await fetch(`/api/pay/${encodeURIComponent(rawCode)}`, {
+          cache: "no-store",
+        });
+        const json = await res.json();
+        if (!active || !res.ok || !json.ok || !json.invoice) return;
+
+        setInvoice((prev) => {
+          if (
+            prev &&
+            prev.paymentStatus !== "paid" &&
+            json.invoice.paymentStatus === "paid"
+          ) {
+            playPaymentAcceptedChime();
+            if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+              navigator.vibrate([120, 60, 120]);
+            }
+          }
+          return json.invoice;
+        });
+
+        if (json.invoice.receiptUrl) {
+          setReceiptSuccessUrl(json.invoice.receiptUrl);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    const intervalId = window.setInterval(checkStatusSilently, 3500);
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        checkStatusSilently();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [shouldPollStatus, rawCode]);
 
   const activeDeliveryFee =
     slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
@@ -478,9 +567,9 @@ export default function InvoicePaymentPage() {
                 Оплачено
               </span>
             ) : isPendingReview ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-semibold">
-                <Clock className="w-3.5 h-3.5" />
-                Чек на проверке
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0071E3]/10 text-[#0071E3] text-xs font-semibold">
+                <span className="w-3 h-3 rounded-full border-2 border-[#0071E3]/30 border-t-[#0071E3] animate-spin" />
+                В обработке
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F5F7] text-[#1D1D1F] text-xs font-semibold">
@@ -521,21 +610,66 @@ export default function InvoicePaymentPage() {
           )}
 
           {isPaid ? (
-            <div className="p-4 rounded-[16px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-1.5 text-center">
-              <div className="w-10 h-10 rounded-full bg-[#34C759]/15 text-[#248A3D] flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-5 h-5" />
+            <div className="p-5 rounded-[18px] bg-[#34C759]/[0.08] border border-[#34C759]/25 space-y-2 text-center">
+              <div className="w-11 h-11 rounded-full bg-[#34C759] text-white flex items-center justify-center mx-auto shadow-sm">
+                <CheckCircle2 className="w-6 h-6" />
               </div>
-              <div className="text-sm font-bold text-[#1D1D1F]">
-                Оплата подтверждена
+              <div className="text-base font-bold text-[#1D1D1F]">
+                Оплата подтверждена · Заказ принят
               </div>
-              <p className="text-xs text-[#86868B]">
-                Продавец уже получил уведомление об оплате счёта {invoice.code}.
+              <p className="text-xs text-[#424245] leading-relaxed">
+                Спасибо! Продавец подтвердил оплату счёта {invoice.code} и уже принял заказ в работу.
               </p>
-              {invoice.deliveryAddress && (
-                <div className="text-xs font-medium text-[#1D1D1F] pt-1">
-                  Адрес доставки: {invoice.deliveryAddress}
+              {(invoice.deliveryAddress || deliveryAddress) && (
+                <div className="text-xs font-semibold text-[#1D1D1F] pt-1">
+                  Адрес доставки: {invoice.deliveryAddress || deliveryAddress}
                 </div>
               )}
+            </div>
+          ) : isPendingReview ? (
+            <div className="p-5 rounded-[18px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-3 text-center">
+              <div className="relative w-12 h-12 mx-auto flex items-center justify-center">
+                <span className="w-12 h-12 rounded-full border-[3px] border-[#0071E3]/20 border-t-[#0071E3] animate-spin" />
+              </div>
+
+              <div className="space-y-1">
+                <div className="text-[15px] font-bold text-[#1D1D1F]">
+                  В обработке — проверяем чек
+                </div>
+                <p className="text-xs text-[#86868B] leading-relaxed">
+                  Чек отправлен продавцу. Не закрывайте страницу — статус обновится автоматически, как только продавец подтвердит оплату.
+                </p>
+              </div>
+
+              {(invoice.deliveryAddress || deliveryAddress) && (
+                <div className="text-xs font-medium text-[#1D1D1F] bg-white rounded-[11px] px-3 py-2 border border-[#E5E5EA]/80">
+                  Адрес доставки: {invoice.deliveryAddress || deliveryAddress}
+                </div>
+              )}
+
+              <div className="pt-1 flex items-center justify-center gap-3 text-xs">
+                {receiptSuccessUrl && receiptSuccessUrl.startsWith("http") && (
+                  <a
+                    href={receiptSuccessUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#0071E3] hover:underline"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Открыть чек</span>
+                  </a>
+                )}
+                <label className="font-medium text-[#86868B] hover:text-[#1D1D1F] underline cursor-pointer">
+                  {uploadingReceipt ? "Загружаем..." : "Заменить файл чека"}
+                  <input
+                    type="file"
+                    accept="image/*,application/pdf"
+                    disabled={uploadingReceipt}
+                    onChange={handleReceiptUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
             </div>
           ) : (
             <>
