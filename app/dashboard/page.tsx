@@ -248,6 +248,7 @@ export default function DashboardPage() {
   const [invShowContacts, setInvShowContacts] = useState(true);
   const [invShowClientPhone, setInvShowClientPhone] = useState(true);
   const [invDeliveryEnabled, setInvDeliveryEnabled] = useState(false);
+  const [invCashbackEnabled, setInvCashbackEnabled] = useState(true);
   const [invShowKaspi, setInvShowKaspi] = useState(true);
   const [invShowHalyk, setInvShowHalyk] = useState(true);
   const [invShowFreedom, setInvShowFreedom] = useState(true);
@@ -389,6 +390,7 @@ export default function DashboardPage() {
     setInvShowContacts(rawBiz.invoice_show_contacts !== false);
     setInvShowClientPhone(rawBiz.invoice_show_client_phone !== false);
     setInvDeliveryEnabled(Boolean(rawBiz.invoice_delivery_enabled));
+    setInvCashbackEnabled(rawBiz.invoice_cashback_enabled !== false);
     setInvShowKaspi(rawBiz.invoice_show_kaspi !== false);
     setInvShowHalyk(rawBiz.invoice_show_halyk !== false);
     setInvShowFreedom(rawBiz.invoice_show_freedom !== false);
@@ -1080,6 +1082,7 @@ export default function DashboardPage() {
           invoice_show_contacts: invShowContacts,
           invoice_show_client_phone: invShowClientPhone,
           invoice_delivery_enabled: invDeliveryEnabled,
+          invoice_cashback_enabled: invCashbackEnabled,
           invoice_show_kaspi: invShowKaspi,
           invoice_show_halyk: invShowHalyk,
           invoice_show_freedom: invShowFreedom,
@@ -4708,6 +4711,25 @@ export default function DashboardPage() {
                           type="checkbox"
                           checked={invDeliveryEnabled}
                           onChange={(e) => setInvDeliveryEnabled(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">
+                            Кэшбэк и списание бонусов в счёте
+                          </div>
+                          <div className="text-[11px] text-[#86868B]">
+                            {cashbackEnabled
+                              ? `Активен (${cashbackPercent}% кэшбэк · списание до ${cashbackMaxRedeem}%)`
+                              : "Сначала включите кэшбэк в «Настройки → Кэшбэк и бонусы»"}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invCashbackEnabled}
+                          onChange={(e) => setInvCashbackEnabled(e.target.checked)}
                           className="w-4 h-4 accent-[#0071E3]"
                         />
                       </label>
