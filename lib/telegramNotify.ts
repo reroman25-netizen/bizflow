@@ -174,6 +174,107 @@ export async function sendTelegramMedia(params: {
   }
 }
 
+function extractCleanDeliveryAddress(
+  rawAddress?: string,
+  rawComment?: string,
+  orderCode?: string
+): { cleanAddress: string; cleanComment: string } {
+  let cleanAddress = String(rawAddress || "").trim();
+  let cleanComment = String(rawComment || "").trim();
+
+  if (!cleanAddress && cleanComment.toLowerCase().includes("адрес доставки:")) {
+    const parts = cleanComment.split("|").map((p) => p.trim());
+    const remaining: string[] = [];
+    for (const part of parts) {
+      if (/^адрес доставки:/i.test(part)) {
+        cleanAddress = part.replace(/^адрес доставки:\s*/i, "").trim();
+      } else if (part) {
+        remaining.push(part);
+      }
+    }
+    cleanComment = remaining.join(" | ");
+  }
+
+  if (
+    orderCode &&
+    (cleanComment === `Счёт ${orderCode}` ||
+      cleanComment === `Персональный счёт ${orderCode}`)
+  ) {
+    cleanComment = "";
+  }
+
+  return { cleanAddress, cleanComment };
+}
+
+function buildOrderAndReceiptInlineKeyboard(params: {
+  orderId?: string;
+  orderCode: string;
+  source?: string;
+  deliveryMethod?: string;
+  cleanAddress?: string;
+  hasYandexDelivery?: boolean;
+  receiptUrl?: string;
+  includeConfirmPayment?: boolean;
+}): Record<string, unknown> | undefined {
+  const inlineRows: Record<string, unknown>[][] = [];
+
+  // Ряд 1: Подтверждение оплаты и просмотр чека (для Kaspi Pay)
+  const payRow: Record<string, unknown>[] = [];
+  if (params.includeConfirmPayment && params.orderId) {
+    payRow.push({
+      text: "✅ Подтвердить оплату",
+      callback_data: `confirm_pay:${params.orderId}`,
+    });
+  }
+  if (params.receiptUrl) {
+    payRow.push({
+      text: "🧾 Открыть чек",
+      url: params.receiptUrl,
+    });
+  }
+  if (payRow.length > 0) {
+    inlineRows.push(payRow);
+  }
+
+  // Ряд 2: Доставка — Яндекс Курьер (если включён) ИЛИ 2ГИС (только если своя доставка без Яндекс API)
+  const delivRow: Record<string, unknown>[] = [];
+  if (params.deliveryMethod === "Доставка курьером") {
+    if (params.hasYandexDelivery && params.orderId) {
+      delivRow.push({
+        text: "🚕 Вызвать курьера",
+        callback_data: `deliv_quote:${params.orderId}`,
+      });
+    } else if (!params.hasYandexDelivery && params.cleanAddress) {
+      delivRow.push({
+        text: "📍 2ГИС",
+        url: `https://2gis.kz/search/${encodeURIComponent(params.cleanAddress)}`,
+      });
+    }
+  }
+  if (delivRow.length > 0) {
+    inlineRows.push(delivRow);
+  }
+
+  // Ряд 3: Ссылка на счёт (если счёт) и переход в кабинет
+  const baseUrl = getAppBaseUrl();
+  if (baseUrl.startsWith("https://")) {
+    const navRow: Record<string, unknown>[] = [];
+    if (params.source === "invoice") {
+      navRow.push({
+        text: "🔗 Ссылка на счёт",
+        url: `${baseUrl}/pay/${encodeURIComponent(params.orderCode)}`,
+      });
+    }
+    navRow.push({
+      text: "📲 Открыть в кабинете",
+      web_app: { url: `${baseUrl}/dashboard?tab=orders` },
+    });
+    inlineRows.push(navRow);
+  }
+
+  return inlineRows.length > 0 ? { inline_keyboard: inlineRows } : undefined;
+}
+
 export async function notifyOwnerNewOrder(params: {
   chatId?: string;
   chatIds?: string[];
@@ -187,6 +288,8 @@ export async function notifyOwnerNewOrder(params: {
   paymentStatusLabel?: string;
   deliveryMethod?: string;
   deliveryFee?: number;
+  deliveryAddress?: string;
+  hasYandexDelivery?: boolean;
   comment?: string;
   items: { name: string; quantity: number; price: number }[];
   totalPrice: number;
@@ -199,57 +302,58 @@ export async function notifyOwnerNewOrder(params: {
       : [];
   if (targets.length === 0) return;
 
+  const fmt = (n: number) => new Intl.NumberFormat("ru-RU").format(Math.round(n));
   const sourceName = CHANNEL_LABELS[params.source] || params.source;
+  const { cleanAddress, cleanComment } = extractCleanDeliveryAddress(
+    params.deliveryAddress,
+    params.comment,
+    params.orderCode
+  );
+
+  const statusBadge = params.paymentStatusLabel
+    ? ` · <i>${escapeHtml(params.paymentStatusLabel)}</i>`
+    : "";
+
+  const paymentLineParts: string[] = [];
+  if (params.paymentMethod) {
+    paymentLineParts.push(`Оплата: ${escapeHtml(params.paymentMethod)}`);
+  }
+  if (params.deliveryMethod) {
+    const feeStr =
+      typeof params.deliveryFee === "number" && params.deliveryFee > 0
+        ? ` (+${fmt(params.deliveryFee)} ₸)`
+        : "";
+    paymentLineParts.push(`${escapeHtml(params.deliveryMethod)}${feeStr}`);
+  }
+
   const itemsLines = params.items
-    .map((i) => `• ${escapeHtml(i.name)} ×${i.quantity} — ${i.price * i.quantity} ₸`)
+    .map((i) => `▫️ ${escapeHtml(i.name)} ×${i.quantity} — ${fmt(i.price * i.quantity)} ₸`)
     .join("\n");
 
   const text = [
-    `🛍 <b>Новый заказ ${escapeHtml(params.orderCode)}</b> (${escapeHtml(sourceName)})`,
-    `Компания: <b>${escapeHtml(params.businessName)}</b>`,
+    `<b>${escapeHtml(params.orderCode)}</b> · ${escapeHtml(sourceName)}${statusBadge}`,
+    `<b>${escapeHtml(params.businessName)}</b>`,
     ``,
-    `👤 Клиент: ${escapeHtml(params.clientName)}`,
-    `📞 Телефон: ${escapeHtml(params.clientPhone)}`,
-    params.paymentMethod
-      ? `💳 Оплата: ${escapeHtml(params.paymentMethod)}${
-          params.paymentStatusLabel ? ` (${escapeHtml(params.paymentStatusLabel)})` : ""
-        }`
-      : "",
-    params.deliveryMethod
-      ? `🚚 Получение: ${escapeHtml(params.deliveryMethod)}${
-          typeof params.deliveryFee === "number" && params.deliveryFee > 0
-            ? ` (+${new Intl.NumberFormat("ru-RU").format(params.deliveryFee)} ₸)`
-            : ""
-        }`
-      : "",
-    params.comment ? `📍 Комментарий / адрес: ${escapeHtml(params.comment)}` : "",
+    `<b>${escapeHtml(params.clientName)}</b> • ${escapeHtml(params.clientPhone)}`,
+    paymentLineParts.length > 0 ? paymentLineParts.join(" • ") : "",
+    cleanAddress ? `📍 <b>Адрес доставки:</b> ${escapeHtml(cleanAddress)}` : "",
+    cleanComment ? `💬 Комментарий: ${escapeHtml(cleanComment)}` : "",
     ``,
     itemsLines,
     ``,
-    `💰 <b>Итого: ${new Intl.NumberFormat("ru-RU").format(params.totalPrice)} ₸</b>`,
+    `💰 <b>Итого: ${fmt(params.totalPrice)} ₸</b>`,
   ]
     .filter(Boolean)
     .join("\n");
 
-  const inlineRows: Record<string, unknown>[][] = [];
-  if (params.orderId && params.deliveryMethod === "Доставка курьером") {
-    inlineRows.push([
-      {
-        text: "🚚 Вызвать курьера (когда заказ готов)",
-        callback_data: `deliv_quote:${params.orderId}`,
-      },
-    ]);
-  }
-  const baseUrl = getAppBaseUrl();
-  if (baseUrl.startsWith("https://")) {
-    inlineRows.push([
-      {
-        text: "Открыть в кабинете",
-        web_app: { url: `${baseUrl}/dashboard?tab=orders` },
-      },
-    ]);
-  }
-  const markup = inlineRows.length > 0 ? { inline_keyboard: inlineRows } : undefined;
+  const markup = buildOrderAndReceiptInlineKeyboard({
+    orderId: params.orderId,
+    orderCode: params.orderCode,
+    source: params.source,
+    deliveryMethod: params.deliveryMethod,
+    cleanAddress,
+    hasYandexDelivery: params.hasYandexDelivery,
+  });
 
   const pushBizId = await resolveBusinessIdForPush({
     orderId: params.orderId,
@@ -261,7 +365,7 @@ export async function notifyOwnerNewOrder(params: {
     ...(pushBizId
       ? [
           sendPushToBusiness(pushBizId, {
-            title: `${params.source === "invoice" ? "💳 Оплата счёта" : "🛍 Новый заказ"} ${params.orderCode} · ${new Intl.NumberFormat("ru-RU").format(params.totalPrice)} ₸`,
+            title: `${params.source === "invoice" ? "💳 Оплата счёта" : "🛍 Новый заказ"} ${params.orderCode} · ${fmt(params.totalPrice)} ₸`,
             body: `${params.clientName} (${params.clientPhone})${params.paymentStatusLabel ? ` · ${params.paymentStatusLabel}` : ""}`,
             url: "/dashboard?tab=orders",
             tag: `order-${params.orderCode}`,
@@ -274,31 +378,76 @@ export async function notifyOwnerNewOrder(params: {
 export async function notifyRecipientsKaspiReceipt(params: {
   chatIds: string[];
   businessName: string;
+  orderId?: string;
   orderCode: string;
+  source?: string;
   clientName: string;
   clientPhone: string;
+  deliveryMethod?: string;
+  deliveryFee?: number;
+  deliveryAddress?: string;
+  hasYandexDelivery?: boolean;
+  comment?: string;
+  items?: { name: string; quantity: number; price: number }[];
   totalPrice: number;
   receiptUrl: string;
   isPdf: boolean;
 }) {
   if (!params.chatIds || params.chatIds.length === 0) return;
 
-  const captionHtml = [
-    `🧾 <b>Чек оплаты Kaspi Pay — заказ ${escapeHtml(params.orderCode)}</b>`,
-    `Компания: <b>${escapeHtml(params.businessName)}</b>`,
-    `👤 Клиент: ${escapeHtml(params.clientName)}`,
-    `📞 Телефон: ${escapeHtml(params.clientPhone)}`,
-    `💰 Сумма заказа: <b>${new Intl.NumberFormat("ru-RU").format(params.totalPrice)} ₸</b>`,
-    ``,
-    `<i>Проверьте поступление в Kaspi Business и подтвердите оплату в разделе «Заказы».</i>`,
-  ].join("\n");
-
-  const markup = buildWebAppButtonMarkup(
-    "Открыть заказ в кабинете",
-    "/dashboard?tab=orders"
+  const fmt = (n: number) => new Intl.NumberFormat("ru-RU").format(Math.round(n));
+  const sourceName = CHANNEL_LABELS[params.source || "web"] || params.source || "Заказ";
+  const { cleanAddress, cleanComment } = extractCleanDeliveryAddress(
+    params.deliveryAddress,
+    params.comment,
+    params.orderCode
   );
 
+  const metaParts: string[] = ["Оплата: Kaspi Pay"];
+  if (params.deliveryMethod) {
+    const feeStr =
+      typeof params.deliveryFee === "number" && params.deliveryFee > 0
+        ? ` (+${fmt(params.deliveryFee)} ₸)`
+        : "";
+    metaParts.push(`${escapeHtml(params.deliveryMethod)}${feeStr}`);
+  }
+
+  const itemsLines =
+    Array.isArray(params.items) && params.items.length > 0
+      ? params.items
+          .map((i) => `▫️ ${escapeHtml(i.name)} ×${i.quantity} — ${fmt(i.price * i.quantity)} ₸`)
+          .join("\n")
+      : "";
+
+  const captionHtml = [
+    `🧾 <b>${escapeHtml(params.orderCode)}</b> · ${escapeHtml(sourceName)} · <i>Чек на проверке</i>`,
+    `<b>${escapeHtml(params.businessName)}</b>`,
+    ``,
+    `<b>${escapeHtml(params.clientName)}</b> • ${escapeHtml(params.clientPhone)}`,
+    metaParts.join(" • "),
+    cleanAddress ? `📍 <b>Адрес доставки:</b> ${escapeHtml(cleanAddress)}` : "",
+    cleanComment ? `💬 Комментарий: ${escapeHtml(cleanComment)}` : "",
+    itemsLines ? `` : "",
+    itemsLines,
+    ``,
+    `💰 <b>Итого: ${fmt(params.totalPrice)} ₸</b>`,
+  ]
+    .filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""))
+    .join("\n");
+
+  const markup = buildOrderAndReceiptInlineKeyboard({
+    orderId: params.orderId,
+    orderCode: params.orderCode,
+    source: params.source,
+    deliveryMethod: params.deliveryMethod,
+    cleanAddress,
+    hasYandexDelivery: params.hasYandexDelivery,
+    receiptUrl: params.receiptUrl,
+    includeConfirmPayment: true,
+  });
+
   const pushBizId = await resolveBusinessIdForPush({
+    orderId: params.orderId,
     orderCode: params.orderCode,
   });
 
@@ -315,7 +464,7 @@ export async function notifyRecipientsKaspiReceipt(params: {
     ...(pushBizId
       ? [
           sendPushToBusiness(pushBizId, {
-            title: `🧾 Чек Kaspi Pay · ${params.orderCode} (${new Intl.NumberFormat("ru-RU").format(params.totalPrice)} ₸)`,
+            title: `🧾 Чек Kaspi Pay · ${params.orderCode} (${fmt(params.totalPrice)} ₸)`,
             body: `${params.clientName} прикрепил чек. Нажмите, чтобы проверить и подтвердить.`,
             url: "/dashboard?tab=orders",
             tag: `receipt-${params.orderCode}`,
@@ -323,6 +472,136 @@ export async function notifyRecipientsKaspiReceipt(params: {
         ]
       : []),
   ]);
+}
+
+export async function handleTelegramConfirmPaymentCallback(params: {
+  callbackQueryId: string;
+  chatId: string | number;
+  messageId: number;
+  orderId: string;
+  currentCaptionOrText?: string;
+  hasMedia?: boolean;
+}): Promise<boolean> {
+  const token = (
+    process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    ""
+  ).trim();
+  if (!token || !params.orderId) return false;
+
+  const answerCallback = async (text: string, showAlert = false) => {
+    await fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        callback_query_id: params.callbackQueryId,
+        text,
+        show_alert: showAlert,
+      }),
+    }).catch(() => {});
+  };
+
+  try {
+    const admin = getSupabaseAdmin();
+    const { data: order, error: ordErr } = await admin
+      .from("orders")
+      .select(
+        "id, order_code, business_id, source, payment_status, receipt_url, delivery_method, delivery_address"
+      )
+      .eq("id", params.orderId)
+      .maybeSingle();
+
+    if (ordErr || !order) {
+      await answerCallback("Заказ не найден", true);
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    if (order.payment_status !== "paid") {
+      await admin
+        .from("orders")
+        .update({
+          payment_status: "paid",
+          paid_at: nowIso,
+        })
+        .eq("id", order.id);
+
+      if (String(order.order_code || "").toUpperCase().startsWith("INV-")) {
+        await admin
+          .from("business_invoices")
+          .update({
+            payment_status: "paid",
+            paid_at: nowIso,
+          })
+          .eq("code", order.order_code)
+          .eq("business_id", order.business_id);
+      }
+    }
+
+    const { data: biz } = await admin
+      .from("businesses")
+      .select("delivery_api_enabled")
+      .eq("id", order.business_id)
+      .maybeSingle();
+
+    await answerCallback("✅ Оплата подтверждена!");
+
+    const updatedMarkup = buildOrderAndReceiptInlineKeyboard({
+      orderId: order.id,
+      orderCode: order.order_code,
+      source: order.source,
+      deliveryMethod: order.delivery_method,
+      cleanAddress: order.delivery_address,
+      hasYandexDelivery: Boolean(biz?.delivery_api_enabled),
+      receiptUrl: order.receipt_url || undefined,
+      includeConfirmPayment: false,
+    });
+
+    if (params.currentCaptionOrText) {
+      const nextCaption = params.currentCaptionOrText
+        .replace(/Чек на проверке/gi, "✅ Оплата подтверждена")
+        .replace(/ожидает чек/gi, "✅ Оплата подтверждена");
+
+      const editEndpoint = params.hasMedia
+        ? "editMessageCaption"
+        : "editMessageText";
+      const bodyPayload: Record<string, unknown> = {
+        chat_id: params.chatId,
+        message_id: params.messageId,
+        parse_mode: "HTML",
+        reply_markup: updatedMarkup,
+      };
+      if (params.hasMedia) {
+        bodyPayload.caption = nextCaption;
+      } else {
+        bodyPayload.text = nextCaption;
+      }
+
+      await fetch(`https://api.telegram.org/bot${token}/${editEndpoint}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(bodyPayload),
+      }).catch(() => {});
+    } else if (updatedMarkup) {
+      await fetch(
+        `https://api.telegram.org/bot${token}/editMessageReplyMarkup`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: params.chatId,
+            message_id: params.messageId,
+            reply_markup: updatedMarkup,
+          }),
+        }
+      ).catch(() => {});
+    }
+
+    return true;
+  } catch {
+    await answerCallback("Ошибка при подтверждении оплаты", true);
+    return false;
+  }
 }
 
 export async function notifyOwnerHandoff(params: {
