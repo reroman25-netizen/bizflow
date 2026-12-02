@@ -31,8 +31,18 @@ interface InvoiceData {
   deliveryMethod: string;
   deliveryFee: number;
   deliveryAddress: string;
+  bonusSpent?: number;
+  bonusEarned?: number;
   createdAt: string;
   paidAt: string | null;
+}
+
+interface CashbackInfo {
+  enabled: boolean;
+  percent: number;
+  maxRedeemPercent: number;
+  welcomeBonus: number;
+  clientBalance: number;
 }
 
 interface InvoiceBusiness {
@@ -161,6 +171,14 @@ export default function InvoicePaymentPage() {
 
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [receiptSuccessUrl, setReceiptSuccessUrl] = useState("");
+  const [cashbackInfo, setCashbackInfo] = useState<CashbackInfo>({
+    enabled: false,
+    percent: 5,
+    maxRedeemPercent: 50,
+    welcomeBonus: 0,
+    clientBalance: 0,
+  });
+  const [useBonus, setUseBonus] = useState(false);
 
   const paymentCallbackStatus = searchParams?.get("payment") || "";
 
@@ -171,9 +189,19 @@ export default function InvoicePaymentPage() {
       return;
     }
     try {
-      const res = await fetch(`/api/pay/${encodeURIComponent(rawCode)}`, {
-        cache: "no-store",
-      });
+      const savedPhone =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("tiyin_client_phone") || ""
+          : "";
+      const phoneQuery = savedPhone
+        ? `?phone=${encodeURIComponent(savedPhone)}`
+        : "";
+      const res = await fetch(
+        `/api/pay/${encodeURIComponent(rawCode)}${phoneQuery}`,
+        {
+          cache: "no-store",
+        }
+      );
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setNotFoundError(json.error || "Счёт не найден или удалён");
@@ -183,9 +211,13 @@ export default function InvoicePaymentPage() {
         if (json.slideConfig) {
           setSlideConfig(json.slideConfig);
         }
+        if (json.cashback) {
+          setCashbackInfo(json.cashback);
+        }
         setMethods(json.availableMethods || { kaspi: false, halyk: false, freedom: false });
-        if (json.invoice?.clientPhone) {
-          setClientPhone((prev) => prev || json.invoice.clientPhone);
+        const resolvedPhone = json.invoice?.clientPhone || savedPhone;
+        if (resolvedPhone) {
+          setClientPhone((prev) => prev || resolvedPhone);
         }
         if (json.invoice?.deliveryMethod === "Доставка курьером") {
           setDeliveryMethod("Доставка курьером");
@@ -270,7 +302,57 @@ export default function InvoicePaymentPage() {
     slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
       ? Number(slideConfig.deliveryFee || 0)
       : 0;
-  const grandTotal = (invoice?.amount || 0) + activeDeliveryFee;
+  const subtotalBeforeBonus = (invoice?.amount || 0) + activeDeliveryFee;
+  const alreadyAppliedBonus = Number(invoice?.bonusSpent || 0);
+  const maxRedeemableBonus =
+    cashbackInfo.enabled && alreadyAppliedBonus === 0
+      ? Math.min(
+          Math.max(0, cashbackInfo.clientBalance),
+          Math.floor((subtotalBeforeBonus * cashbackInfo.maxRedeemPercent) / 100),
+          subtotalBeforeBonus
+        )
+      : 0;
+  const appliedBonusAmount =
+    alreadyAppliedBonus > 0
+      ? alreadyAppliedBonus
+      : useBonus
+      ? maxRedeemableBonus
+      : 0;
+  const grandTotal = Math.max(0, subtotalBeforeBonus - appliedBonusAmount);
+  const expectedCashbackAmount = cashbackInfo.enabled
+    ? Math.floor((grandTotal * cashbackInfo.percent) / 100)
+    : 0;
+
+  useEffect(() => {
+    if (!cashbackInfo.enabled || !business?.id) return;
+    const digits = clientPhone.replace(/\D/g, "");
+    if (digits.length < 10) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem("tiyin_client_phone", clientPhone.trim());
+        }
+        const res = await fetch(
+          `/api/storefront/cashback?businessId=${encodeURIComponent(
+            business.id
+          )}&phone=${encodeURIComponent(clientPhone.trim())}`,
+          { cache: "no-store" }
+        );
+        const json = await res.json();
+        if (res.ok && json.ok) {
+          setCashbackInfo((prev) => ({
+            ...prev,
+            clientBalance: Number(json.bonusBalance || 0),
+          }));
+        }
+      } catch {
+        // ignore
+      }
+    }, 450);
+
+    return () => window.clearTimeout(timer);
+  }, [clientPhone, cashbackInfo.enabled, business?.id]);
 
   const handleStartPay = async (provider: "kaspi" | "halyk" | "freedom") => {
     if (!invoice || !business) return;
@@ -292,7 +374,8 @@ export default function InvoicePaymentPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider,
-          clientPhone: slideConfig.showClientPhone ? clientPhone.trim() : "",
+          useBonus,
+          clientPhone: clientPhone.trim(),
           deliveryMethod: slideConfig.deliveryEnabled ? deliveryMethod : "Счёт на оплату",
           deliveryAddress:
             slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
@@ -401,7 +484,8 @@ export default function InvoicePaymentPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           provider: "kaspi",
-          clientPhone: slideConfig.showClientPhone ? clientPhone.trim() : "",
+          useBonus,
+          clientPhone: clientPhone.trim(),
           deliveryMethod: slideConfig.deliveryEnabled ? deliveryMethod : "Счёт на оплату",
           deliveryAddress:
             slideConfig.deliveryEnabled && deliveryMethod === "Доставка курьером"
@@ -588,11 +672,33 @@ export default function InvoicePaymentPage() {
               </div>
             )}
             <div className="pt-2 text-[34px] font-bold text-[#1D1D1F] tracking-[-0.03em] leading-none tiyin-price">
-              {formatKZT(isPaid ? invoice.amount + Number(invoice.deliveryFee || 0) : grandTotal)}
+              {formatKZT(
+                isPaid
+                  ? Math.max(
+                      0,
+                      invoice.amount +
+                        Number(invoice.deliveryFee || 0) -
+                        Number(invoice.bonusSpent || 0)
+                    )
+                  : grandTotal
+              )}
             </div>
-            {!isPaid && activeDeliveryFee > 0 && (
-              <div className="text-xs text-[#86868B] pt-1">
-                Сумма: {formatKZT(invoice.amount)} + доставка {formatKZT(activeDeliveryFee)}
+            {!isPaid && (activeDeliveryFee > 0 || appliedBonusAmount > 0) && (
+              <div className="text-xs text-[#86868B] pt-1 space-y-0.5">
+                <div>
+                  Сумма: {formatKZT(invoice.amount)}
+                  {activeDeliveryFee > 0 ? ` + доставка ${formatKZT(activeDeliveryFee)}` : ""}
+                </div>
+                {appliedBonusAmount > 0 && (
+                  <div className="text-[#248A3D] font-semibold">
+                    Скидка бонусами: −{formatKZT(appliedBonusAmount)}
+                  </div>
+                )}
+              </div>
+            )}
+            {!isPaid && cashbackInfo.enabled && expectedCashbackAmount > 0 && (
+              <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-1 rounded-full bg-[#34C759]/12 text-[#248A3D] text-[11px] font-semibold">
+                <span>✨ После оплаты начислится +{formatKZT(expectedCashbackAmount)} кэшбэка ({cashbackInfo.percent}%)</span>
               </div>
             )}
           </div>
@@ -620,6 +726,11 @@ export default function InvoicePaymentPage() {
               <p className="text-xs text-[#424245] leading-relaxed">
                 Спасибо! Продавец подтвердил оплату счёта {invoice.code} и уже принял заказ в работу.
               </p>
+              {Number(invoice.bonusEarned || 0) > 0 && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#34C759]/15 text-[#248A3D] text-xs font-bold">
+                  🎁 Начислено +{formatKZT(Number(invoice.bonusEarned))} кэшбэка
+                </div>
+              )}
               {(invoice.deliveryAddress || deliveryAddress) && (
                 <div className="text-xs font-semibold text-[#1D1D1F] pt-1">
                   Адрес доставки: {invoice.deliveryAddress || deliveryAddress}
@@ -772,6 +883,26 @@ export default function InvoicePaymentPage() {
                     onChange={(e) => setClientPhone(e.target.value)}
                     placeholder="+7 7XX XXX XX XX"
                     className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                  />
+                </div>
+              )}
+
+              {/* CASHBACK REDEMPTION TOGGLE */}
+              {cashbackInfo.enabled && maxRedeemableBonus > 0 && (
+                <div className="p-3.5 rounded-[15px] bg-[#34C759]/[0.08] border border-[#34C759]/25 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-[#1D1D1F]">
+                      🎁 Списать бонусы (доступно {formatKZT(cashbackInfo.clientBalance)})
+                    </div>
+                    <div className="text-[11px] text-[#424245] mt-0.5">
+                      Можно оплатить до {cashbackInfo.maxRedeemPercent}% от суммы (−{formatKZT(maxRedeemableBonus)})
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={useBonus}
+                    onChange={(e) => setUseBonus(e.target.checked)}
+                    className="w-5 h-5 accent-[#34C759] shrink-0 cursor-pointer"
                   />
                 </div>
               )}
