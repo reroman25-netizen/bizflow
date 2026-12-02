@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     let orderQuery = admin
       .from("orders")
       .select(
-        "id, order_code, business_id, source, client_name, client_phone, items, total_price, delivery_method, delivery_fee, delivery_address, comment"
+        "id, order_code, business_id, source, client_name, client_phone, items, total_price, bonus_spent, bonus_earned, delivery_method, delivery_fee, delivery_address, comment"
       )
       .eq("order_code", orderCode);
 
@@ -167,6 +167,8 @@ async function finalizeReceipt(params: {
     client_phone: string;
     items?: { name: string; quantity: number; price: number }[];
     total_price: number;
+    bonus_spent?: number;
+    bonus_earned?: number;
     delivery_method?: string;
     delivery_fee?: number;
     delivery_address?: string;
@@ -235,6 +237,8 @@ async function finalizeReceipt(params: {
       deliveryAddress: orderRow.delivery_address || "",
       hasYandexDelivery: Boolean(bizRes.data?.delivery_api_enabled),
       comment: orderRow.comment || "",
+      bonusSpent: Number(orderRow.bonus_spent || 0),
+      bonusEarned: Number(orderRow.bonus_earned || 0),
       items: Array.isArray(orderRow.items) ? orderRow.items : [],
       totalPrice: Number(orderRow.total_price || 0),
       receiptUrl,
