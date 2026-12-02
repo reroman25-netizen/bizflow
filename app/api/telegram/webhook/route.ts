@@ -5,6 +5,7 @@ import {
   quoteDeliveryForOrder,
 } from "@/lib/deliveryEngine";
 import {
+  handleTelegramConfirmPaymentCallback,
   resolveOrderRecipientChatIds,
   sendTelegramMessage,
 } from "@/lib/telegramNotify";
@@ -59,6 +60,32 @@ export async function POST(req: NextRequest) {
     const chatId = String(cb.message.chat.id);
     const data = String(cb.data);
     const admin = getSupabaseAdmin();
+
+    if (data.startsWith("confirm_pay:")) {
+      const orderId = data.slice("confirm_pay:".length).trim();
+
+      const { data: order } = await admin
+        .from("orders")
+        .select("id, business_id")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      if (!order || !(await isAuthorizedRecipient(order.business_id, chatId))) {
+        await answerCallback(cb.id, "⛔ Нет прав для подтверждения оплаты");
+        return NextResponse.json({ ok: true });
+      }
+
+      await handleTelegramConfirmPaymentCallback({
+        callbackQueryId: cb.id,
+        chatId: cb.message.chat.id,
+        messageId: cb.message.message_id,
+        orderId: order.id,
+        currentCaptionOrText: cb.message.caption || cb.message.text || "",
+        hasMedia: Boolean(cb.message.photo || cb.message.document),
+      });
+
+      return NextResponse.json({ ok: true });
+    }
 
     if (data.startsWith("deliv_quote:")) {
       const orderId = data.slice("deliv_quote:".length).trim();
