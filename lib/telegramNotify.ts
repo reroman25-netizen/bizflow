@@ -349,12 +349,8 @@ function buildOrderAndReceiptInlineKeyboard(params: {
     ]);
   }
 
-  // Кнопка вызова курьера — только если включена Яндекс Доставка; 2ГИС убран по запросу
-  if (
-    params.deliveryMethod === "Доставка курьером" &&
-    params.hasYandexDelivery &&
-    params.orderId
-  ) {
+  // Кнопка вызова курьера Яндекс — для всех заказов с доставкой курьером (2ГИС убран по запросу)
+  if (params.deliveryMethod === "Доставка курьером" && params.orderId) {
     inlineRows.push([
       {
         text: "🚕 Вызвать курьера Яндекс",
@@ -619,31 +615,43 @@ export async function handleTelegramConfirmPaymentCallback(params: {
 
     const nowIso = new Date().toISOString();
     if (order.payment_status !== "paid") {
-      await admin
+      // В таблице orders обновляем только существующую колонку payment_status (без paid_at)
+      const { error: ordUpdErr } = await admin
         .from("orders")
-        .update({
-          payment_status: "paid",
-          paid_at: nowIso,
-        })
+        .update({ payment_status: "paid" })
         .eq("id", order.id);
 
-      if (String(order.order_code || "").toUpperCase().startsWith("INV-")) {
-        await admin
+      if (ordUpdErr) {
+        await answerCallback(
+          `Ошибка обновления заказа: ${ordUpdErr.message}`,
+          true
+        );
+        return false;
+      }
+
+      // Синхронизируем счёт в business_invoices (по order_id и по коду счёта)
+      if (
+        order.source === "invoice" ||
+        String(order.order_code || "").toUpperCase().startsWith("INV-")
+      ) {
+        const { error: invErr } = await admin
           .from("business_invoices")
           .update({
             payment_status: "paid",
             paid_at: nowIso,
           })
-          .eq("code", order.order_code)
-          .eq("business_id", order.business_id);
+          .eq("business_id", order.business_id)
+          .or(`order_id.eq.${order.id},code.eq.${order.order_code}`);
+
+        if (invErr) {
+          await admin
+            .from("business_invoices")
+            .update({ payment_status: "paid" })
+            .eq("business_id", order.business_id)
+            .eq("code", order.order_code);
+        }
       }
     }
-
-    const { data: biz } = await admin
-      .from("businesses")
-      .select("delivery_api_enabled")
-      .eq("id", order.business_id)
-      .maybeSingle();
 
     await answerCallback("✅ Оплата подтверждена!");
 
@@ -653,12 +661,13 @@ export async function handleTelegramConfirmPaymentCallback(params: {
       source: order.source,
       deliveryMethod: order.delivery_method,
       cleanAddress: order.delivery_address,
-      hasYandexDelivery: Boolean(biz?.delivery_api_enabled),
+      hasYandexDelivery: true,
       receiptUrl: order.receipt_url || undefined,
       includeConfirmPayment: false,
     });
 
-    if (params.currentCaptionOrText) {
+    let edited = false;
+    if (params.currentCaptionOrText && params.messageId) {
       const nextCaption = params.currentCaptionOrText
         .replace(/Чек на проверке/gi, "✅ Оплата подтверждена")
         .replace(/ожидает чек/gi, "✅ Оплата подтверждена");
@@ -678,12 +687,19 @@ export async function handleTelegramConfirmPaymentCallback(params: {
         bodyPayload.text = nextCaption;
       }
 
-      await fetch(`https://api.telegram.org/bot${token}/${editEndpoint}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bodyPayload),
-      }).catch(() => {});
-    } else if (updatedMarkup) {
+      const editRes = await fetch(
+        `https://api.telegram.org/bot${token}/${editEndpoint}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(bodyPayload),
+        }
+      ).catch(() => null);
+
+      edited = Boolean(editRes && editRes.ok);
+    }
+
+    if (!edited && updatedMarkup && params.messageId) {
       await fetch(
         `https://api.telegram.org/bot${token}/editMessageReplyMarkup`,
         {
