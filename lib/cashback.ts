@@ -14,6 +14,178 @@ export function normalizeKzPhoneForCashback(raw: string): string {
   return String(raw || "").trim();
 }
 
+export function extractPhoneTail10(raw: string): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 11 && (digits.startsWith("77") || digits.startsWith("87"))) {
+    return digits.slice(1);
+  }
+  if (digits.length === 10 && digits.startsWith("7")) {
+    return digits;
+  }
+  return "";
+}
+
+export interface UnifiedClientRecord {
+  id: string;
+  business_id: string;
+  name: string;
+  phone: string;
+  orders_count: number;
+  total_spent: number;
+  bonus_balance: number;
+  bonus_expires_at: string | null;
+  last_order_at: string | null;
+}
+
+/**
+ * Находит клиента по номеру телефона внутри бизнеса (игнорируя пробелы, скобки и 8/+7).
+ * Если в базе исторически образовались дубли (например '+7 777 ...' и '+7777...'),
+ * автоматически объединяет их и суммирует bonus_balance.
+ */
+export async function findOrMergeClientByPhone(params: {
+  businessId: string;
+  rawPhone: string;
+  createIfMissing?: boolean;
+  clientName?: string;
+  initialSpent?: number;
+  userId?: string | null;
+}): Promise<UnifiedClientRecord | null> {
+  const { businessId, rawPhone } = params;
+  if (!businessId || !rawPhone) return null;
+
+  const canonicalPhone = normalizeKzPhoneForCashback(rawPhone);
+  const tail10 = extractPhoneTail10(rawPhone);
+  if (!canonicalPhone || canonicalPhone === "Не указан" || canonicalPhone === "Ожидает клиента") {
+    return null;
+  }
+
+  const admin = getSupabaseAdmin();
+
+  let matchedRows: UnifiedClientRecord[] = [];
+  if (tail10) {
+    const { data: candidates } = await admin
+      .from("clients")
+      .select("id, business_id, name, phone, orders_count, total_spent, bonus_balance, bonus_expires_at, last_order_at")
+      .eq("business_id", businessId)
+      .ilike("phone", `%${tail10.slice(-7)}%`);
+
+    if (Array.isArray(candidates)) {
+      matchedRows = (candidates as UnifiedClientRecord[]).filter(
+        (c) => extractPhoneTail10(c.phone) === tail10
+      );
+    }
+  } else {
+    const { data: exactRows } = await admin
+      .from("clients")
+      .select("id, business_id, name, phone, orders_count, total_spent, bonus_balance, bonus_expires_at, last_order_at")
+      .eq("business_id", businessId)
+      .eq("phone", canonicalPhone);
+
+    if (Array.isArray(exactRows)) {
+      matchedRows = exactRows as UnifiedClientRecord[];
+    }
+  }
+
+  if (matchedRows.length > 0) {
+    // Сортируем: приоритет записи с ненулевым балансом и нормальным именем
+    matchedRows.sort((a, b) => {
+      const balDiff = Number(b.bonus_balance || 0) - Number(a.bonus_balance || 0);
+      if (balDiff !== 0) return balDiff;
+      const aGeneric = !a.name || a.name.startsWith("Клиент");
+      const bGeneric = !b.name || b.name.startsWith("Клиент");
+      if (aGeneric !== bGeneric) return aGeneric ? 1 : -1;
+      return 0;
+    });
+
+    const primary = matchedRows[0];
+
+    if (matchedRows.length > 1) {
+      let totalOrders = 0;
+      let totalSpent = 0;
+      let totalBonus = 0;
+      let bestName = primary.name || "Клиент";
+
+      for (const row of matchedRows) {
+        totalOrders += Number(row.orders_count || 0);
+        totalSpent += Number(row.total_spent || 0);
+        totalBonus += Math.max(0, Math.round(Number(row.bonus_balance || 0)));
+        if (row.name && !row.name.startsWith("Клиент") && bestName.startsWith("Клиент")) {
+          bestName = row.name;
+        }
+      }
+
+      for (let i = 1; i < matchedRows.length; i++) {
+        const dup = matchedRows[i];
+        await admin
+          .from("cashback_transactions")
+          .update({ client_id: primary.id })
+          .eq("client_id", dup.id);
+        await admin
+          .from("orders")
+          .update({ client_id: primary.id })
+          .eq("client_id", dup.id);
+        await admin
+          .from("business_invoices")
+          .update({ client_id: primary.id })
+          .eq("client_id", dup.id);
+        await admin.from("clients").delete().eq("id", dup.id);
+      }
+
+      await admin
+        .from("clients")
+        .update({
+          phone: canonicalPhone,
+          name: bestName,
+          orders_count: totalOrders,
+          total_spent: totalSpent,
+          bonus_balance: totalBonus,
+        })
+        .eq("id", primary.id);
+
+      return {
+        ...primary,
+        phone: canonicalPhone,
+        name: bestName,
+        orders_count: totalOrders,
+        total_spent: totalSpent,
+        bonus_balance: totalBonus,
+      };
+    }
+
+    if (primary.phone !== canonicalPhone) {
+      await admin
+        .from("clients")
+        .update({ phone: canonicalPhone })
+        .eq("id", primary.id);
+      primary.phone = canonicalPhone;
+    }
+
+    return primary;
+  }
+
+  if (!params.createIfMissing) {
+    return null;
+  }
+
+  const nowIso = new Date().toISOString();
+  const { data: created } = await admin
+    .from("clients")
+    .insert({
+      business_id: businessId,
+      user_id: params.userId || null,
+      name: String(params.clientName || "Клиент").trim() || "Клиент",
+      phone: canonicalPhone,
+      orders_count: 1,
+      total_spent: Math.max(0, Number(params.initialSpent || 0)),
+      last_order_at: nowIso,
+      bonus_balance: 0,
+    })
+    .select("id, business_id, name, phone, orders_count, total_spent, bonus_balance, bonus_expires_at, last_order_at")
+    .single();
+
+  return (created as UnifiedClientRecord) || null;
+}
+
 export function getEffectiveBonusBalance(params: {
   bonusBalance?: number | null;
   bonusExpiresAt?: string | null;
@@ -167,13 +339,18 @@ export async function awardCashbackForPaidOrder(orderId: string): Promise<{
     const { data: biz } = await admin
       .from("businesses")
       .select(
-        "id, cashback_enabled, cashback_percent, cashback_welcome_bonus, cashback_expire_days"
+        "id, cashback_enabled, cashback_percent, cashback_welcome_bonus, cashback_expire_days, invoice_cashback_enabled"
       )
       .eq("id", order.business_id)
       .maybeSingle();
 
     const nowIso = new Date().toISOString();
-    if (!biz || !biz.cashback_enabled) {
+    const isInvoiceOrder = String(order.order_code || "").toUpperCase().startsWith("INV-");
+    const allowedForOrder =
+      Boolean(biz?.cashback_enabled) &&
+      (!isInvoiceOrder || biz?.invoice_cashback_enabled !== false);
+
+    if (!biz || !allowedForOrder) {
       await admin
         .from("orders")
         .update({ cashback_awarded_at: nowIso })
@@ -182,38 +359,17 @@ export async function awardCashbackForPaidOrder(orderId: string): Promise<{
     }
 
     let clientId = order.client_id ? String(order.client_id) : "";
-    const normalizedPhone = normalizeKzPhoneForCashback(order.client_phone || "");
+    const unified = await findOrMergeClientByPhone({
+      businessId: order.business_id,
+      rawPhone: order.client_phone || "",
+      createIfMissing: !clientId,
+      clientName: order.client_name || "Клиент",
+      initialSpent: Number(order.total_price || 0),
+    });
 
-    if (!clientId && normalizedPhone && normalizedPhone !== "Не указан" && normalizedPhone !== "Ожидает клиента") {
-      const { data: existingClient } = await admin
-        .from("clients")
-        .select("id")
-        .eq("business_id", order.business_id)
-        .eq("phone", normalizedPhone)
-        .maybeSingle();
-
-      if (existingClient?.id) {
-        clientId = String(existingClient.id);
-      } else {
-        const { data: createdClient } = await admin
-          .from("clients")
-          .insert({
-            business_id: order.business_id,
-            name: order.client_name || "Клиент",
-            phone: normalizedPhone,
-            orders_count: 1,
-            total_spent: Number(order.total_price || 0),
-            last_order_at: nowIso,
-            bonus_balance: 0,
-          })
-          .select("id")
-          .single();
-        if (createdClient?.id) {
-          clientId = String(createdClient.id);
-        }
-      }
-
-      if (clientId) {
+    if (unified?.id) {
+      clientId = unified.id;
+      if (order.client_id !== clientId) {
         await admin
           .from("orders")
           .update({ client_id: clientId })
@@ -319,7 +475,7 @@ export async function awardCashbackForPaidOrder(orderId: string): Promise<{
       })
       .eq("id", order.id);
 
-    if (String(order.order_code || "").toUpperCase().startsWith("INV-")) {
+    if (isInvoiceOrder) {
       await admin
         .from("business_invoices")
         .update({ bonus_earned: totalEarnedOnOrder })
