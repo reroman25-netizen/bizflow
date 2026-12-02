@@ -1,9 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import {
-  notifyOwnerNewOrder,
-  resolveOrderRecipientChatIds,
-} from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 
 export const dynamic = "force-dynamic";
@@ -239,11 +235,7 @@ export async function POST(
         .select("*")
         .eq("id", invoice.business_id)
         .maybeSingle(),
-      admin
-        .from("business_channels")
-        .select("owner_telegram_chat_id, telegram_order_recipients")
-        .eq("business_id", invoice.business_id)
-        .maybeSingle(),
+      Promise.resolve({ data: null }),
     ]);
 
     const biz = bizRes.data;
@@ -342,12 +334,7 @@ export async function POST(
         : "Freedom Pay";
 
     const phoneForOrder = formattedPhone || invoice.client_phone || "Не указан";
-    const commentWithAddress = [
-      invoice.comment || "",
-      cleanAddress ? `Адрес доставки: ${cleanAddress}` : "",
-    ]
-      .filter(Boolean)
-      .join(" | ");
+    const cleanInvoiceComment = String(invoice.comment || "").trim();
 
     const { data: existingOrder } = await admin
       .from("orders")
@@ -365,7 +352,7 @@ export async function POST(
           client_id: clientId,
           client_name: "Счёт на оплату",
           client_phone: phoneForOrder,
-          comment: commentWithAddress || `Счёт ${invoice.code}`,
+          comment: cleanInvoiceComment,
           total_price: totalPrice,
           payment_method: paymentMethodLabel,
           payment_provider: provider,
@@ -383,7 +370,7 @@ export async function POST(
           client_id: clientId,
           client_name: "Счёт на оплату",
           client_phone: phoneForOrder,
-          comment: commentWithAddress || `Счёт ${invoice.code}`,
+          comment: cleanInvoiceComment,
           items: [
             {
               name: invoice.title,
@@ -426,34 +413,8 @@ export async function POST(
       })
       .eq("id", invoice.id);
 
-    if (provider === "kaspi" && !existingOrder?.notified_at) {
-      const recipientChatIds = resolveOrderRecipientChatIds(
-        chanRes.data?.owner_telegram_chat_id,
-        chanRes.data?.telegram_order_recipients
-      );
-      if (recipientChatIds.length > 0) {
-        await notifyOwnerNewOrder({
-          chatIds: recipientChatIds,
-          businessName: biz.name || "TIYIN OS",
-          orderId,
-          orderCode: invoice.code,
-          source: "invoice",
-          clientName: "Счёт на оплату",
-          clientPhone: phoneForOrder,
-          paymentMethod: "Kaspi Pay",
-          paymentStatusLabel: "ожидает чек",
-          deliveryMethod: finalDeliveryMethod,
-          deliveryFee,
-          comment: commentWithAddress,
-          items: [{ name: invoice.title, price: baseAmount, quantity: 1 }],
-          totalPrice,
-        });
-        await admin
-          .from("orders")
-          .update({ notified_at: new Date().toISOString() })
-          .eq("id", orderId);
-      }
-    }
+    // Вариант А: для Kaspi Pay не шлём раннее уведомление без чека —
+    // единая карточка с фото/PDF чека и кнопкой «Подтвердить оплату» уйдёт в /api/orders/receipt
 
     return NextResponse.json({
       ok: true,
