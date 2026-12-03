@@ -6,6 +6,7 @@ import {
 } from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { calculateCashbackBreakdown, findOrMergeClientByPhone, getEffectiveBonusBalance, normalizeKzPhoneForCashback, redeemClientBonusForOrder } from "@/lib/cashback";
+import { assignOwnCourierToOrder } from "@/lib/courierDispatch";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +75,7 @@ export async function POST(req: NextRequest) {
         .select("id, name, price")
         .eq("business_id", businessId)
         .in("id", productIds),
-      admin.from("businesses").select("name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_api_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge, cashback_enabled, cashback_percent, cashback_max_redeem_percent, cashback_expire_days").eq("id", businessId).maybeSingle(),
+      admin.from("businesses").select("name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_api_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge, cashback_enabled, cashback_percent, cashback_max_redeem_percent, cashback_expire_days, courier_dispatch_mode").eq("id", businessId).maybeSingle(),
       admin
         .from("business_channels")
         .select("owner_telegram_chat_id, telegram_order_recipients")
@@ -284,6 +285,18 @@ export async function POST(req: NextRequest) {
           .update({ notified_at: new Date().toISOString() })
           .eq("id", createdOrder.id);
       }
+    }
+
+    if (
+      createdOrder?.id &&
+      finalDelivery === "Доставка курьером" &&
+      bizRes.data?.courier_dispatch_mode === "auto"
+    ) {
+      await assignOwnCourierToOrder({
+        businessId,
+        orderId: createdOrder.id,
+        autoPick: true,
+      }).catch(() => {});
     }
 
     return NextResponse.json({
