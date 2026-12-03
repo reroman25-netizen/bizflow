@@ -19,6 +19,9 @@ import {
   LogOut,
   ExternalLink,
   AlertCircle,
+  Download,
+  Send,
+  X,
 } from "lucide-react";
 
 interface CourierProfile {
@@ -310,6 +313,9 @@ export default function CourierCabinetPage() {
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [togglingShift, setTogglingShift] = useState(false);
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<Event | null>(null);
+  const [isStandalone, setIsStandalone] = useState(false);
+  const [showPwaTip, setShowPwaTip] = useState(false);
 
   const captureBrowserGps = useCallback((): Promise<{ lat: number; lng: number } | null> => {
     return new Promise((resolve) => {
@@ -413,18 +419,58 @@ export default function CourierCabinetPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const standalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    setIsStandalone(standalone);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+
     const sp = new URLSearchParams(window.location.search);
     const urlInvite = (sp.get("invite") || "").trim();
     const savedToken = window.localStorage.getItem("tiyin_courier_token") || "";
     const tokenToUse = urlInvite || savedToken;
 
+    const tgWin = window as unknown as {
+      Telegram?: {
+        WebApp?: {
+          ready?: () => void;
+          expand?: () => void;
+          initDataUnsafe?: { user?: { id?: number } };
+        };
+      };
+    };
+    tgWin.Telegram?.WebApp?.ready?.();
+    tgWin.Telegram?.WebApp?.expand?.();
+    const hasTgUser = Boolean(tgWin.Telegram?.WebApp?.initDataUnsafe?.user?.id);
+
     if (tokenToUse) {
       setInviteToken(tokenToUse);
       syncCourierSession({ token: tokenToUse, silent: !urlInvite });
+    } else if (hasTgUser) {
+      syncCourierSession({ silent: true });
     } else {
       setLoading(false);
     }
+
+    return () => window.removeEventListener("beforeinstallprompt", onBeforeInstall);
   }, [syncCourierSession]);
+
+  const handleInstallCourierPwa = async () => {
+    if (deferredPrompt) {
+      const promptEvt = deferredPrompt as unknown as {
+        prompt: () => Promise<void>;
+      };
+      await promptEvt.prompt();
+      setDeferredPrompt(null);
+      return;
+    }
+    setShowPwaTip((prev) => !prev);
+  };
 
   // Автообновление заказов и передача GPS каждые 12 секунд, пока курьер на смене
   useEffect(() => {
@@ -619,6 +665,18 @@ export default function CourierCabinetPage() {
               {loggingIn ? "Входим..." : "Войти в кабинет курьера"}
             </button>
           </form>
+
+          <div className="pt-2 border-t border-[#E5E5EA]/70 text-center space-y-2">
+            <a
+              href="https://t.me/tiyin_courier_bot"
+              target="_blank"
+              rel="noreferrer"
+              className="w-full py-3 rounded-2xl bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition"
+            >
+              <Send className="w-3.5 h-3.5 text-[#54ABFF]" />
+              <span>Открыть через @tiyin_courier_bot</span>
+            </a>
+          </div>
         </div>
       </div>
     );
@@ -836,6 +894,17 @@ export default function CourierCabinetPage() {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {!isStandalone && (
+              <button
+                type="button"
+                onClick={handleInstallCourierPwa}
+                className="px-2.5 py-2 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold inline-flex items-center gap-1"
+                title="Установить как приложение"
+              >
+                <Download className="w-3.5 h-3.5 text-[#34C759]" />
+                <span>PWA</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={togglingShift}
@@ -865,6 +934,22 @@ export default function CourierCabinetPage() {
           </div>
         </div>
       </header>
+
+      {showPwaTip && (
+        <div className="max-w-lg mx-auto px-4 pt-3">
+          <div className="rounded-2xl bg-[#1D1D1F] text-white p-3.5 text-xs flex items-start justify-between gap-3">
+            <div className="space-y-1">
+              <div className="font-bold">Установите «TIYIN Курьер» на телефон:</div>
+              <div className="text-white/80">
+                Нажмите <strong>«Поделиться»</strong> внизу экрана (или меню <strong>⋮</strong> в Chrome) → <strong>«На экран «Домой»»</strong>.
+              </div>
+            </div>
+            <button type="button" onClick={() => setShowPwaTip(false)}>
+              <X className="w-4 h-4 text-white/60" />
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="max-w-lg mx-auto px-4 pt-4 space-y-4">
         {/* LIVE ROUTE MAP AT THE TOP OF COURIER CABINET */}
