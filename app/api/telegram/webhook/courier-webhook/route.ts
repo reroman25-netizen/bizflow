@@ -56,8 +56,84 @@ async function answerCourierCallback(
 }
 
 export async function GET() {
-  const res = await ensureCourierBotConfigured();
-  return NextResponse.json(res);
+  const rawToken = (
+    process.env.TELEGRAM_COURIER_BOT_TOKEN ||
+    process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    ""
+  ).trim();
+  const hasDedicatedCourierToken = Boolean(
+    (process.env.TELEGRAM_COURIER_BOT_TOKEN || "").trim()
+  );
+  const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://tiyin.kz")
+    .trim()
+    .replace(/\/+$/, "");
+
+  if (!rawToken) {
+    return NextResponse.json({
+      ok: false,
+      error: "TELEGRAM_COURIER_BOT_TOKEN не найден в окружении сервера. Перезапустите контейнер в Coolify после сохранения переменной.",
+      hasDedicatedCourierToken,
+      siteUrl,
+    });
+  }
+
+  const webhookUrl = `${siteUrl}/api/telegram/courier-webhook`;
+
+  try {
+    const meRes = await fetch(`https://api.telegram.org/bot${rawToken}/getMe`, {
+      cache: "no-store",
+    });
+    const meJson = await meRes.json();
+
+    if (!meJson?.ok) {
+      return NextResponse.json({
+        ok: false,
+        error: "Telegram отклонил токен бота (getMe вернул ok: false). Проверьте значение TELEGRAM_COURIER_BOT_TOKEN.",
+        hasDedicatedCourierToken,
+        telegramGetMe: meJson,
+      });
+    }
+
+    const [whRes, menuRes] = await Promise.all([
+      fetch(`https://api.telegram.org/bot${rawToken}/setWebhook`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: webhookUrl,
+          allowed_updates: ["message", "callback_query"],
+        }),
+      }),
+      fetch(`https://api.telegram.org/bot${rawToken}/setChatMenuButton`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          menu_button: {
+            type: "web_app",
+            text: "🛵 Кабинет курьера",
+            web_app: { url: `${siteUrl}/courier` },
+          },
+        }),
+      }),
+    ]);
+
+    const whJson = await whRes.json();
+    const menuJson = await menuRes.json();
+
+    return NextResponse.json({
+      ok: Boolean(whJson?.ok && menuJson?.ok),
+      botUsername: meJson?.result?.username || "tiyin_courier_bot",
+      hasDedicatedCourierToken,
+      webhookUrl,
+      setWebhook: whJson,
+      setChatMenuButton: menuJson,
+    });
+  } catch (err) {
+    return NextResponse.json({
+      ok: false,
+      error: err instanceof Error ? err.message : "Ошибка запроса к Telegram API",
+    });
+  }
 }
 
 export async function POST(req: NextRequest) {
