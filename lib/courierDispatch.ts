@@ -8,7 +8,6 @@ import {
 import {
   notifyDeliveryStatusUpdate,
   resolveOrderRecipientChatIds,
-  sendTelegramMessage,
 } from "@/lib/telegramNotify";
 
 export interface BusinessCourierRow {
@@ -52,10 +51,128 @@ export const TRANSPORT_LABELS: Record<string, string> = {
   foot: "🚶 Пеший",
 };
 
+export const COURIER_BOT_USERNAME = "tiyin_courier_bot";
+
 function getSiteUrl(): string {
   return (process.env.NEXT_PUBLIC_SITE_URL || "https://tiyin.kz")
     .trim()
     .replace(/\/+$/, "");
+}
+
+function getCourierBotToken(): string {
+  return (
+    process.env.TELEGRAM_COURIER_BOT_TOKEN ||
+    process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
+    process.env.TELEGRAM_BOT_TOKEN ||
+    ""
+  ).trim();
+}
+
+let courierBotConfiguredFor = "";
+let courierBotConfigPromise: Promise<void> | null = null;
+
+export async function ensureCourierBotConfigured(): Promise<{
+  ok: boolean;
+  webhookUrl: string;
+  botUsername: string;
+  error?: string;
+}> {
+  const token = getCourierBotToken();
+  const siteUrl = getSiteUrl();
+  if (!token || !siteUrl.startsWith("https://")) {
+    return {
+      ok: false,
+      webhookUrl: "",
+      botUsername: COURIER_BOT_USERNAME,
+      error: "Missing TELEGRAM_COURIER_BOT_TOKEN or HTTPS site URL",
+    };
+  }
+
+  const webhookUrl = `${siteUrl}/api/telegram/courier-webhook`;
+  if (courierBotConfiguredFor === webhookUrl) {
+    return { ok: true, webhookUrl, botUsername: COURIER_BOT_USERNAME };
+  }
+
+  if (courierBotConfigPromise) {
+    await courierBotConfigPromise;
+    return {
+      ok: courierBotConfiguredFor === webhookUrl,
+      webhookUrl,
+      botUsername: COURIER_BOT_USERNAME,
+    };
+  }
+
+  courierBotConfigPromise = (async () => {
+    try {
+      const [whRes] = await Promise.all([
+        fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            url: webhookUrl,
+            allowed_updates: ["message", "callback_query"],
+          }),
+        }),
+        fetch(`https://api.telegram.org/bot${token}/setChatMenuButton`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            menu_button: {
+              type: "web_app",
+              text: "🛵 Кабинет курьера",
+              web_app: { url: `${siteUrl}/courier` },
+            },
+          }),
+        }),
+      ]);
+      if (whRes.ok) {
+        courierBotConfiguredFor = webhookUrl;
+      }
+    } catch {
+      // ignore transient network errors
+    } finally {
+      courierBotConfigPromise = null;
+    }
+  })();
+
+  await courierBotConfigPromise;
+  return {
+    ok: courierBotConfiguredFor === webhookUrl,
+    webhookUrl,
+    botUsername: COURIER_BOT_USERNAME,
+  };
+}
+
+export async function sendCourierBotMessage(
+  chatId: string,
+  htmlText: string,
+  replyMarkup?: Record<string, unknown>
+): Promise<boolean> {
+  const token = getCourierBotToken();
+  const cleanChatId = String(chatId || "").trim();
+  if (!token || !cleanChatId) return false;
+
+  void ensureCourierBotConfigured();
+
+  try {
+    const payload: Record<string, unknown> = {
+      chat_id: cleanChatId,
+      text: htmlText,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    };
+    if (replyMarkup) {
+      payload.reply_markup = replyMarkup;
+    }
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function resolveOrderAndStoreGeo(params: {
@@ -459,13 +576,13 @@ export async function assignOwnCourierToOrder(params: {
     if (siteUrl.startsWith("https://")) {
       inlineKeyboard.push([
         {
-          text: "🗺 Открыть карту и кабинет курьера",
+          text: "🗺 Открыть карту и навигатор",
           web_app: { url: courierCabinetUrl },
         },
       ]);
     }
 
-    await sendTelegramMessage(courier.telegram_chat_id, msg, {
+    await sendCourierBotMessage(courier.telegram_chat_id, msg, {
       inline_keyboard: inlineKeyboard,
     });
   }
