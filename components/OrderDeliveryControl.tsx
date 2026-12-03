@@ -5,29 +5,28 @@ import {
   Truck,
   Loader2,
   ExternalLink,
-  AlertTriangle,
   CheckCircle2,
   XCircle,
+  Bike,
+  Sparkles,
+  ChevronDown,
 } from "lucide-react";
-import { DeliveryRecord, DeliveryStatus, Order } from "@/lib/types";
+import { DeliveryRecord, Order } from "@/lib/types";
 import { formatKZT } from "@/lib/format";
 
-const DELIVERY_STATUS_UI: Record<
-  DeliveryStatus,
-  { label: string; className: string }
-> = {
-  queued: { label: "В очереди", className: "bg-slate-100 text-slate-700" },
-  estimating: { label: "Расчёт Яндекса...", className: "bg-amber-50 text-amber-700" },
-  request_sent: { label: "Запрос отправлен", className: "bg-blue-50 text-blue-700" },
-  ready_for_approval: { label: "Подтверждаем...", className: "bg-blue-50 text-blue-700" },
-  searching_courier: { label: "Ищем курьера...", className: "bg-amber-50 text-amber-800" },
-  courier_found: { label: "Курьер едет к вам", className: "bg-indigo-50 text-indigo-700" },
-  picked_up: { label: "Курьер в пути к клиенту", className: "bg-sky-50 text-sky-700" },
-  delivered: { label: "Доставлен", className: "bg-emerald-50 text-emerald-700" },
-  cancelled: { label: "Доставка отменена", className: "bg-slate-100 text-slate-500" },
-  failed: { label: "Ошибка доставки", className: "bg-red-50 text-red-700" },
-  needs_attention: { label: "Требует внимания", className: "bg-red-50 text-red-700" },
-};
+interface RankedCandidateUI {
+  courier: {
+    id: string;
+    name: string;
+    phone: string;
+    transport_type: string;
+    work_zone: string;
+  };
+  isOnline: boolean;
+  activeOrdersCount: number;
+  distanceToStoreKm: number | null;
+  reasons: string[];
+}
 
 interface OrderDeliveryControlProps {
   order: Order;
@@ -42,21 +41,84 @@ export function OrderDeliveryControl({
   accessToken,
   onDeliveryUpdated,
 }: OrderDeliveryControlProps) {
-  const [quoting, setQuoting] = useState(false);
-  const [dispatching, setDispatching] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [loadingCandidates, setLoadingCandidates] = useState(false);
+  const [candidates, setCandidates] = useState<RankedCandidateUI[]>([]);
+  const [assigning, setAssigning] = useState(false);
+  const [quotingYandex, setQuotingYandex] = useState(false);
+  const [yandexQuote, setYandexQuote] = useState<{ providerPrice: number } | null>(null);
+  const [dispatchingYandex, setDispatchingYandex] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
-  const [quote, setQuote] = useState<{
-    providerPrice: number;
-    dropoffAddress: string;
-  } | null>(null);
 
   if (order.delivery_method !== "Доставка курьером") return null;
 
   const isActive = delivery && !["cancelled", "failed"].includes(delivery.status);
 
-  const handleQuote = async () => {
-    setQuoting(true);
+  const openCourierPicker = async () => {
+    const nextOpen = !pickerOpen;
+    setPickerOpen(nextOpen);
+    setError("");
+    setYandexQuote(null);
+    if (!nextOpen || !accessToken) return;
+
+    setLoadingCandidates(true);
+    try {
+      const res = await fetch("/api/dashboard/couriers", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          action: "rank_for_order",
+          orderId: order.id,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && Array.isArray(json.candidates)) {
+        setCandidates(json.candidates);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingCandidates(false);
+    }
+  };
+
+  const handleAssignOwnCourier = async (courierId?: string, autoPick = false) => {
+    setAssigning(true);
+    setError("");
+    try {
+      const res = await fetch("/api/dashboard/couriers", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          action: "assign_order",
+          orderId: order.id,
+          courierId,
+          autoPick,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || "Не удалось назначить курьера.");
+        return;
+      }
+      setPickerOpen(false);
+      if (json.delivery) onDeliveryUpdated(json.delivery);
+    } catch {
+      setError("Ошибка сети при назначении курьера.");
+    } finally {
+      setAssigning(false);
+    }
+  };
+
+  const handleYandexQuote = async () => {
+    setQuotingYandex(true);
     setError("");
     try {
       const res = await fetch("/api/delivery/quote", {
@@ -69,20 +131,20 @@ export function OrderDeliveryControl({
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "Не удалось рассчитать доставку.");
+        setError(json.error || "Не удалось рассчитать Яндекс Доставку.");
         return;
       }
-      setQuote(json.quote);
+      setYandexQuote(json.quote);
     } catch {
-      setError("Ошибка сети при расчёте доставки.");
+      setError("Ошибка сети при расчёте.");
     } finally {
-      setQuoting(false);
+      setQuotingYandex(false);
     }
   };
 
-  const handleDispatch = async () => {
-    if (!quote) return;
-    setDispatching(true);
+  const handleYandexDispatch = async () => {
+    if (!yandexQuote) return;
+    setDispatchingYandex(true);
     setError("");
     try {
       const res = await fetch("/api/delivery/dispatch", {
@@ -93,20 +155,21 @@ export function OrderDeliveryControl({
         },
         body: JSON.stringify({
           orderId: order.id,
-          confirmedPrice: quote.providerPrice,
+          confirmedPrice: yandexQuote.providerPrice,
         }),
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "Не удалось вызвать курьера.");
+        setError(json.error || "Не удалось вызвать курьера Яндекс.");
         return;
       }
-      setQuote(null);
+      setYandexQuote(null);
+      setPickerOpen(false);
       if (json.delivery) onDeliveryUpdated(json.delivery);
     } catch {
-      setError("Ошибка сети при вызове курьера.");
+      setError("Ошибка сети.");
     } finally {
-      setDispatching(false);
+      setDispatchingYandex(false);
     }
   };
 
@@ -130,145 +193,189 @@ export function OrderDeliveryControl({
       }
       if (json.delivery) onDeliveryUpdated(json.delivery);
     } catch {
-      setError("Ошибка сети при отмене.");
+      setError("Ошибка сети.");
     } finally {
       setCancelling(false);
     }
   };
 
-  const isUnconfirmedKaspi =
-    order.payment_provider === "kaspi" && order.payment_status !== "paid";
+  const getCompactGreenBadge = (d: DeliveryRecord) => {
+    const who = d.courier_name ? ` · ${d.courier_name}` : "";
+    if (d.status === "delivered") {
+      return {
+        text: `✅ Доставлен${who}`,
+        cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
+      };
+    }
+    if (d.status === "picked_up") {
+      return {
+        text: `🟢 Забрал, везёт${who}`,
+        cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    }
+    if (d.status === "courier_found") {
+      return {
+        text: `🟢 Курьер принял${who}`,
+        cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
+      };
+    }
+    return {
+      text: `🟢 В обработке${who}`,
+      cls: "bg-emerald-50/80 text-emerald-700 border-emerald-200/80",
+    };
+  };
 
   return (
-    <div className="pt-3 border-t border-slate-100 space-y-2">
-      {isActive && delivery ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 rounded-2xl p-3 border border-slate-200/70">
-          <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Truck className="w-3.5 h-3.5 text-neutral-700" />
-              <span
-                className={`px-2 py-0.5 rounded-md text-[11px] font-semibold ${
-                  DELIVERY_STATUS_UI[delivery.status]?.className ||
-                  "bg-slate-100 text-slate-700"
-                }`}
-              >
-                {DELIVERY_STATUS_UI[delivery.status]?.label || delivery.status}
-              </span>
-              {delivery.provider_price > 0 && (
-                <span className="text-xs font-bold text-neutral-900">
-                  {formatKZT(delivery.provider_price)}
+    <div className="pt-2.5 border-t border-slate-100 space-y-2">
+      {/* КОМПАКТНАЯ СТРОКА УПРАВЛЕНИЯ В КАРТОЧКЕ ЗАКАЗА */}
+      <div className="flex flex-wrap items-center gap-2">
+        {isActive && delivery ? (
+          <>
+            {(() => {
+              const badge = getCompactGreenBadge(delivery);
+              return (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold ${badge.cls}`}
+                >
+                  {badge.text}
                 </span>
-              )}
-            </div>
-            {delivery.courier_name && (
-              <div className="text-xs text-slate-600">
-                Курьер: <strong>{delivery.courier_name}</strong>
-              </div>
-            )}
-          </div>
+              );
+            })()}
 
-          <div className="flex items-center gap-2 shrink-0">
             {delivery.tracking_url && (
               <a
                 href={delivery.tracking_url}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-neutral-800 transition"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-neutral-800 transition"
               >
-                <span>На карте</span>
+                <span>Карта</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
             )}
-            {[
-              "queued",
-              "estimating",
-              "request_sent",
-              "searching_courier",
-              "courier_found",
-            ].includes(delivery.status) && (
+
+            {["queued", "request_sent", "courier_found"].includes(delivery.status) && (
               <button
                 type="button"
                 disabled={cancelling}
                 onClick={handleCancel}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition disabled:opacity-50"
+                title="Отменить назначение"
+                className="p-1.5 rounded-full text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
               >
-                <XCircle className="w-3.5 h-3.5" />
-                <span>{cancelling ? "..." : "Отменить"}</span>
+                <XCircle className="w-4 h-4" />
+              </button>
+            )}
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={openCourierPicker}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-bold shadow-xs transition"
+          >
+            <Bike className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Назначить курьера</span>
+            <ChevronDown className="w-3.5 h-3.5 opacity-75" />
+          </button>
+        )}
+      </div>
+
+      {/* КОМПАКТНЫЙ ВЫБОР КУРЬЕРА (СВОИ КУРЬЕРЫ + ЯНДЕКС) */}
+      {pickerOpen && !isActive && (
+        <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
+          {loadingCandidates ? (
+            <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Подбираем свободного курьера...</span>
+            </div>
+          ) : candidates.length > 0 ? (
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                disabled={assigning}
+                onClick={() => handleAssignOwnCourier(undefined, true)}
+                className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>
+                  {assigning
+                    ? "Назначаем..."
+                    : `Автовыбор оптимального (${candidates[0].courier.name})`}
+                </span>
+              </button>
+
+              <div className="space-y-1">
+                {candidates.map((cand) => (
+                  <button
+                    key={cand.courier.id}
+                    type="button"
+                    disabled={assigning}
+                    onClick={() => handleAssignOwnCourier(cand.courier.id, false)}
+                    className="w-full px-3 py-2 rounded-xl bg-white hover:bg-emerald-50/60 border border-slate-200/80 flex items-center justify-between gap-2 text-left transition"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-neutral-950 flex items-center gap-1.5">
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            cand.isOnline ? "bg-emerald-500" : "bg-slate-300"
+                          }`}
+                        />
+                        <span className="truncate">{cand.courier.name}</span>
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 truncate">
+                        {cand.reasons.join(" · ")}
+                      </div>
+                    </div>
+                    <span className="text-[11px] font-bold text-emerald-700 shrink-0">
+                      Выбрать
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="text-[11px] text-slate-500">
+              Свои курьеры ещё не добавлены (добавить можно в «Настройки → Доставка → Мои курьеры»).
+            </div>
+          )}
+
+          {/* Запасной вызов Яндекс Курьера */}
+          <div className="pt-2 border-t border-slate-200/80">
+            {yandexQuote ? (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-neutral-900">
+                  Яндекс: {formatKZT(yandexQuote.providerPrice)}
+                </span>
+                <button
+                  type="button"
+                  disabled={dispatchingYandex}
+                  onClick={handleYandexDispatch}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{dispatchingYandex ? "..." : "Вызвать Яндекс"}</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={quotingYandex}
+                onClick={handleYandexQuote}
+                className="inline-flex items-center gap-1.5 text-[11px] font-bold text-amber-700 hover:text-amber-800"
+              >
+                <Truck className="w-3.5 h-3.5" />
+                <span>
+                  {quotingYandex
+                    ? "Считаем тариф Яндекса..."
+                    : "Вызвать курьера Яндекс (по тарифу API)"}
+                </span>
               </button>
             )}
           </div>
         </div>
-      ) : quote ? (
-        <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-3.5 space-y-2.5">
-          <div className="text-xs text-slate-700">
-            Тариф Яндекс Доставки:{" "}
-            <strong className="text-neutral-950 text-sm">
-              {formatKZT(quote.providerPrice)}
-            </strong>{" "}
-            <span className="text-[11px] text-slate-500">
-              (списывается с вашего счёта в Яндекс Бизнес)
-            </span>
-          </div>
-
-          {isUnconfirmedKaspi && (
-            <div className="flex items-start gap-1.5 text-[11px] text-amber-900 bg-amber-100/80 rounded-xl px-2.5 py-2">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span>
-                Оплата по чеку Kaspi ещё не подтверждена — проверьте поступление перед отправкой.
-              </span>
-            </div>
-          )}
-
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={dispatching}
-              onClick={handleDispatch}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-semibold transition disabled:opacity-50"
-            >
-              {dispatching ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5" />
-              )}
-              <span>
-                {dispatching
-                  ? "Вызываем..."
-                  : `Подтвердить вызов за ${formatKZT(quote.providerPrice)}`}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setQuote(null)}
-              className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-600"
-            >
-              Отмена
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {delivery?.last_error && (
-            <div className="text-[11px] text-red-600">{delivery.last_error}</div>
-          )}
-          <button
-            type="button"
-            disabled={quoting}
-            onClick={handleQuote}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm transition disabled:opacity-50"
-          >
-            {quoting ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Truck className="w-3.5 h-3.5" />
-            )}
-            <span>{quoting ? "Считаем цену..." : "Вызвать курьера Яндекс"}</span>
-          </button>
-        </div>
       )}
 
       {error && (
-        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+        <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-1.5">
           {error}
         </div>
       )}
