@@ -50,7 +50,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { admin, business } = owned;
-    const [couriersRes, deliveriesRes] = await Promise.all([
+    const [couriersRes, deliveriesRes, deliveryOrdersRes] = await Promise.all([
       admin
         .from("business_couriers")
         .select("*")
@@ -60,14 +60,37 @@ export async function GET(req: NextRequest) {
         .from("deliveries")
         .select("*")
         .eq("business_id", business.id)
-        .eq("provider", "own_courier")
         .order("created_at", { ascending: false })
-        .limit(120),
+        .limit(150),
+      admin
+        .from("orders")
+        .select(
+          "id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at"
+        )
+        .eq("business_id", business.id)
+        .eq("delivery_method", "Доставка курьером")
+        .in("status", ["new", "in_progress"])
+        .order("created_at", { ascending: false })
+        .limit(60),
     ]);
 
-    const deliveries = deliveriesRes.data || [];
+    const allDeliveries = deliveriesRes.data || [];
+    const ownDeliveries = allDeliveries.filter(
+      (d: { provider?: string }) => d.provider === "own_courier"
+    );
+
+    const activeDeliveryOrderIds = new Set(
+      allDeliveries
+        .filter((d: { status?: string }) => !["cancelled", "failed"].includes(String(d.status || "")))
+        .map((d: { order_id?: string }) => String(d.order_id || ""))
+    );
+
+    const pendingOrders = (deliveryOrdersRes.data || []).filter(
+      (o: { id: string }) => !activeDeliveryOrderIds.has(String(o.id))
+    );
+
     const orderIds = Array.from(
-      new Set(deliveries.map((d: { order_id?: string }) => d.order_id).filter(Boolean))
+      new Set(allDeliveries.map((d: { order_id?: string }) => d.order_id).filter(Boolean))
     );
 
     let ordersMap: Record<
@@ -92,13 +115,15 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const enrichedDeliveries = deliveries.map((d: Record<string, unknown>) => ({
+    const enrichedOwnDeliveries = ownDeliveries.map((d: Record<string, unknown>) => ({
       ...d,
       order: ordersMap[String(d.order_id || "")] || null,
     }));
 
     return NextResponse.json({
       ok: true,
+      businessName: business.name || "TIYIN OS",
+      hasYandexApi: Boolean(business.delivery_api_enabled),
       settings: {
         city: business.city || "Алматы",
         delivery_pickup_address: business.delivery_pickup_address || "",
@@ -112,11 +137,12 @@ export async function GET(req: NextRequest) {
         courier_default_payout: Number(business.courier_default_payout ?? 800),
       },
       couriers: couriersRes.data || [],
-      deliveries: enrichedDeliveries,
+      deliveries: enrichedOwnDeliveries,
+      pendingOrders,
     });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка загрузки курьеров" },
+      { error: err instanceof Error ? err.message : "Ошибка загрузки TIYIN Доставки" },
       { status: 500 }
     );
   }
