@@ -997,9 +997,9 @@ export default function TiyinDeliveryAppPage() {
             ) : (
               <div className="space-y-3">
                 {couriers.map((c) => {
-                  const inviteLink = `${originUrl}/courier?invite=${encodeURIComponent(c.invite_token)}`;
+                  const tgBotInviteLink = `https://t.me/tiyin_courier_bot?start=courier_${encodeURIComponent(c.invite_token)}`;
                   const waText = encodeURIComponent(
-                    `Привет, ${c.name}! Твой кабинет курьера «${businessName}» (${selectedCity}) в TIYIN OS: ${inviteLink}`
+                    `Привет, ${c.name}! Подключайся курьером к «${businessName}» (${selectedCity}). Открой бота в Telegram и нажми Start — там твоя карта, заказы и смена: ${tgBotInviteLink}`
                   );
                   const waDigits = c.phone.replace(/\D/g, "");
                   return (
@@ -1056,7 +1056,7 @@ export default function TiyinDeliveryAppPage() {
                           <button
                             type="button"
                             onClick={() => {
-                              navigator.clipboard.writeText(inviteLink);
+                              navigator.clipboard.writeText(tgBotInviteLink);
                               setCopiedId(c.id);
                               setTimeout(() => setCopiedId(null), 2000);
                             }}
@@ -1070,7 +1070,7 @@ export default function TiyinDeliveryAppPage() {
                             ) : (
                               <>
                                 <Copy className="w-3.5 h-3.5" />
-                                <span>Ссылка</span>
+                                <span>Ссылка в бот</span>
                               </>
                             )}
                           </button>
