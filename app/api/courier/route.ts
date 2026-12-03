@@ -136,6 +136,18 @@ export async function POST(req: NextRequest) {
         courierRow = data;
       }
 
+      if (!courierRow && telegramChatId) {
+        const { data } = await admin
+          .from("business_couriers")
+          .select("*")
+          .eq("telegram_chat_id", telegramChatId)
+          .eq("is_active", true)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        courierRow = data;
+      }
+
       if (!courierRow && rawPhone) {
         const normPhone = normalizeKzPhone(rawPhone);
         const { data } = await admin
