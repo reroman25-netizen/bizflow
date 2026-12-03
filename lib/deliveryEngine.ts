@@ -18,6 +18,7 @@ import {
   resolveOrderRecipientChatIds,
 } from "@/lib/telegramNotify";
 import { DeliveryStatus } from "@/lib/types";
+import { geocodeAddressInCity } from "@/lib/kzGeo";
 
 const BACKOFF_SECONDS = [15, 45, 120, 300, 600];
 const MAX_AUTO_PRICE_SURGE_RATIO = 1.25;
@@ -137,7 +138,7 @@ async function resolvePointsForOrder(orderId: string, businessId: string) {
   let pickupLat = business.delivery_pickup_lat as number | null;
   let pickupLng = business.delivery_pickup_lng as number | null;
   if (pickupLat == null || pickupLng == null) {
-    const geoA = await geocodeAddressKz(pickupAddress, business.city || "Алматы");
+    const geoA = (await geocodeAddressInCity(pickupAddress, business.city || "Алматы")) || (await geocodeAddressKz(pickupAddress, business.city || "Алматы"));
     if (!geoA) {
       throw new Error(
         "Не удалось определить координаты точки забора. Нажмите «Определить по GPS» в Настройках → Доставка."
@@ -160,7 +161,7 @@ async function resolvePointsForOrder(orderId: string, businessId: string) {
     throw new Error("В этом заказе не указан адрес доставки клиента.");
   }
 
-  const geoB = await geocodeAddressKz(dropoffAddress, business.city || "Алматы");
+  const geoB = (await geocodeAddressInCity(dropoffAddress, business.city || "Алматы")) || (await geocodeAddressKz(dropoffAddress, business.city || "Алматы"));
   if (!geoB) {
     throw new Error(
       `Не удалось найти на карте адрес клиента: «${dropoffAddress}». Уточните улицу и номер дома.`
