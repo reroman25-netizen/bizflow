@@ -4,6 +4,7 @@ import {
   dispatchCourierForOrder,
   quoteDeliveryForOrder,
 } from "@/lib/deliveryEngine";
+import { advanceOwnCourierDeliveryStatus } from "@/lib/courierDispatch";
 import {
   ensureTelegramWebhookRegistered,
   handleTelegramConfirmPaymentCallback,
@@ -66,6 +67,46 @@ export async function POST(req: NextRequest) {
     }
 
     const update = await req.json();
+
+    // Поддержка глубокой ссылки /start courier_<invite_token> для привязки курьера к боту
+    const msgText = String(update?.message?.text || "").trim();
+    const msgChatId = String(update?.message?.chat?.id || "").trim();
+    if (msgText.startsWith("/start courier_") && msgChatId) {
+      const tokenPart = msgText.slice("/start courier_".length).trim();
+      if (tokenPart) {
+        const admin = getSupabaseAdmin();
+        const { data: courier } = await admin
+          .from("business_couriers")
+          .select("id, name, invite_token")
+          .eq("invite_token", tokenPart)
+          .maybeSingle();
+        if (courier) {
+          await admin
+            .from("business_couriers")
+            .update({ telegram_chat_id: msgChatId })
+            .eq("id", courier.id);
+          const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || "https://tiyin.kz").replace(/\/+$/, "");
+          await sendTelegramMessage(
+            msgChatId,
+            `✅ <b>Добро пожаловать, ${courier.name}!</b>\nВаш Telegram привязан к кабинету курьера TIYIN OS. Новые заказы будут приходить сюда мгновенно.`,
+            siteUrl.startsWith("https://")
+              ? {
+                  inline_keyboard: [
+                    [
+                      {
+                        text: "🗺 Открыть кабинет курьера",
+                        web_app: { url: `${siteUrl}/courier?invite=${encodeURIComponent(courier.invite_token)}` },
+                      },
+                    ],
+                  ],
+                }
+              : undefined
+          );
+        }
+      }
+      return NextResponse.json({ ok: true });
+    }
+
     const cb = update?.callback_query;
     if (!cb?.data) {
       return NextResponse.json({ ok: true });
@@ -74,6 +115,35 @@ export async function POST(req: NextRequest) {
     const chatId = String(cb.message?.chat?.id || cb.from?.id || "").trim();
     const data = String(cb.data);
     const admin = getSupabaseAdmin();
+
+    if (data.startsWith("courier_act:")) {
+      const parts = data.split(":");
+      const act = parts[1] as "accept" | "pickup" | "deliver";
+      const deliveryId = parts[2] || "";
+      if (deliveryId && ["accept", "pickup", "deliver"].includes(act)) {
+        try {
+          await advanceOwnCourierDeliveryStatus({
+            deliveryId,
+            action: act,
+          });
+          await answerCallback(
+            cb.id,
+            act === "accept"
+              ? "✅ Заказ принят!"
+              : act === "pickup"
+              ? "📦 Отмечено: заказ забран"
+              : "🏁 Доставка завершена!"
+          );
+        } catch (err) {
+          await answerCallback(
+            cb.id,
+            err instanceof Error ? err.message : "Ошибка обновления",
+            true
+          );
+        }
+      }
+      return NextResponse.json({ ok: true });
+    }
 
     if (data.startsWith("confirm_pay:")) {
       const orderId = data.slice("confirm_pay:".length).trim();
