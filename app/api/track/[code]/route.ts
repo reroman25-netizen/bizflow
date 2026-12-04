@@ -103,28 +103,72 @@ function isUuid(str: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
 }
 
+function pickBestDelivery(rows: AnyRecord[] | null | undefined): AnyRecord | null {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  const sorted = [...rows].sort((a, b) => {
+    const ta = new Date(String(a.updated_at || a.created_at || 0)).getTime();
+    const tb = new Date(String(b.updated_at || b.created_at || 0)).getTime();
+    return tb - ta;
+  });
+  const active = sorted.find(
+    (r) => !["cancelled", "failed"].includes(String(r.status || "").toLowerCase())
+  );
+  return active || sorted[0];
+}
+
+async function geocodeAddressFallback(
+  address: string,
+  city: string
+): Promise<{ lat: number; lng: number } | null> {
+  const cleanAddr = address.trim();
+  if (!cleanAddr || cleanAddr === "Адрес уточняется") return null;
+  try {
+    const q = `${cleanAddr}, ${city || "Алматы"}, Казахстан`;
+    const url = `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(
+      q
+    )}`;
+    const res = await fetch(url, {
+      headers: { "User-Agent": "TIYIN-Delivery-Tracker/1.0" },
+      signal: AbortSignal.timeout(2500),
+      cache: "force-cache",
+    });
+    if (!res.ok) return null;
+    const arr = (await res.json()) as Array<{ lat?: string; lon?: string }>;
+    if (Array.isArray(arr) && arr[0]?.lat && arr[0]?.lon) {
+      const lat = Number(arr[0].lat);
+      const lng = Number(arr[0].lon);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        return { lat, lng };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 async function findDeliveryAndOrder(code: string) {
   const admin = getSupabaseAdmin();
   let delivery: AnyRecord | null = null;
   let order: AnyRecord | null = null;
 
-  const deliveryFilters: Array<[string, string]> = [["tracking_code", code]];
   if (isUuid(code)) {
-    deliveryFilters.push(["id", code], ["order_id", code]);
+    const [byId, byOrderId] = await Promise.all([
+      admin.from("order_deliveries").select("*").eq("id", code).limit(5),
+      admin.from("order_deliveries").select("*").eq("order_id", code).limit(5),
+    ]);
+    delivery =
+      pickBestDelivery(byId.data as AnyRecord[]) ||
+      pickBestDelivery(byOrderId.data as AnyRecord[]);
   }
 
-  for (const [col, val] of deliveryFilters) {
-    const { data } = await admin
+  if (!delivery) {
+    const byUrl = await admin
       .from("order_deliveries")
       .select("*")
-      .eq(col, val)
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (data) {
-      delivery = data as AnyRecord;
-      break;
-    }
+      .ilike("tracking_url", `%${code}%`)
+      .limit(5);
+    delivery = pickBestDelivery(byUrl.data as AnyRecord[]);
   }
 
   if (delivery?.order_id) {
@@ -134,34 +178,45 @@ async function findDeliveryAndOrder(code: string) {
       .eq("id", String(delivery.order_id))
       .maybeSingle();
     if (data) order = data as AnyRecord;
-  } else {
-    const orderFilters: Array<[string, string]> = [];
-    if (isUuid(code)) orderFilters.push(["id", code]);
-    orderFilters.push(["order_code", code], ["order_number", code]);
+  }
 
-    for (const [col, val] of orderFilters) {
+  if (!order) {
+    if (isUuid(code)) {
       const { data } = await admin
         .from("orders")
         .select("*")
-        .eq(col, val)
-        .order("created_at", { ascending: false })
-        .limit(1)
+        .eq("id", code)
         .maybeSingle();
-      if (data) {
-        order = data as AnyRecord;
-        break;
+      if (data) order = data as AnyRecord;
+    }
+    if (!order) {
+      const { data } = await admin
+        .from("orders")
+        .select("*")
+        .ilike("order_code", code)
+        .limit(3);
+      if (Array.isArray(data) && data.length > 0) {
+        order = data[0] as AnyRecord;
       }
     }
+  }
 
-    if (order?.id) {
-      const { data } = await admin
+  if (order && !delivery) {
+    if (order.id) {
+      const byOrdId = await admin
         .from("order_deliveries")
         .select("*")
         .eq("order_id", String(order.id))
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (data) delivery = data as AnyRecord;
+        .limit(5);
+      delivery = pickBestDelivery(byOrdId.data as AnyRecord[]);
+    }
+    if (!delivery && order.order_code) {
+      const byOrdCodeUrl = await admin
+        .from("order_deliveries")
+        .select("*")
+        .ilike("tracking_url", `%${String(order.order_code)}%`)
+        .limit(5);
+      delivery = pickBestDelivery(byOrdCodeUrl.data as AnyRecord[]);
     }
   }
 
@@ -207,7 +262,9 @@ export async function GET(
     const courierRow = (courierRes.data || null) as AnyRecord | null;
 
     const rawStatus = toStringSafe(
-      delivery?.status || order?.delivery_status || (order?.status === "done" ? "delivered" : "pending"),
+      delivery?.status ||
+        order?.delivery_status ||
+        (order?.status === "done" ? "delivered" : "pending"),
       "pending"
     );
     const statusInfo = resolveStep(rawStatus);
@@ -217,8 +274,7 @@ export async function GET(
     ).toLowerCase();
     const yandexTrackingUrl = toStringSafe(
       delivery?.yandex_tracking_url ||
-        delivery?.tracking_url ||
-        delivery?.external_tracking_url ||
+        (String(delivery?.tracking_url || "").includes("yandex") ? delivery?.tracking_url : "") ||
         order?.yandex_tracking_url
     );
     const provider: "tiyin" | "yandex" =
@@ -226,6 +282,7 @@ export async function GET(
         ? "yandex"
         : "tiyin";
 
+    const storeCity = toStringSafe(biz.city, "Алматы");
     const storeLat =
       toNumber(
         delivery?.pickup_lat ??
@@ -243,28 +300,61 @@ export async function GET(
           biz.store_lng
       ) ?? 76.889709;
 
-    const clientLat = toNumber(
+    const clientAddress = toStringSafe(
+      delivery?.dropoff_address || order?.delivery_address || order?.address,
+      "Адрес уточняется"
+    );
+
+    let clientLat = toNumber(
       delivery?.dropoff_lat ?? delivery?.client_lat ?? order?.delivery_lat ?? order?.lat
     );
-    const clientLng = toNumber(
+    let clientLng = toNumber(
       delivery?.dropoff_lng ?? delivery?.client_lng ?? order?.delivery_lng ?? order?.lng
     );
 
-    const courierLat = toNumber(
+    if ((clientLat == null || clientLng == null) && clientAddress !== "Адрес уточняется") {
+      const geo = await geocodeAddressFallback(clientAddress, storeCity);
+      if (geo) {
+        clientLat = geo.lat;
+        clientLng = geo.lng;
+      }
+    }
+
+    let courierLat = toNumber(
       delivery?.courier_lat ?? courierRow?.current_lat ?? courierRow?.last_lat
     );
-    const courierLng = toNumber(
+    let courierLng = toNumber(
       delivery?.courier_lng ?? courierRow?.current_lng ?? courierRow?.last_lng
     );
+    let courierIsEstimated = false;
+
+    const resolvedCourierName = toStringSafe(courierRow?.name || delivery?.courier_name);
+    const resolvedCourierPhone = toStringSafe(courierRow?.phone || delivery?.courier_phone);
+    const resolvedVehicleType = toStringSafe(
+      courierRow?.transport_type || courierRow?.vehicle_type,
+      "car"
+    );
+
+    if ((courierLat == null || courierLng == null) && resolvedCourierName && statusInfo.step >= 2 && statusInfo.step < 4) {
+      courierIsEstimated = true;
+      if (statusInfo.step === 3 && clientLat != null && clientLng != null) {
+        courierLat = Number(((storeLat + clientLat) / 2).toFixed(6));
+        courierLng = Number(((storeLng + clientLng) / 2).toFixed(6));
+      } else {
+        courierLat = storeLat;
+        courierLng = storeLng;
+      }
+    }
 
     let etaMinutes: number | null = toNumber(delivery?.eta_minutes);
     if (statusInfo.step < 4 && !statusInfo.isCancelled) {
-      if (courierLat && courierLng && clientLat && clientLng) {
+      if (courierLat && courierLng && clientLat && clientLng && !courierIsEstimated) {
         const km = calcDistanceKm(courierLat, courierLng, clientLat, clientLng);
         etaMinutes = Math.max(3, Math.round((km / 24) * 60) + (statusInfo.step < 3 ? 8 : 2));
       } else if (!etaMinutes && clientLat && clientLng) {
         const km = calcDistanceKm(storeLat, storeLng, clientLat, clientLng);
-        etaMinutes = Math.max(10, Math.round((km / 22) * 60) + 10);
+        const baseEta = Math.max(10, Math.round((km / 22) * 60) + 6);
+        etaMinutes = statusInfo.step === 3 ? Math.max(6, Math.round(baseEta * 0.6)) : baseEta;
       } else if (!etaMinutes) {
         etaMinutes = statusInfo.step === 3 ? 15 : statusInfo.step === 2 ? 25 : 35;
       }
@@ -292,13 +382,6 @@ export async function GET(
       code.slice(0, 8)
     );
 
-    const resolvedCourierName = toStringSafe(courierRow?.name || delivery?.courier_name);
-    const resolvedCourierPhone = toStringSafe(courierRow?.phone || delivery?.courier_phone);
-    const resolvedVehicleType = toStringSafe(
-      courierRow?.transport_type || courierRow?.vehicle_type,
-      "car"
-    );
-
     return NextResponse.json({
       ok: true,
       tracking: {
@@ -317,7 +400,7 @@ export async function GET(
         customerRating: toNumber(delivery?.customer_rating ?? order?.customer_rating),
         store: {
           name: toStringSafe(biz.name, "TIYIN Магазин"),
-          city: toStringSafe(biz.city, "Алматы"),
+          city: storeCity,
           slug: toStringSafe(biz.slug),
           phone: toStringSafe(biz.phone || biz.whatsapp),
           logoUrl: toStringSafe(biz.logo_url || biz.avatar_url) || null,
@@ -326,10 +409,7 @@ export async function GET(
           lng: storeLng,
         },
         client: {
-          address: toStringSafe(
-            delivery?.dropoff_address || order?.delivery_address || order?.address,
-            "Адрес уточняется"
-          ),
+          address: clientAddress,
           comment: toStringSafe(delivery?.comment || order?.comment),
           lat: clientLat,
           lng: clientLng,
@@ -341,6 +421,7 @@ export async function GET(
               vehicleType: resolvedVehicleType,
               lat: courierLat,
               lng: courierLng,
+              isEstimated: courierIsEstimated,
             }
           : null,
         order: {
