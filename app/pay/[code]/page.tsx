@@ -16,6 +16,7 @@ import {
   Truck,
   Store,
 } from "lucide-react";
+import { LiveTrackingEmbed } from "@/components/LiveTrackingEmbed";
 
 interface InvoiceData {
   id: string;
@@ -240,7 +241,6 @@ export default function InvoicePaymentPage() {
     loadInvoice();
   }, [loadInvoice]);
 
-  // Автоматическая проверка подтверждения оплаты каждые 3.5 сек без перезагрузки страницы
   const shouldPollStatus =
     Boolean(rawCode) &&
     Boolean(invoice) &&
@@ -515,6 +515,7 @@ export default function InvoicePaymentPage() {
           prev
             ? {
                 ...prev,
+                orderId: currentOrderId || prev.orderId,
                 paymentStatus: "pending_review",
                 receiptUrl: json.receiptUrl || prev.receiptUrl,
               }
@@ -562,6 +563,12 @@ export default function InvoicePaymentPage() {
   const showContactsBar =
     (slideConfig.showContacts && (waDigits || business.phone)) ||
     (slideConfig.showAddress && business.address);
+  const resolvedDeliveryAddress = (invoice.deliveryAddress || deliveryAddress || "").trim();
+  const hasDeliveryTracking =
+    invoice.deliveryMethod === "Доставка курьером" ||
+    deliveryMethod === "Доставка курьером" ||
+    Boolean(resolvedDeliveryAddress);
+  const trackingLookupCode = invoice.orderId || invoice.code;
 
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] py-6 px-4 sm:py-10 flex flex-col items-center justify-between">
@@ -716,71 +723,80 @@ export default function InvoicePaymentPage() {
           )}
 
           {isPaid ? (
-            <div className="p-5 rounded-[18px] bg-[#34C759]/[0.08] border border-[#34C759]/25 space-y-2 text-center">
-              <div className="w-11 h-11 rounded-full bg-[#34C759] text-white flex items-center justify-center mx-auto shadow-sm">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <div className="text-base font-bold text-[#1D1D1F]">
-                Оплата подтверждена · Заказ принят
-              </div>
-              <p className="text-xs text-[#424245] leading-relaxed">
-                Спасибо! Продавец подтвердил оплату счёта {invoice.code} и уже принял заказ в работу.
-              </p>
-              {Number(invoice.bonusEarned || 0) > 0 && (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#34C759]/15 text-[#248A3D] text-xs font-bold">
-                  🎁 Начислено +{formatKZT(Number(invoice.bonusEarned))} кэшбэка
+            <div className="space-y-3.5">
+              <div className="p-5 rounded-[18px] bg-[#34C759]/[0.08] border border-[#34C759]/25 space-y-2 text-center">
+                <div className="w-11 h-11 rounded-full bg-[#34C759] text-white flex items-center justify-center mx-auto shadow-sm">
+                  <CheckCircle2 className="w-6 h-6" />
                 </div>
-              )}
-              {(invoice.deliveryAddress || deliveryAddress) && (
-                <div className="text-xs font-semibold text-[#1D1D1F] pt-1">
-                  Адрес доставки: {invoice.deliveryAddress || deliveryAddress}
+                <div className="text-base font-bold text-[#1D1D1F]">
+                  Оплата подтверждена · Заказ принят
                 </div>
+                <p className="text-xs text-[#424245] leading-relaxed">
+                  Спасибо! Продавец подтвердил оплату счёта {invoice.code} и уже принял заказ в работу.
+                </p>
+                {Number(invoice.bonusEarned || 0) > 0 && (
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#34C759]/15 text-[#248A3D] text-xs font-bold">
+                    🎁 Начислено +{formatKZT(Number(invoice.bonusEarned))} кэшбэка
+                  </div>
+                )}
+              </div>
+
+              {hasDeliveryTracking && trackingLookupCode && (
+                <LiveTrackingEmbed
+                  trackCode={trackingLookupCode}
+                  fallbackAddress={resolvedDeliveryAddress}
+                  brandColor={business.brandColor || "#0071E3"}
+                />
               )}
             </div>
           ) : isPendingReview ? (
-            <div className="p-5 rounded-[18px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-3 text-center">
-              <div className="relative w-12 h-12 mx-auto flex items-center justify-center">
-                <span className="w-12 h-12 rounded-full border-[3px] border-[#0071E3]/20 border-t-[#0071E3] animate-spin" />
+            <div className="space-y-3.5">
+              <div className="p-5 rounded-[18px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-3 text-center">
+                <div className="relative w-12 h-12 mx-auto flex items-center justify-center">
+                  <span className="w-12 h-12 rounded-full border-[3px] border-[#0071E3]/20 border-t-[#0071E3] animate-spin" />
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[15px] font-bold text-[#1D1D1F]">
+                    В обработке — проверяем чек
+                  </div>
+                  <p className="text-xs text-[#86868B] leading-relaxed">
+                    Чек отправлен продавцу. Не закрывайте страницу — статус обновится автоматически, как только продавец подтвердит оплату.
+                  </p>
+                </div>
+
+                <div className="pt-1 flex items-center justify-center gap-3 text-xs">
+                  {receiptSuccessUrl && receiptSuccessUrl.startsWith("http") && (
+                    <a
+                      href={receiptSuccessUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-[#0071E3] hover:underline"
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>Открыть чек</span>
+                    </a>
+                  )}
+                  <label className="font-medium text-[#86868B] hover:text-[#1D1D1F] underline cursor-pointer">
+                    {uploadingReceipt ? "Загружаем..." : "Заменить файл чека"}
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      disabled={uploadingReceipt}
+                      onChange={handleReceiptUpload}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
               </div>
 
-              <div className="space-y-1">
-                <div className="text-[15px] font-bold text-[#1D1D1F]">
-                  В обработке — проверяем чек
-                </div>
-                <p className="text-xs text-[#86868B] leading-relaxed">
-                  Чек отправлен продавцу. Не закрывайте страницу — статус обновится автоматически, как только продавец подтвердит оплату.
-                </p>
-              </div>
-
-              {(invoice.deliveryAddress || deliveryAddress) && (
-                <div className="text-xs font-medium text-[#1D1D1F] bg-white rounded-[11px] px-3 py-2 border border-[#E5E5EA]/80">
-                  Адрес доставки: {invoice.deliveryAddress || deliveryAddress}
-                </div>
+              {hasDeliveryTracking && trackingLookupCode && (
+                <LiveTrackingEmbed
+                  trackCode={trackingLookupCode}
+                  fallbackAddress={resolvedDeliveryAddress}
+                  brandColor={business.brandColor || "#0071E3"}
+                />
               )}
-
-              <div className="pt-1 flex items-center justify-center gap-3 text-xs">
-                {receiptSuccessUrl && receiptSuccessUrl.startsWith("http") && (
-                  <a
-                    href={receiptSuccessUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-[#0071E3] hover:underline"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Открыть чек</span>
-                  </a>
-                )}
-                <label className="font-medium text-[#86868B] hover:text-[#1D1D1F] underline cursor-pointer">
-                  {uploadingReceipt ? "Загружаем..." : "Заменить файл чека"}
-                  <input
-                    type="file"
-                    accept="image/*,application/pdf"
-                    disabled={uploadingReceipt}
-                    onChange={handleReceiptUpload}
-                    className="hidden"
-                  />
-                </label>
-              </div>
             </div>
           ) : (
             <>
@@ -866,7 +882,7 @@ export default function InvoicePaymentPage() {
                 </div>
               )}
 
-              {/* COMPACT PHONE FIELD (shown if enabled in slide OR if cashback is active on invoice) */}
+              {/* COMPACT PHONE FIELD */}
               {(slideConfig.showClientPhone || cashbackInfo.enabled) && (
                 <div className="pt-3 border-t border-[#E5E5EA]/70 space-y-1.5">
                   <div className="flex items-center justify-between">
