@@ -201,25 +201,26 @@ export function OrderDeliveryControl({
 
   const getCompactGreenBadge = (d: DeliveryRecord) => {
     const who = d.courier_name ? ` · ${d.courier_name}` : "";
-    if (d.status === "delivered") {
+    const status = String(d.status || "");
+    if (status === "delivered") {
       return {
         text: `✅ Отдал заказ${who}`,
         cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
       };
     }
-    if (d.status === "arrived") {
+    if (status === "arrived") {
       return {
         text: `🟢 Курьер на месте${who}`,
         cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
       };
     }
-    if (d.status === "picked_up") {
+    if (status === "picked_up") {
       return {
         text: `🟢 Курьер забрал, в пути${who}`,
         cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
       };
     }
-    if (d.status === "courier_found") {
+    if (status === "courier_found") {
       return {
         text: `🟢 Курьер принял${who}`,
         cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
