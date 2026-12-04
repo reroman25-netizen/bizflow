@@ -9,8 +9,10 @@ import {
   CheckCircle2,
   Copy,
   Download,
+  ExternalLink,
   Loader2,
   MapPin,
+  MessageCircle,
   Navigation,
   Package,
   Phone,
@@ -107,9 +109,6 @@ const TRANSPORT_BADGE: Record<string, string> = {
   foot: "🚶 Пеший",
 };
 
-/**
- * Живая диспетчерская карта города (Точка А + курьеры на смене + активные доставки)
- */
 function DispatcherCityMap(props: {
   pickupLat: number;
   pickupLng: number;
@@ -274,17 +273,14 @@ export default function TiyinDeliveryAppPage() {
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
 
-  // PWA Install Prompt
   const [deferredPrompt, setDeferredPrompt] = useState<Event | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [showIosPwaTip, setShowIosPwaTip] = useState(false);
 
-  // Data
   const [couriers, setCouriers] = useState<CourierRecord[]>([]);
   const [deliveries, setDeliveries] = useState<OwnDeliveryItem[]>([]);
   const [pendingOrders, setPendingOrders] = useState<PendingOrderItem[]>([]);
 
-  // Settings (City & Point A & Auto-dispatch)
   const [selectedCity, setSelectedCity] = useState("Алматы");
   const [pickupAddress, setPickupAddress] = useState("");
   const [pickupLat, setPickupLat] = useState("43.238949");
@@ -296,11 +292,9 @@ export default function TiyinDeliveryAppPage() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [locating, setLocating] = useState(false);
 
-  // Assigning orders
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
   const [pickerOrderId, setPickerOrderId] = useState<string | null>(null);
 
-  // Add Courier Modal
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [newPhone, setNewPhone] = useState("+7 ");
@@ -311,7 +305,6 @@ export default function TiyinDeliveryAppPage() {
   const [creatingCourier, setCreatingCourier] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Payroll filters
   const [payrollCourierId, setPayrollCourierId] = useState("all");
   const [payrollPeriod, setPayrollPeriod] = useState<"today" | "7d" | "30d" | "all">("all");
 
@@ -392,7 +385,6 @@ export default function TiyinDeliveryAppPage() {
     init();
   }, [loadDeliveryHub]);
 
-  // Live background refresh every 12s
   useEffect(() => {
     if (!accessToken) return;
     const interval = window.setInterval(() => {
@@ -646,7 +638,6 @@ export default function TiyinDeliveryAppPage() {
   const originUrl =
     typeof window !== "undefined" ? window.location.origin : "https://tiyin.kz";
 
-  // Payroll filter
   const nowMs = Date.now();
   const todayPrefix = new Date().toISOString().slice(0, 10);
   const filteredHistory = deliveries.filter((d) => {
@@ -711,7 +702,6 @@ export default function TiyinDeliveryAppPage() {
         </div>
       </header>
 
-      {/* PWA Install Guide Banner (for iOS / browsers without native prompt) */}
       {showIosPwaTip && (
         <div className="max-w-2xl mx-auto px-4 pt-3">
           <div className="rounded-2xl bg-[#1D1D1F] text-white p-3.5 text-xs flex items-start justify-between gap-3">
@@ -748,7 +738,6 @@ export default function TiyinDeliveryAppPage() {
         {/* =============================================================== */}
         {activeTab === "dispatch" && (
           <div className="space-y-4">
-            {/* Live City Map */}
             <DispatcherCityMap
               pickupLat={Number(pickupLat) || getCityGeoPreset(selectedCity).lat}
               pickupLng={Number(pickupLng) || getCityGeoPreset(selectedCity).lng}
@@ -757,7 +746,6 @@ export default function TiyinDeliveryAppPage() {
               activeDeliveries={activeDeliveries}
             />
 
-            {/* Quick Status Bar */}
             <div className="grid grid-cols-3 gap-2">
               <div className="bg-white rounded-2xl border border-[#E5E5EA] p-3 text-center">
                 <div className="text-[11px] text-[#86868B]">Ждут курьера</div>
@@ -837,6 +825,17 @@ export default function TiyinDeliveryAppPage() {
                             {ord.client_name} • {ord.client_phone} · {formatKZT(ord.total_price)}
                           </div>
                         </div>
+
+                        <a
+                          href={`/track/${encodeURIComponent(ord.id)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[11px] font-bold text-[#1D1D1F] shrink-0"
+                          title="Открыть страницу отслеживания клиента"
+                        >
+                          <Navigation className="w-3 h-3 text-[#0071E3]" />
+                          <span>Трекинг</span>
+                        </a>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -912,46 +911,105 @@ export default function TiyinDeliveryAppPage() {
               )}
             </div>
 
-            {/* 2. ACTIVE DELIVERIES IN PROGRESS */}
+            {/* 2. ACTIVE DELIVERIES IN PROGRESS + LIVE CUSTOMER TRACKING CONTROLS */}
             {activeDeliveries.length > 0 && (
               <div className="space-y-2.5">
                 <h2 className="text-sm font-extrabold text-[#1D1D1F]">
                   Курьеры в пути ({activeDeliveries.length})
                 </h2>
-                {activeDeliveries.map((d) => (
-                  <div
-                    key={d.id}
-                    className="bg-white rounded-3xl border border-[#E5E5EA] p-4 shadow-xs space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-extrabold text-sm">
-                          {d.order?.order_code || "Заказ"}
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                          {d.status === "picked_up"
-                            ? `🟢 Забрал, везёт · ${d.courier_name}`
-                            : d.status === "courier_found"
-                            ? `🟢 Курьер принял · ${d.courier_name}`
-                            : `🟢 Ожидает принятия · ${d.courier_name}`}
-                        </span>
+                {activeDeliveries.map((d) => {
+                  const trackCode = d.order_id || d.id;
+                  const trackPath = `/track/${encodeURIComponent(trackCode)}`;
+                  const fullTrackUrl = `${originUrl}${trackPath}`;
+                  const clientWaDigits = (d.order?.client_phone || "").replace(/\D/g, "");
+                  const clientWaText = encodeURIComponent(
+                    `Здравствуйте${d.order?.client_name ? `, ${d.order.client_name}` : ""}! Ваш заказ ${d.order?.order_code || ""} передан в доставку. Следить за курьером на карте: ${fullTrackUrl}`
+                  );
+
+                  return (
+                    <div
+                      key={d.id}
+                      className="bg-white rounded-3xl border border-[#E5E5EA] p-4 shadow-xs space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-extrabold text-sm">
+                            {d.order?.order_code || "Заказ"}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                            {d.status === "picked_up"
+                              ? `🟢 Забрал, везёт · ${d.courier_name}`
+                              : d.status === "courier_found"
+                              ? `🟢 Курьер принял · ${d.courier_name}`
+                              : `🟢 Ожидает принятия · ${d.courier_name}`}
+                          </span>
+                        </div>
+                        {d.courier_phone && (
+                          <a
+                            href={`tel:${d.courier_phone.replace(/[^\d+]/g, "")}`}
+                            className="p-2 rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
+                            title="Позвонить курьеру"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                          </a>
+                        )}
                       </div>
-                      {d.courier_phone && (
+
+                      <div className="text-xs text-[#424245]">
+                        📍 Куда: <strong>{d.dropoff_address}</strong>
+                        {d.distance_km ? ` (~${d.distance_km} км)` : ""}
+                      </div>
+
+                      {/* Кнопки живого трекинга и отправки клиенту */}
+                      <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#F5F5F7]">
                         <a
-                          href={`tel:${d.courier_phone.replace(/[^\d+]/g, "")}`}
-                          className="p-2 rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
-                          title="Позвонить курьеру"
+                          href={trackPath}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1D1D1F] hover:bg-neutral-800 text-white text-xs font-bold transition"
                         >
-                          <Phone className="w-3.5 h-3.5" />
+                          <Navigation className="w-3.5 h-3.5 text-[#34C759]" />
+                          <span>Открыть трекинг</span>
+                          <ExternalLink className="w-3 h-3 opacity-70" />
                         </a>
-                      )}
+
+                        {clientWaDigits && (
+                          <a
+                            href={`https://wa.me/${clientWaDigits}?text=${clientWaText}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-bold transition"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>Отправить клиенту</span>
+                          </a>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(fullTrackUrl);
+                            setCopiedId(`track_${d.id}`);
+                            setTimeout(() => setCopiedId(null), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-xs font-bold text-[#1D1D1F]"
+                        >
+                          {copiedId === `track_${d.id}` ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-[#34C759]" />
+                              <span className="text-[#248A3D]">Скопировано</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Ссылка</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
-                    <div className="text-xs text-[#424245]">
-                      📍 Куда: <strong>{d.dropoff_address}</strong>
-                      {d.distance_km ? ` (~${d.distance_km} км)` : ""}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1098,7 +1156,6 @@ export default function TiyinDeliveryAppPage() {
         {/* =============================================================== */}
         {activeTab === "payroll" && (
           <div className="space-y-5">
-            {/* 1. Payroll & Delivery History */}
             <div className="bg-white rounded-3xl border border-[#E5E5EA] p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="font-extrabold text-base">Расчёт зарплаты курьерам</div>
@@ -1175,7 +1232,6 @@ export default function TiyinDeliveryAppPage() {
               )}
             </div>
 
-            {/* 2. City (Kazakhstan), Point A Map & Auto-Dispatch Settings */}
             <div className="bg-white rounded-3xl border border-[#E5E5EA] p-5 shadow-xs space-y-4">
               <div className="font-extrabold text-base">
                 Город, точка забора (Точка А) и автораспределение
