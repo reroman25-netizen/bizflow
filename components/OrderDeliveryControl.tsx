@@ -203,13 +203,19 @@ export function OrderDeliveryControl({
     const who = d.courier_name ? ` · ${d.courier_name}` : "";
     if (d.status === "delivered") {
       return {
-        text: `✅ Доставлен${who}`,
+        text: `✅ Отдал заказ${who}`,
         cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
+      };
+    }
+    if (d.status === "arrived") {
+      return {
+        text: `🟢 Курьер на месте${who}`,
+        cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
       };
     }
     if (d.status === "picked_up") {
       return {
-        text: `🟢 Забрал, везёт${who}`,
+        text: `🟢 Курьер забрал, в пути${who}`,
         cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
       };
     }
@@ -219,15 +225,20 @@ export function OrderDeliveryControl({
         cls: "bg-emerald-50 text-emerald-700 border-emerald-200",
       };
     }
+    if (d.courier_name) {
+      return {
+        text: `🟢 Назначен курьер${who}`,
+        cls: "bg-emerald-50/80 text-emerald-700 border-emerald-200/80",
+      };
+    }
     return {
-      text: `🟢 В обработке${who}`,
+      text: `🟢 В обработке`,
       cls: "bg-emerald-50/80 text-emerald-700 border-emerald-200/80",
     };
   };
 
   return (
     <div className="pt-2.5 border-t border-slate-100 space-y-2">
-      {/* КОМПАКТНАЯ СТРОКА УПРАВЛЕНИЯ В КАРТОЧКЕ ЗАКАЗА */}
       <div className="flex flex-wrap items-center gap-2">
         {isActive && delivery ? (
           <>
@@ -279,7 +290,6 @@ export function OrderDeliveryControl({
         )}
       </div>
 
-      {/* КОМПАКТНЫЙ ВЫБОР КУРЬЕРА (СВОИ КУРЬЕРЫ + ЯНДЕКС) */}
       {pickerOpen && !isActive && (
         <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
           {loadingCandidates ? (
@@ -338,7 +348,6 @@ export function OrderDeliveryControl({
             </div>
           )}
 
-          {/* Запасной вызов Яндекс Курьера */}
           <div className="pt-2 border-t border-slate-200/80">
             {yandexQuote ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
