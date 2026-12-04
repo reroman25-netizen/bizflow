@@ -17,6 +17,7 @@ import {
   Store,
 } from "lucide-react";
 import { LiveTrackingEmbed } from "@/components/LiveTrackingEmbed";
+import { LiveTrackingView } from "@/components/LiveTrackingView";
 
 interface InvoiceData {
   id: string;
@@ -169,6 +170,7 @@ export default function InvoicePaymentPage() {
   const [payingProvider, setPayingProvider] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
   const [kaspiOpened, setKaspiOpened] = useState(false);
+  const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
 
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [receiptSuccessUrl, setReceiptSuccessUrl] = useState("");
@@ -746,6 +748,7 @@ export default function InvoicePaymentPage() {
                   trackCode={trackingLookupCode}
                   fallbackAddress={resolvedDeliveryAddress}
                   brandColor={business.brandColor || "#0071E3"}
+                  onOpenFullTracking={(c) => setActiveTrackCode(c)}
                 />
               )}
             </div>
@@ -795,6 +798,7 @@ export default function InvoicePaymentPage() {
                   trackCode={trackingLookupCode}
                   fallbackAddress={resolvedDeliveryAddress}
                   brandColor={business.brandColor || "#0071E3"}
+                  onOpenFullTracking={(c) => setActiveTrackCode(c)}
                 />
               )}
             </div>
@@ -1078,6 +1082,13 @@ export default function InvoicePaymentPage() {
         <ShieldCheck className="w-3.5 h-3.5" />
         <span>Платёжная страница · TIYIN OS</span>
       </div>
+
+      {activeTrackCode && (
+        <LiveTrackingView
+          code={activeTrackCode}
+          onClose={() => setActiveTrackCode(null)}
+        />
+      )}
     </div>
   );
 }
