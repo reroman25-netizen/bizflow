@@ -29,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
+import { LiveTrackingView } from "@/components/LiveTrackingView";
 import { formatKZT, formatDate } from "@/lib/format";
 import { KZ_CITY_GEO_PRESETS, getCityGeoPreset } from "@/lib/kzGeo";
 
@@ -294,6 +295,7 @@ export default function TiyinDeliveryAppPage() {
 
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
   const [pickerOrderId, setPickerOrderId] = useState<string | null>(null);
+  const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -826,16 +828,15 @@ export default function TiyinDeliveryAppPage() {
                           </div>
                         </div>
 
-                        <a
-                          href={`/track/${encodeURIComponent(ord.id)}`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => setActiveTrackCode(ord.order_code || ord.id)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[11px] font-bold text-[#1D1D1F] shrink-0"
-                          title="Открыть страницу отслеживания клиента"
+                          title="Открыть живой трекинг прямо здесь"
                         >
                           <Navigation className="w-3 h-3 text-[#0071E3]" />
                           <span>Трекинг</span>
-                        </a>
+                        </button>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -962,16 +963,14 @@ export default function TiyinDeliveryAppPage() {
 
                       {/* Кнопки живого трекинга и отправки клиенту */}
                       <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#F5F5F7]">
-                        <a
-                          href={trackPath}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() => setActiveTrackCode(d.order?.order_code || trackCode)}
                           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1D1D1F] hover:bg-neutral-800 text-white text-xs font-bold transition"
                         >
                           <Navigation className="w-3.5 h-3.5 text-[#34C759]" />
                           <span>Открыть трекинг</span>
-                          <ExternalLink className="w-3 h-3 opacity-70" />
-                        </a>
+                        </button>
 
                         {clientWaDigits && (
                           <a
@@ -1527,6 +1526,13 @@ export default function TiyinDeliveryAppPage() {
           })}
         </div>
       </nav>
+
+      {activeTrackCode && (
+        <LiveTrackingView
+          code={activeTrackCode}
+          onClose={() => setActiveTrackCode(null)}
+        />
+      )}
     </div>
   );
 }
