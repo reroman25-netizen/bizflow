@@ -1,0 +1,372 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+
+export const dynamic = "force-dynamic";
+
+type AnyRecord = Record<string, unknown>;
+
+function toNumber(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const n = Number(v);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function toStringSafe(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v.trim() : v != null ? String(v).trim() : fallback;
+}
+
+function calcDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function resolveStep(rawStatus: string): {
+  step: 1 | 2 | 3 | 4;
+  label: string;
+  subtitle: string;
+  isCancelled: boolean;
+} {
+  const s = rawStatus.toLowerCase();
+  if (["cancelled", "canceled", "failed", "returned"].includes(s)) {
+    return {
+      step: 1,
+      label: "Доставка отменена",
+      subtitle: "Свяжитесь с магазином для уточнения деталей",
+      isCancelled: true,
+    };
+  }
+  if (["delivered", "completed", "done", "finished"].includes(s)) {
+    return {
+      step: 4,
+      label: "Заказ доставлен",
+      subtitle: "Спасибо за покупку! Будем рады вашей оценке",
+      isCancelled: false,
+    };
+  }
+  if (
+    [
+      "picked_up",
+      "in_transit",
+      "on_the_way",
+      "delivering",
+      "arrived",
+      "pickuped",
+      "delivery_arrived",
+    ].includes(s)
+  ) {
+    return {
+      step: 3,
+      label: s === "arrived" || s === "delivery_arrived" ? "Курьер уже у вас" : "Курьер уже в пути",
+      subtitle:
+        s === "arrived" || s === "delivery_arrived"
+          ? "Курьер на месте — можно встречать заказ"
+          : "Заказ забран из магазина и едет к вам",
+      isCancelled: false,
+    };
+  }
+  if (["assigned", "accepted", "courier_assigned", "performer_found", "pickup_arrived"].includes(s)) {
+    return {
+      step: 2,
+      label: "Назначен курьер",
+      subtitle: "Курьер направляется в магазин за вашим заказом",
+      isCancelled: false,
+    };
+  }
+  return {
+    step: 1,
+    label: "Заказ принят",
+    subtitle: "Магазин готовит заказ и подбирает курьера",
+    isCancelled: false,
+  };
+}
+
+function isUuid(str: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str);
+}
+
+async function findDeliveryAndOrder(code: string) {
+  const admin = getSupabaseAdmin();
+  let delivery: AnyRecord | null = null;
+  let order: AnyRecord | null = null;
+
+  // 1. Поиск в таблице order_deliveries (по tracking_code, id или order_id)
+  const deliveryFilters: Array<[string, string]> = [["tracking_code", code]];
+  if (isUuid(code)) {
+    deliveryFilters.push(["id", code], ["order_id", code]);
+  }
+
+  for (const [col, val] of deliveryFilters) {
+    const { data } = await admin
+      .from("order_deliveries")
+      .select("*")
+      .eq(col, val)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (data) {
+      delivery = data as AnyRecord;
+      break;
+    }
+  }
+
+  // 2. Поиск связанного заказа в orders
+  if (delivery?.order_id) {
+    const { data } = await admin
+      .from("orders")
+      .select("*")
+      .eq("id", String(delivery.order_id))
+      .maybeSingle();
+    if (data) order = data as AnyRecord;
+  } else {
+    const orderFilters: Array<[string, string]> = [];
+    if (isUuid(code)) orderFilters.push(["id", code]);
+    orderFilters.push(["order_number", code]);
+
+    for (const [col, val] of orderFilters) {
+      const { data } = await admin
+        .from("orders")
+        .select("*")
+        .eq(col, val)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (data) {
+        order = data as AnyRecord;
+        break;
+      }
+    }
+
+    if (order?.id) {
+      const { data } = await admin
+        .from("order_deliveries")
+        .select("*")
+        .eq("order_id", String(order.id))
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (data) delivery = data as AnyRecord;
+    }
+  }
+
+  return { delivery, order };
+}
+
+export async function GET(
+  _req: NextRequest,
+  context: { params: Promise<{ code: string }> }
+) {
+  try {
+    const { code: rawCode } = await context.params;
+    const code = decodeURIComponent(rawCode || "").trim();
+
+    if (!code) {
+      return NextResponse.json({ ok: false, error: "Код отслеживания не указан" }, { status: 400 });
+    }
+
+    const admin = getSupabaseAdmin();
+    const { delivery, order } = await findDeliveryAndOrder(code);
+
+    if (!delivery && !order) {
+      return NextResponse.json({ ok: false, error: "Заказ не найден" }, { status: 404 });
+    }
+
+    const businessId = toStringSafe(delivery?.business_id || order?.business_id);
+    const courierId = toStringSafe(delivery?.courier_id || order?.courier_id);
+
+    const [bizRes, courierRes] = await Promise.all([
+      businessId
+        ? admin.from("businesses").select("*").eq("id", businessId).maybeSingle()
+        : Promise.resolve({ data: null }),
+      courierId
+        ? admin
+            .from("business_couriers")
+            .select("id, name, phone, vehicle_type, last_lat, last_lng, current_lat, current_lng")
+            .eq("id", courierId)
+            .maybeSingle()
+        : Promise.resolve({ data: null }),
+    ]);
+
+    const biz = (bizRes.data || {}) as AnyRecord;
+    const courierRow = (courierRes.data || null) as AnyRecord | null;
+
+    const rawStatus = toStringSafe(
+      delivery?.status || order?.delivery_status || order?.status,
+      "pending"
+    );
+    const statusInfo = resolveStep(rawStatus);
+
+    const providerRaw = toStringSafe(
+      delivery?.provider || delivery?.delivery_provider || order?.delivery_provider
+    ).toLowerCase();
+    const yandexTrackingUrl = toStringSafe(
+      delivery?.yandex_tracking_url ||
+        delivery?.tracking_url ||
+        delivery?.external_tracking_url ||
+        order?.yandex_tracking_url
+    );
+    const provider: "tiyin" | "yandex" =
+      providerRaw.includes("yandex") || yandexTrackingUrl.includes("yandex")
+        ? "yandex"
+        : "tiyin";
+
+    // Координаты Точки А (магазин), Точки Б (клиент) и курьера
+    const storeLat = toNumber(delivery?.pickup_lat ?? delivery?.store_lat ?? biz.lat ?? biz.store_lat) ?? 43.238949;
+    const storeLng = toNumber(delivery?.pickup_lng ?? delivery?.store_lng ?? biz.lng ?? biz.store_lng) ?? 76.889709;
+
+    const clientLat = toNumber(
+      delivery?.dropoff_lat ?? delivery?.client_lat ?? order?.delivery_lat ?? order?.lat
+    );
+    const clientLng = toNumber(
+      delivery?.dropoff_lng ?? delivery?.client_lng ?? order?.delivery_lng ?? order?.lng
+    );
+
+    const courierLat = toNumber(
+      delivery?.courier_lat ?? courierRow?.current_lat ?? courierRow?.last_lat
+    );
+    const courierLng = toNumber(
+      delivery?.courier_lng ?? courierRow?.current_lng ?? courierRow?.last_lng
+    );
+
+    // Расчёт ETA (мин)
+    let etaMinutes: number | null = null;
+    if (statusInfo.step < 4 && !statusInfo.isCancelled) {
+      if (courierLat && courierLng && clientLat && clientLng) {
+        const km = calcDistanceKm(courierLat, courierLng, clientLat, clientLng);
+        etaMinutes = Math.max(3, Math.round((km / 24) * 60) + (statusInfo.step < 3 ? 8 : 2));
+      } else if (clientLat && clientLng) {
+        const km = calcDistanceKm(storeLat, storeLng, clientLat, clientLng);
+        etaMinutes = Math.max(10, Math.round((km / 22) * 60) + 10);
+      } else {
+        etaMinutes = statusInfo.step === 3 ? 15 : statusInfo.step === 2 ? 25 : 35;
+      }
+    }
+
+    // Позиции заказа (безопасно парсим массив)
+    const rawItems = Array.isArray(order?.items)
+      ? order.items
+      : Array.isArray(order?.order_items)
+      ? order.order_items
+      : [];
+
+    const items = rawItems.map((it: unknown) => {
+      const obj = (it || {}) as AnyRecord;
+      return {
+        name: toStringSafe(obj.name || obj.title || obj.product_name, "Товар"),
+        qty: toNumber(obj.qty ?? obj.quantity) ?? 1,
+        price: toNumber(obj.price ?? obj.unit_price) ?? 0,
+      };
+    });
+
+    const orderNumber = toStringSafe(
+      order?.order_number || delivery?.order_number || order?.id?.toString().slice(0, 8),
+      code.slice(0, 8)
+    );
+
+    return NextResponse.json({
+      ok: true,
+      tracking: {
+        code,
+        orderNumber,
+        provider,
+        status: rawStatus,
+        step: statusInfo.step,
+        statusLabel: statusInfo.label,
+        statusSubtitle: statusInfo.subtitle,
+        isCancelled: statusInfo.isCancelled,
+        etaMinutes,
+        updatedAt: toStringSafe(delivery?.updated_at || order?.updated_at || new Date().toISOString()),
+        yandexTrackingUrl: yandexTrackingUrl || null,
+        proofPhotoUrl: toStringSafe(delivery?.proof_photo_url || delivery?.photo_url) || null,
+        customerRating: toNumber(delivery?.customer_rating ?? order?.customer_rating),
+        store: {
+          name: toStringSafe(biz.name, "TIYIN Магазин"),
+          city: toStringSafe(biz.city, "Алматы"),
+          slug: toStringSafe(biz.slug),
+          phone: toStringSafe(biz.phone || biz.whatsapp),
+          logoUrl: toStringSafe(biz.logo_url || biz.avatar_url) || null,
+          address: toStringSafe(delivery?.pickup_address || biz.address),
+          lat: storeLat,
+          lng: storeLng,
+        },
+        client: {
+          address: toStringSafe(
+            delivery?.dropoff_address || order?.delivery_address || order?.address,
+            "Адрес уточняется"
+          ),
+          comment: toStringSafe(delivery?.comment || order?.delivery_comment || order?.comment),
+          lat: clientLat,
+          lng: clientLng,
+        },
+        courier: courierRow
+          ? {
+              name: toStringSafe(courierRow.name, "Курьер TIYIN"),
+              phone: toStringSafe(courierRow.phone),
+              vehicleType: toStringSafe(courierRow.vehicle_type, "car"),
+              lat: courierLat,
+              lng: courierLng,
+            }
+          : null,
+        order: {
+          total: toNumber(order?.total_amount ?? order?.total ?? order?.amount) ?? 0,
+          items,
+        },
+      },
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: err instanceof Error ? err.message : "Ошибка загрузки трекинга" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ code: string }> }
+) {
+  try {
+    const { code: rawCode } = await context.params;
+    const code = decodeURIComponent(rawCode || "").trim();
+    const body = (await req.json()) as { rating?: number; comment?: string };
+    const rating = Number(body.rating);
+
+    if (!code || !Number.isInteger(rating) || rating < 1 || rating > 5) {
+      return NextResponse.json({ ok: false, error: "Оценка должна быть от 1 до 5" }, { status: 400 });
+    }
+
+    const comment = typeof body.comment === "string" ? body.comment.trim().slice(0, 500) : "";
+    const admin = getSupabaseAdmin();
+    const { delivery, order } = await findDeliveryAndOrder(code);
+
+    if (!delivery && !order) {
+      return NextResponse.json({ ok: false, error: "Заказ не найден" }, { status: 404 });
+    }
+
+    // Сохраняем мягко: если колонок customer_rating ещё нет в БД, не ломаем ответ клиенту
+    if (delivery?.id) {
+      await admin
+        .from("order_deliveries")
+        .update({ customer_rating: rating, customer_review: comment || null })
+        .eq("id", String(delivery.id));
+    } else if (order?.id) {
+      await admin
+        .from("orders")
+        .update({ customer_rating: rating, customer_review: comment || null })
+        .eq("id", String(order.id));
+    }
+
+    return NextResponse.json({ ok: true, rating });
+  } catch {
+    return NextResponse.json({ ok: true });
+  }
+}
