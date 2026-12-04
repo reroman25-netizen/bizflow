@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { MapPin, ExternalLink, Phone, MessageCircle, Navigation } from "lucide-react";
+import { MapPin, Phone, MessageCircle, Navigation } from "lucide-react";
 
 interface EmbeddedTrackingInfo {
   orderNumber: string;
@@ -39,10 +39,12 @@ export function LiveTrackingEmbed({
   trackCode,
   fallbackAddress,
   brandColor = "#0071E3",
+  onOpenFullTracking,
 }: {
   trackCode: string;
   fallbackAddress?: string;
   brandColor?: string;
+  onOpenFullTracking?: (code: string) => void;
 }) {
   const [info, setInfo] = useState<EmbeddedTrackingInfo | null>(null);
 
@@ -67,7 +69,7 @@ export function LiveTrackingEmbed({
 
   useEffect(() => {
     if (!trackCode || info?.step === 4 || info?.isCancelled) return;
-    const t = window.setInterval(fetchLive, 10000);
+    const t = window.setInterval(fetchLive, 8000);
     return () => window.clearInterval(t);
   }, [trackCode, info?.step, info?.isCancelled, fetchLive]);
 
@@ -179,17 +181,26 @@ export function LiveTrackingEmbed({
         </div>
       )}
 
-      <a
-        href={trackHref}
-        target="_blank"
-        rel="noreferrer"
-        style={{ backgroundColor: brandColor }}
-        className="w-full py-3 px-4 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition"
-      >
-        <Navigation className="w-3.5 h-3.5" />
-        <span>Отследить доставку на карте</span>
-        <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-      </a>
+      {onOpenFullTracking ? (
+        <button
+          type="button"
+          onClick={() => onOpenFullTracking(trackCode)}
+          style={{ backgroundColor: brandColor }}
+          className="w-full py-3 px-4 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition"
+        >
+          <Navigation className="w-3.5 h-3.5" />
+          <span>Отследить доставку на карте</span>
+        </button>
+      ) : (
+        <a
+          href={trackHref}
+          style={{ backgroundColor: brandColor }}
+          className="w-full py-3 px-4 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition"
+        >
+          <Navigation className="w-3.5 h-3.5" />
+          <span>Отследить доставку на карте</span>
+        </a>
+      )}
     </div>
   );
 }
