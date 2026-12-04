@@ -59,6 +59,7 @@ import {
 import { formatKZT, formatDate, cleanPhoneForWa, cleanTelegramHandle } from "@/lib/format";
 import { BrandLogo } from "@/components/BrandLogo";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
+import { LiveTrackingEmbed } from "@/components/LiveTrackingEmbed";
 import { CATEGORY_PRESETS, CategoryPreset } from "@/lib/categoryPresets";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 
@@ -73,6 +74,7 @@ interface OrderResult {
   totalPrice: number;
   paymentMethod: string;
   deliveryMethod: string;
+  deliveryAddress?: string;
   isBooking?: boolean;
   bookingDateTime?: string;
   serviceName?: string;
@@ -347,11 +349,9 @@ export default function BusinessStorefrontPage() {
   const [reportSent, setReportSent] = useState(false);
   const [reportError, setReportError] = useState("");
 
-  // Fullscreen Slide Story Viewer
   const [activeSlide, setActiveSlide] = useState<BusinessSlide | null>(null);
   const [slideMuted, setSlideMuted] = useState(false);
 
-  // Cart + Micro-animations
   const [cart, setCart] = useState<Record<string, number>>({});
   const [cartBounce, setCartBounce] = useState(false);
   const [flyingItems, setFlyingItems] = useState<FlyingItem[]>([]);
@@ -361,11 +361,9 @@ export default function BusinessStorefrontPage() {
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
 
-  // Client Order History ("Мои заказы")
   const [myOrders, setMyOrders] = useState<ClientOrderRecord[]>([]);
   const [loadingMyOrders, setLoadingMyOrders] = useState(false);
 
-  // Services mode booking
   const [bookingService, setBookingService] = useState<Product | null>(null);
   const [bookingDate, setBookingDate] = useState(() => getLocalIsoDate(0));
   const [bookingTime, setBookingTime] = useState("12:00");
@@ -396,7 +394,6 @@ export default function BusinessStorefrontPage() {
   const [comment, setComment] = useState("");
   const [userId, setUserId] = useState<string | null>(null);
 
-  // Cashback & Loyalty balance on Storefront
   const [cashbackEnabled, setCashbackEnabled] = useState(false);
   const [cashbackPercent, setCashbackPercent] = useState(5);
   const [cashbackMaxRedeem, setCashbackMaxRedeem] = useState(50);
@@ -711,7 +708,6 @@ export default function BusinessStorefrontPage() {
       : "Наличными или по согласованию с менеджером",
   });
 
-  // Build unified visual categories (merging business_categories + product categories)
   const categoryCounts: Record<string, number> = {};
   const categoryFirstImage: Record<string, string> = {};
   for (const p of products) {
@@ -976,10 +972,11 @@ export default function BusinessStorefrontPage() {
     setSubmittingOrder(true);
     setOrderError("");
 
+    const savedDeliveryAddress =
+      deliveryMethod === "Доставка курьером" ? deliveryAddress.trim() : "";
+
     const fullComment = [
-      deliveryMethod === "Доставка курьером" && deliveryAddress.trim()
-        ? `Адрес доставки: ${deliveryAddress.trim()}`
-        : "",
+      savedDeliveryAddress ? `Адрес доставки: ${savedDeliveryAddress}` : "",
       comment.trim(),
     ]
       .filter(Boolean)
@@ -997,8 +994,7 @@ export default function BusinessStorefrontPage() {
           comment: fullComment,
           paymentMethod,
           deliveryMethod,
-          deliveryAddress:
-            deliveryMethod === "Доставка курьером" ? deliveryAddress.trim() : "",
+          deliveryAddress: savedDeliveryAddress,
           termsAccepted: checkoutTermsAccepted,
           useBonus: useBonusInCart,
           source: "web",
@@ -1044,6 +1040,7 @@ export default function BusinessStorefrontPage() {
           totalPrice: Number(json.totalPrice ?? checkoutGrandTotal),
           paymentMethod,
           deliveryMethod,
+          deliveryAddress: savedDeliveryAddress,
         });
       } else {
         setOrderError(json.error || "Не удалось оформить заказ. Попробуйте еще раз.");
@@ -1267,14 +1264,22 @@ export default function BusinessStorefrontPage() {
 
   const buildWhatsappReceiptUrl = (res: OrderResult) => {
     if (!waNumber) return "";
+    const trackSuffix =
+      res.deliveryMethod === "Доставка курьером" &&
+      typeof window !== "undefined" &&
+      (res.orderId || res.orderCode)
+        ? ` Отследить доставку: ${window.location.origin}/track/${encodeURIComponent(
+            res.orderId || res.orderCode
+          )}`
+        : "";
     const text =
       res.paymentMethod === "Kaspi Pay"
         ? `Здравствуйте! Оплатил(а) заказ ${res.orderCode} на сумму ${formatKZT(
             res.totalPrice
-          )} (${res.deliveryMethod}), отправляю чек.`
+          )} (${res.deliveryMethod}), отправляю чек.${trackSuffix}`
         : `Здравствуйте! Оформил(а) заказ ${res.orderCode} на сумму ${formatKZT(
             res.totalPrice
-          )} (${res.paymentMethod}, ${res.deliveryMethod}).`;
+          )} (${res.paymentMethod}, ${res.deliveryMethod}).${trackSuffix}`;
     return `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
   };
 
@@ -1322,7 +1327,6 @@ export default function BusinessStorefrontPage() {
             </div>
           )}
 
-          {/* Top-left badges */}
           <div className="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[82%]">
             {hasDiscount && discountPct > 0 && (
               <span className="px-2 py-1 rounded-full bg-[#F04438] text-white text-[10px] font-bold leading-none shadow-sm">
@@ -1479,7 +1483,7 @@ export default function BusinessStorefrontPage() {
         </div>
       ))}
 
-      {/* CLEAN MINIMAL TOP BAR (TIYIN OS GLASS) */}
+      {/* CLEAN MINIMAL TOP BAR */}
       <header className="sticky top-0 z-30 tiyin-glass border-b border-[#E9ECF1]/80">
         <div className="max-w-2xl mx-auto px-3.5 h-14 flex items-center justify-between gap-2">
           <Link
@@ -1539,7 +1543,6 @@ export default function BusinessStorefrontPage() {
         {/* ================= TAB 1: МАГАЗИН ================= */}
         {bottomTab === "shop" && (
           <div className="pt-3 space-y-4">
-
             {/* PROMO / VIDEO SLIDES CAROUSEL */}
             {slides.length > 0 && (
               <div className="px-3.5">
@@ -1615,7 +1618,7 @@ export default function BusinessStorefrontPage() {
               </div>
             )}
 
-            {/* HORIZONTAL VISUAL CATEGORIES STRIP (ONLY REAL CATEGORIES, TAP AGAIN TO RESET) */}
+            {/* HORIZONTAL VISUAL CATEGORIES STRIP */}
             {displayCategories.length > 0 && (
               <div className="px-3.5">
                 <div className="flex gap-3 overflow-x-auto pb-1 no-scrollbar">
@@ -1839,10 +1842,9 @@ export default function BusinessStorefrontPage() {
           </div>
         )}
 
-        {/* ================= TAB 2: КАТАЛОГ (3-COLUMN VISUAL GRID + SEARCH) ================= */}
+        {/* ================= TAB 2: КАТАЛОГ ================= */}
         {bottomTab === "catalog" && (
           <div className="px-3.5 pt-3.5 space-y-4">
-            {/* Search bar */}
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
@@ -1863,7 +1865,6 @@ export default function BusinessStorefrontPage() {
               )}
             </div>
 
-            {/* If searching OR a category is chosen: show matching products */}
             {catalogSearchTrim || catalogSelectedCat ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -1896,7 +1897,6 @@ export default function BusinessStorefrontPage() {
                 )}
               </div>
             ) : (
-              /* 3-Column Visual Category Tiles (like Reference Photo 2) */
               <div className="space-y-3">
                 <h1 className="font-bold text-lg text-neutral-950 px-0.5">
                   {isServiceMode ? "Разделы услуг" : "Каталог товаров"}
@@ -1981,7 +1981,6 @@ export default function BusinessStorefrontPage() {
               </button>
             </div>
 
-            {/* CLIENT BONUS & CASHBACK CARD */}
             {cashbackEnabled && (
               <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -2126,6 +2125,8 @@ export default function BusinessStorefrontPage() {
                     (ord.payment_method || "").toLowerCase().includes("kaspi") &&
                     !ord.receipt_url &&
                     ord.payment_status !== "paid";
+                  const hasDelivery =
+                    Boolean(ord.delivery) || ord.delivery_method === "Доставка курьером";
 
                   return (
                     <div
@@ -2173,7 +2174,7 @@ export default function BusinessStorefrontPage() {
                         </div>
                       </div>
 
-                      {ord.delivery && (
+                      {hasDelivery && (
                         <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 flex flex-wrap items-center justify-between gap-2">
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex items-center gap-1.5 text-xs font-semibold text-neutral-900">
@@ -2182,28 +2183,31 @@ export default function BusinessStorefrontPage() {
                                 style={{ color: brandColor }}
                               />
                               <span>
-                                {CLIENT_DELIVERY_STATUS[ord.delivery.status] ||
-                                  "Доставка курьером"}
+                                {ord.delivery
+                                  ? CLIENT_DELIVERY_STATUS[ord.delivery.status] ||
+                                    "Доставка курьером"
+                                  : "Заказ принят · Подбираем курьера"}
                               </span>
                             </div>
-                            {ord.delivery.courier_name && (
+                            {ord.delivery?.courier_name && (
                               <div className="text-[11px] text-slate-500">
                                 Курьер: {ord.delivery.courier_name}
                               </div>
                             )}
                           </div>
-                          {ord.delivery.tracking_url && (
-                            <a
-                              href={ord.delivery.tracking_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ backgroundColor: brandColor }}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-white text-[11px] font-semibold shrink-0 hover:opacity-95 transition"
-                            >
-                              <span>На карте</span>
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          )}
+                          <a
+                            href={
+                              ord.delivery?.tracking_url ||
+                              `/track/${encodeURIComponent(ord.id)}`
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                            style={{ backgroundColor: brandColor }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-white text-[11px] font-semibold shrink-0 hover:opacity-95 transition"
+                          >
+                            <span>На карте</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
                         </div>
                       )}
 
@@ -2235,7 +2239,7 @@ export default function BusinessStorefrontPage() {
         )}
       </div>
 
-      {/* BOTTOM NAVIGATION BAR (4 TABS: МАГАЗИН | КАТАЛОГ | КОРЗИНА | МОИ ЗАКАЗЫ) */}
+      {/* BOTTOM NAVIGATION BAR */}
       <nav className="fixed bottom-0 inset-x-0 z-30 tiyin-glass border-t border-[#E9ECF1]/90 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
         <div className="max-w-2xl mx-auto grid grid-cols-4 h-[58px] px-2">
           <button
@@ -2299,7 +2303,7 @@ export default function BusinessStorefrontPage() {
         </div>
       </nav>
 
-      {/* FULLSCREEN SLIDE STORY VIEWER (WITH SOUND ON TAP FOR VIDEOS) */}
+      {/* FULLSCREEN SLIDE STORY VIEWER */}
       {activeSlide && (
         <div
           onClick={() => setActiveSlide(null)}
@@ -2391,7 +2395,7 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* RIGHT SLIDE-OUT MENU DRAWER (STORE INFO, CONTACTS, 2GIS, PAYMENTS, DELIVERY, PWA) */}
+      {/* RIGHT SLIDE-OUT MENU DRAWER */}
       {menuOpen && (
         <div
           onClick={() => setMenuOpen(false)}
@@ -2436,7 +2440,6 @@ export default function BusinessStorefrontPage() {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
-            {/* CLIENT BONUS & CASHBACK CARD */}
             {cashbackEnabled && (
               <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
@@ -2778,7 +2781,7 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* WOLT-STYLE FLOATING CART BAR + AI CHAT PILL */}
+      {/* FLOATING CART BAR + AI CHAT PILL */}
       {(cartCount > 0 || aiEnabled) && (
         <div className="fixed bottom-[74px] inset-x-0 z-30 pointer-events-none px-3.5">
           <div className="max-w-2xl mx-auto flex items-center justify-end gap-2">
@@ -2825,7 +2828,7 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* PRODUCT DETAIL POPUP MODAL (WITH GALLERY + FULL DESCRIPTION + PAYMENT & DELIVERY INFO) */}
+      {/* PRODUCT DETAIL POPUP MODAL */}
       {activeProduct && (
         <div
           onClick={() => setActiveProduct(null)}
@@ -2963,7 +2966,6 @@ export default function BusinessStorefrontPage() {
                 </p>
               )}
 
-              {/* Payment & Delivery info right inside Product Modal */}
               <div className="rounded-2xl bg-slate-50 border border-slate-200/70 p-3.5 space-y-2.5">
                 <div className="flex items-start gap-2 text-xs text-slate-700">
                   <CreditCard className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
@@ -3393,7 +3395,6 @@ export default function BusinessStorefrontPage() {
                       );
                     })}
 
-                    {/* Free delivery progress bar */}
                     {deliveryEval.enabled &&
                       deliveryEval.mode === "fixed" &&
                       deliveryEval.freeFromAmount &&
@@ -3745,10 +3746,10 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* POST-ORDER PAYMENT & KASPI RECEIPT MODAL */}
+      {/* POST-ORDER PAYMENT, KASPI RECEIPT & LIVE TRACKING MODAL */}
       {orderResult && (
         <div className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-5 shadow-2xl">
+          <div className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6 space-y-5 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-10 h-10 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -3813,6 +3814,15 @@ export default function BusinessStorefrontPage() {
                 <strong>{orderResult.deliveryMethod}</strong>
               </div>
             </div>
+
+            {orderResult.deliveryMethod === "Доставка курьером" &&
+              (orderResult.orderId || orderResult.orderCode) && (
+                <LiveTrackingEmbed
+                  trackCode={orderResult.orderId || orderResult.orderCode}
+                  fallbackAddress={orderResult.deliveryAddress}
+                  brandColor={brandColor}
+                />
+              )}
 
             {orderResult.paymentMethod === "Kaspi Pay" && hasKaspi && (
               <div className="space-y-3">
@@ -3939,7 +3949,7 @@ export default function BusinessStorefrontPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-6 space-y-4 shadow-2xl text-center"
+            className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6 space-y-4 shadow-2xl text-center"
           >
             {paymentReturnModal.status === "success" ? (
               <>
@@ -3956,6 +3966,13 @@ export default function BusinessStorefrontPage() {
                       : `Ваш заказ оплачен через ${paymentReturnModal.provider} и передан в работу.`}
                   </p>
                 </div>
+
+                {paymentReturnModal.orderCode && (
+                  <LiveTrackingEmbed
+                    trackCode={paymentReturnModal.orderCode}
+                    brandColor={brandColor}
+                  />
+                )}
               </>
             ) : (
               <>
@@ -3987,7 +4004,7 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* REPORT SHOP MODAL (ANTI-FRAUD ART. 33-1) */}
+      {/* REPORT SHOP MODAL */}
       {reportOpen && (
         <div
           onClick={() => setReportOpen(false)}
