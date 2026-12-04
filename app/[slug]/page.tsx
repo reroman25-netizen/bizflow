@@ -60,6 +60,7 @@ import { formatKZT, formatDate, cleanPhoneForWa, cleanTelegramHandle } from "@/l
 import { BrandLogo } from "@/components/BrandLogo";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { LiveTrackingEmbed } from "@/components/LiveTrackingEmbed";
+import { LiveTrackingView } from "@/components/LiveTrackingView";
 import { CATEGORY_PRESETS, CategoryPreset } from "@/lib/categoryPresets";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 
@@ -360,6 +361,7 @@ export default function BusinessStorefrontPage() {
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
 
   const [myOrders, setMyOrders] = useState<ClientOrderRecord[]>([]);
   const [loadingMyOrders, setLoadingMyOrders] = useState(false);
@@ -620,6 +622,16 @@ export default function BusinessStorefrontPage() {
 
     if (slug) loadStorefront();
   }, [slug, loadMyOrders, fetchClientCashback]);
+
+  useEffect(() => {
+    if (bottomTab !== "orders" || !business?.id) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadMyOrders(business.id);
+      }
+    }, 10000);
+    return () => window.clearInterval(t);
+  }, [bottomTab, business?.id, loadMyOrders]);
 
   useEffect(() => {
     if (!business?.id || !cashbackEnabled) return;
@@ -2195,19 +2207,15 @@ export default function BusinessStorefrontPage() {
                               </div>
                             )}
                           </div>
-                          <a
-                            href={
-                              ord.delivery?.tracking_url ||
-                              `/track/${encodeURIComponent(ord.id)}`
-                            }
-                            target="_blank"
-                            rel="noreferrer"
+                          <button
+                            type="button"
+                            onClick={() => setActiveTrackCode(ord.order_code || ord.id)}
                             style={{ backgroundColor: brandColor }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-white text-[11px] font-semibold shrink-0 hover:opacity-95 transition"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-white text-[11px] font-semibold shrink-0 hover:opacity-95 transition"
                           >
+                            <MapPin className="w-3 h-3" />
                             <span>На карте</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
+                          </button>
                         </div>
                       )}
 
@@ -3818,9 +3826,10 @@ export default function BusinessStorefrontPage() {
             {orderResult.deliveryMethod === "Доставка курьером" &&
               (orderResult.orderId || orderResult.orderCode) && (
                 <LiveTrackingEmbed
-                  trackCode={orderResult.orderId || orderResult.orderCode}
+                  trackCode={orderResult.orderCode || orderResult.orderId}
                   fallbackAddress={orderResult.deliveryAddress}
                   brandColor={brandColor}
+                  onOpenFullTracking={(c) => setActiveTrackCode(c)}
                 />
               )}
 
@@ -3971,6 +3980,7 @@ export default function BusinessStorefrontPage() {
                   <LiveTrackingEmbed
                     trackCode={paymentReturnModal.orderCode}
                     brandColor={brandColor}
+                    onOpenFullTracking={(c) => setActiveTrackCode(c)}
                   />
                 )}
               </>
@@ -4209,6 +4219,13 @@ export default function BusinessStorefrontPage() {
             </form>
           </div>
         </div>
+      )}
+
+      {activeTrackCode && (
+        <LiveTrackingView
+          code={activeTrackCode}
+          onClose={() => setActiveTrackCode(null)}
+        />
       )}
     </div>
   );
