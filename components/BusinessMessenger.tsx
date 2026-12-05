@@ -118,11 +118,13 @@ CREATE TABLE IF NOT EXISTS public.tiyin_chat_messages (
 export function BusinessMessenger({
   accessToken,
   business,
+  aiEnabled,
   onUnreadCountChange,
   onOpenAiSettings,
 }: {
   accessToken: string;
   business: Business;
+  aiEnabled?: boolean;
   onUnreadCountChange?: (count: number) => void;
   onOpenAiSettings?: () => void;
 }) {
@@ -132,6 +134,7 @@ export function BusinessMessenger({
   const [loading, setLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
   const [copiedSql, setCopiedSql] = useState(false);
+  const [serverAiEnabled, setServerAiEnabled] = useState<boolean | null>(null);
 
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -161,6 +164,9 @@ export function BusinessMessenger({
         const json = await res.json();
         if (res.ok && json.ok) {
           setNeedsSetup(Boolean(json.needsSetup));
+          if (typeof json.aiEnabled === "boolean") {
+            setServerAiEnabled(json.aiEnabled);
+          }
           const list = Array.isArray(json.threads)
             ? (json.threads as ChatThreadItem[])
             : [];
@@ -200,6 +206,8 @@ export function BusinessMessenger({
     }
   }, [messages.length, activeThreadId]);
 
+  const effectiveAiEnabled =
+    serverAiEnabled !== null ? serverAiEnabled : Boolean(aiEnabled);
   const activeThread = threads.find((t) => t.id === activeThreadId) || null;
 
   const handleSelectThread = (t: ChatThreadItem) => {
@@ -633,7 +641,7 @@ export function BusinessMessenger({
                       </a>
                     )}
 
-                  {activeThread.source !== "support" && (
+                  {effectiveAiEnabled && activeThread.source !== "support" && (
                     <button
                       type="button"
                       disabled={togglingAi}
@@ -729,7 +737,7 @@ export function BusinessMessenger({
                             : "bg-[#1D1D1F] text-white rounded-br-sm"
                         }`}
                       >
-                        {(isAi || isSupportMsg) && (
+                        {((isAi && effectiveAiEnabled) || isSupportMsg) && (
                           <div className="text-[10px] font-bold uppercase tracking-wider opacity-75">
                             {isSupportMsg ? "Поддержка TIYIN OS" : "✨ TIYIN AI"}
                           </div>
