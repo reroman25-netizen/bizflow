@@ -3,80 +3,64 @@ import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
-function shortHash(str: string): string {
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+async function getStoreMeta(slug: string) {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+  const key =
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    "";
+  if (!url || !key || !slug) return null;
+
+  try {
+    const supabase = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data } = await supabase
+      .from("businesses")
+      .select("name, pwa_short_name, tagline, logo_url, brand_color, pwa_enabled")
+      .eq("slug", slug)
+      .maybeSingle();
+    return data;
+  } catch {
+    return null;
   }
-  return hash.toString(36);
 }
 
 export async function generateMetadata({
   params,
 }: {
-  params: Promise<{ slug: string }> | { slug: string };
+  params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
-  const { slug } = await Promise.resolve(params);
+  const { slug } = await params;
+  const cleanSlug = decodeURIComponent(slug || "").trim();
+  const biz = await getStoreMeta(cleanSlug);
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  let fullName = "TIYIN OS";
-  let shortName = "TIYIN";
-  let description = "Онлайн-витрина";
-  let logoUrl = "";
-
-  if (supabaseUrl && supabaseKey && slug) {
-    const supabase = createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const { data } = await supabase
-      .from("businesses")
-      .select("name, pwa_short_name, tagline, logo_url")
-      .eq("slug", slug)
-      .maybeSingle();
-
-    if (data) {
-      fullName = (data.name || "TIYIN OS").trim();
-      const customShort = (data.pwa_short_name || "").trim();
-      shortName = customShort || fullName.slice(0, 12).trim();
-      description = (data.tagline || fullName).trim();
-      logoUrl = (data.logo_url || "").trim();
-    }
-  }
-
-  const version = shortHash(`${logoUrl}|${shortName}`);
-  const encodedSlug = encodeURIComponent(slug);
-  const appleIconUrl = `/api/pwa/icon/${encodedSlug}?size=180&v=${version}`;
-  const icon192Url = `/api/pwa/icon/${encodedSlug}?size=192&v=${version}`;
+  const appTitle =
+    (biz?.pwa_short_name || "").trim() ||
+    (biz?.name || "").trim() ||
+    "Витрина магазина";
+  const description =
+    (biz?.tagline || "").trim() || `Онлайн-витрина ${appTitle}`;
+  const iconUrl = `/api/manifest/${encodeURIComponent(cleanSlug)}/icon`;
 
   return {
-    title: shortName,
+    title: appTitle,
     description,
-    applicationName: shortName,
-    manifest: `/api/pwa/manifest/${encodedSlug}?v=${version}`,
+    manifest: `/api/manifest/${encodeURIComponent(cleanSlug)}`,
     appleWebApp: {
       capable: true,
-      title: shortName,
+      title: appTitle,
       statusBarStyle: "default",
     },
     icons: {
-      icon: [{ url: icon192Url, sizes: "192x192", type: "image/png" }],
-      shortcut: icon192Url,
-      apple: [{ url: appleIconUrl, sizes: "180x180", type: "image/png" }],
-    },
-    openGraph: {
-      title: fullName,
-      description,
-      images: logoUrl ? [{ url: logoUrl }] : undefined,
+      icon: [{ url: iconUrl, sizes: "512x512", type: "image/png" }],
+      apple: [{ url: iconUrl, sizes: "512x512", type: "image/png" }],
+      shortcut: [iconUrl],
     },
   };
 }
 
-export default function BusinessStorefrontLayout({
+export default function StorefrontLayout({
   children,
 }: {
   children: React.ReactNode;

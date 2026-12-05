@@ -687,6 +687,9 @@ export default function BusinessStorefrontPage() {
         });
         const json = await res.json();
         if (!res.ok || !json.ok) return;
+        if (typeof json.aiEnabled === "boolean") {
+          setAiEnabled(json.aiEnabled);
+        }
         setChatUnreadCount(Number(json.unreadCount || 0));
         if (Array.isArray(json.messages) && json.messages.length > 0) {
           const mapped: ChatMsg[] = json.messages.map((m: Record<string, unknown>) => ({
@@ -735,6 +738,40 @@ export default function BusinessStorefrontPage() {
     }, intervalMs);
     return () => window.clearInterval(t);
   }, [business?.id, chatSessionId, chatOpen, syncStorefrontChat]);
+
+  // Синхронизируем manifest, иконку и название PWA-приложения конкретно под этот магазин
+  useEffect(() => {
+    if (typeof document === "undefined" || !business?.slug) return;
+    const appTitle = (business.pwa_short_name || business.name || "Магазин").trim();
+    const manifestHref = `/api/manifest/${encodeURIComponent(business.slug)}`;
+    const iconHref = `/api/manifest/${encodeURIComponent(business.slug)}/icon`;
+
+    document.title = appTitle;
+
+    let manifestLink = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
+    if (!manifestLink) {
+      manifestLink = document.createElement("link");
+      manifestLink.rel = "manifest";
+      document.head.appendChild(manifestLink);
+    }
+    manifestLink.href = manifestHref;
+
+    let appleIcon = document.querySelector('link[rel="apple-touch-icon"]') as HTMLLinkElement | null;
+    if (!appleIcon) {
+      appleIcon = document.createElement("link");
+      appleIcon.rel = "apple-touch-icon";
+      document.head.appendChild(appleIcon);
+    }
+    appleIcon.href = iconHref;
+
+    let appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]') as HTMLMetaElement | null;
+    if (!appleTitle) {
+      appleTitle = document.createElement("meta");
+      appleTitle.name = "apple-mobile-web-app-title";
+      document.head.appendChild(appleTitle);
+    }
+    appleTitle.content = appTitle;
+  }, [business?.slug, business?.pwa_short_name, business?.name]);
 
   useEffect(() => {
     if (bottomTab !== "orders" || !business?.id) return;
@@ -1435,6 +1472,9 @@ export default function BusinessStorefrontPage() {
             )} оформлен!`
           );
         }
+      } else if (!aiEnabled) {
+        setAddedToast(`Сообщение отправлено в «${business.name}»`);
+        setTimeout(() => setAddedToast(""), 2000);
       }
     } catch {
       setMessages((prev) => [
@@ -1780,6 +1820,17 @@ export default function BusinessStorefrontPage() {
         {/* ================= TAB 1: МАГАЗИН ================= */}
         {bottomTab === "shop" && (
           <div className="pt-3 space-y-4">
+            {/* PWA INSTALL BANNER (AUTO-HIDES IF ALREADY INSTALLED) */}
+            {business.pwa_enabled !== false && (
+              <PwaInstallButton
+                businessName={business.pwa_short_name || business.name}
+                logoUrl={business.logo_url}
+                pwaEnabled={true}
+                brandColor={brandColor}
+                variant="banner"
+              />
+            )}
+
             {/* PROMO / VIDEO SLIDES CAROUSEL */}
             {slides.length > 0 && (
               <div className="px-3.5">
@@ -3009,6 +3060,8 @@ export default function BusinessStorefrontPage() {
                     businessName={business.pwa_short_name || business.name}
                     logoUrl={business.logo_url}
                     pwaEnabled={true}
+                    brandColor={brandColor}
+                    variant="card"
                   />
                 </div>
               )}
