@@ -5,63 +5,75 @@ export const dynamic = "force-dynamic";
 
 export async function GET(
   _req: NextRequest,
-  context: { params: Promise<{ slug: string }> | { slug: string } }
+  context: { params: Promise<{ slug: string }> }
 ) {
-  const { slug } = await Promise.resolve(context.params);
+  const { slug: rawSlug } = await context.params;
+  const slug = decodeURIComponent(rawSlug || "").trim();
 
-  let name = "TIYIN Space";
-  let shortName = "TIYIN";
-  let description = "Онлайн-витрина и быстрый заказ";
-  let logoUrl = "";
+  let name = "TIYIN Магазин";
+  let shortName = "Магазин";
+  let description = "Онлайн-витрина магазина";
+  let themeColor = "#111827";
 
-  try {
-    const admin = getSupabaseAdmin();
-    const { data: biz } = await admin
-      .from("businesses")
-      .select("name, tagline, logo_url, pwa_enabled")
-      .eq("slug", slug)
-      .eq("is_active", true)
-      .maybeSingle();
+  if (slug) {
+    try {
+      const admin = getSupabaseAdmin();
+      const { data: biz } = await admin
+        .from("businesses")
+        .select("name, pwa_short_name, tagline, brand_color")
+        .eq("slug", slug)
+        .maybeSingle();
 
-    if (biz && biz.pwa_enabled !== false) {
-      name = biz.name || name;
-      shortName = (biz.name || shortName).slice(0, 16);
-      description = biz.tagline || description;
-      logoUrl = (biz.logo_url || "").trim();
+      if (biz) {
+        name = String(biz.name || name).trim();
+        shortName = (
+          String(biz.pwa_short_name || "").trim() || name
+        ).slice(0, 12);
+        description = String(biz.tagline || "").trim() || description;
+        themeColor = String(biz.brand_color || "").trim() || themeColor;
+      }
+    } catch {
+      // fallback
     }
-  } catch {
-    // Используем дефолтные значения при ошибке чтения
   }
 
-  const icons = logoUrl
-    ? [
-        { src: logoUrl, sizes: "192x192", type: "image/png", purpose: "any" },
-        { src: logoUrl, sizes: "512x512", type: "image/png", purpose: "any" },
-      ]
-    : [
-        { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
-        { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
-      ];
+  const startUrl = slug ? `/${encodeURIComponent(slug)}` : "/";
+  const iconUrl = slug
+    ? `/api/manifest/${encodeURIComponent(slug)}/icon`
+    : "/tiyin-mark-light.png";
 
   const manifest = {
-    id: `/${slug}`,
+    id: startUrl,
     name,
     short_name: shortName,
     description,
-    start_url: `/${slug}?source=pwa`,
-    scope: `/${slug}`,
+    start_url: startUrl,
+    scope: "/",
     display: "standalone",
     orientation: "portrait",
-    background_color: "#F6F7F9",
-    theme_color: "#0A0A0A",
-    icons,
+    background_color: "#FFFFFF",
+    theme_color: themeColor,
+    icons: [
+      {
+        src: iconUrl,
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: iconUrl,
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any maskable",
+      },
+    ],
   };
 
-  return new NextResponse(JSON.stringify(manifest), {
+  return new NextResponse(JSON.stringify(manifest, null, 2), {
     status: 200,
     headers: {
       "Content-Type": "application/manifest+json; charset=utf-8",
-      "Cache-Control": "no-store, max-age=0",
+      "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
     },
   });
 }
