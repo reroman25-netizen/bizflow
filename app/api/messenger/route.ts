@@ -28,6 +28,42 @@ function isMissingTableError(err: unknown): boolean {
   );
 }
 
+async function isBusinessAiEnabled(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  businessId: string,
+  bizRow?: AnyRecord | null
+): Promise<boolean> {
+  if (!businessId) return false;
+  try {
+    const { data: aiRow } = await admin
+      .from("ai_settings")
+      .select("ai_enabled")
+      .eq("business_id", businessId)
+      .maybeSingle();
+    if (aiRow && typeof aiRow.ai_enabled === "boolean") {
+      return aiRow.ai_enabled;
+    }
+  } catch {
+    // ignore
+  }
+  if (bizRow && typeof bizRow.ai_enabled === "boolean") {
+    return bizRow.ai_enabled;
+  }
+  try {
+    const { data: biz } = await admin
+      .from("businesses")
+      .select("ai_enabled")
+      .eq("id", businessId)
+      .maybeSingle();
+    if (biz && typeof biz.ai_enabled === "boolean") {
+      return biz.ai_enabled;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 async function resolveAuthBusiness(req: NextRequest) {
   const authHeader = req.headers.get("authorization") || "";
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -161,9 +197,11 @@ export async function GET(req: NextRequest) {
         });
       }
 
+      const aiEnabledSf = await isBusinessAiEnabled(admin, businessIdParam);
       if (!thread) {
         return NextResponse.json({
           ok: true,
+          aiEnabled: aiEnabledSf,
           thread: null,
           messages: [],
           unreadCount: 0,
@@ -186,6 +224,7 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json({
         ok: true,
+        aiEnabled: aiEnabledSf,
         thread,
         messages: Array.isArray(msgs) ? msgs : [],
         unreadCount: markRead ? 0 : Number(thread.unread_client_count || 0),
@@ -246,8 +285,10 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const aiEnabledBiz = await isBusinessAiEnabled(admin, bizId, auth.business);
     return NextResponse.json({
       ok: true,
+      aiEnabled: aiEnabledBiz,
       supportThreadId: supportThread ? String(supportThread.id) : null,
       threads: threadList,
       messages,
@@ -318,7 +359,7 @@ export async function POST(req: NextRequest) {
             product_name: prodName,
             product_price: prodPrice,
             product_image: prodImage,
-            ai_paused: false,
+            ai_paused: !(await isBusinessAiEnabled(admin, businessId)),
             is_pinned: false,
             unread_business_count: 1,
             unread_client_count: 0,
@@ -380,11 +421,13 @@ export async function POST(req: NextRequest) {
         .select("*")
         .single();
 
+      const aiEnabledNow = await isBusinessAiEnabled(admin, businessId);
       return NextResponse.json({
         ok: true,
         thread,
         message: msgRow,
-        aiPaused: Boolean(thread.ai_paused),
+        aiEnabled: aiEnabledNow,
+        aiPaused: !aiEnabledNow || Boolean(thread.ai_paused),
       });
     }
 
@@ -403,7 +446,8 @@ export async function POST(req: NextRequest) {
         .eq("session_id", sessionId)
         .maybeSingle();
 
-      if (!thread || thread.ai_paused) {
+      const aiEnabledCheck = await isBusinessAiEnabled(admin, businessId);
+      if (!aiEnabledCheck || !thread || thread.ai_paused) {
         return NextResponse.json({ ok: true, skipped: true });
       }
 
@@ -498,6 +542,13 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "toggle_ai") {
+      const aiEnabledCheck = await isBusinessAiEnabled(admin, bizId, auth.business);
+      if (!aiEnabledCheck) {
+        return NextResponse.json(
+          { ok: false, error: "Сначала подключите ИИ-ассистента в разделе «Настройки → TIYIN AI»." },
+          { status: 400 }
+        );
+      }
       const threadId = toStr(body.threadId);
       const aiPaused = Boolean(body.aiPaused);
       await admin
