@@ -10,8 +10,8 @@ export async function GET(
   const { slug: rawSlug } = await context.params;
   const slug = decodeURIComponent(rawSlug || "").trim();
 
-  let name = "TIYIN Магазин";
-  let shortName = "Магазин";
+  let name = "Витрина";
+  let shortName = "Витрина";
   let description = "Онлайн-витрина магазина";
   let themeColor = "#111827";
 
@@ -25,10 +25,10 @@ export async function GET(
         .maybeSingle();
 
       if (biz) {
-        name = String(biz.name || name).trim();
-        shortName = (
-          String(biz.pwa_short_name || "").trim() || name
-        ).slice(0, 12);
+        const rawName = String(biz.name || "").trim();
+        const rawShort = String(biz.pwa_short_name || "").trim();
+        if (rawName) name = rawName;
+        shortName = (rawShort || rawName || "Витрина").slice(0, 12);
         description = String(biz.tagline || "").trim() || description;
         themeColor = String(biz.brand_color || "").trim() || themeColor;
       }
@@ -43,12 +43,11 @@ export async function GET(
     : "/tiyin-mark-light.png";
 
   const manifest = {
-    id: startUrl,
     name,
     short_name: shortName,
     description,
     start_url: startUrl,
-    scope: "/",
+    scope: startUrl,
     display: "standalone",
     orientation: "portrait",
     background_color: "#FFFFFF",

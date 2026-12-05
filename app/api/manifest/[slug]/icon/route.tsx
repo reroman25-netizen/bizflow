@@ -4,6 +4,23 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
+async function fetchImageAsDataUrl(url: string): Promise<string | null> {
+  if (!url) return null;
+  try {
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(3000),
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const contentType = res.headers.get("content-type") || "image/png";
+    if (!contentType.startsWith("image/")) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    return `data:${contentType};base64,${buf.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ slug: string }> }
@@ -11,7 +28,7 @@ export async function GET(
   const { slug: rawSlug } = await context.params;
   const slug = decodeURIComponent(rawSlug || "").trim();
 
-  let logoUrl = "";
+  let logoDataUrl: string | null = null;
   let brandColor = "#111827";
   let initials = "TS";
 
@@ -25,16 +42,19 @@ export async function GET(
         .maybeSingle();
 
       if (biz) {
-        logoUrl = String(biz.logo_url || "").trim();
+        const rawLogo = String(biz.logo_url || "").trim();
         brandColor = String(biz.brand_color || "").trim() || "#111827";
         const label =
           String(biz.pwa_short_name || "").trim() ||
           String(biz.name || "").trim() ||
           "TS";
         initials = label.slice(0, 2).toUpperCase();
+        if (rawLogo) {
+          logoDataUrl = await fetchImageAsDataUrl(rawLogo);
+        }
       }
     } catch {
-      // ignore
+      // fallback to initials
     }
   }
 
@@ -55,10 +75,10 @@ export async function GET(
           overflow: "hidden",
         }}
       >
-        {logoUrl ? (
+        {logoDataUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={logoUrl}
+            src={logoDataUrl}
             alt={initials}
             width={512}
             height={512}
