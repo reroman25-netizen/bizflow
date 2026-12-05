@@ -746,7 +746,8 @@ export default function BusinessStorefrontPage() {
     const manifestHref = `/api/manifest/${encodeURIComponent(business.slug)}`;
     const iconHref = `/api/manifest/${encodeURIComponent(business.slug)}/icon`;
 
-    document.title = appTitle;
+    const fullStoreTitle = (business.name || appTitle).trim();
+    document.title = fullStoreTitle;
 
     let manifestLink = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
     if (!manifestLink) {
@@ -771,6 +772,11 @@ export default function BusinessStorefrontPage() {
       document.head.appendChild(appleTitle);
     }
     appleTitle.content = appTitle;
+    try {
+      window.localStorage.setItem("tiyin_last_storefront_slug", business.slug);
+    } catch {
+      // ignore
+    }
   }, [business?.slug, business?.pwa_short_name, business?.name]);
 
   useEffect(() => {

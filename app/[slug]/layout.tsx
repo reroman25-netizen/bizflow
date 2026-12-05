@@ -35,16 +35,17 @@ export async function generateMetadata({
   const cleanSlug = decodeURIComponent(slug || "").trim();
   const biz = await getStoreMeta(cleanSlug);
 
-  const appTitle =
-    (biz?.pwa_short_name || "").trim() ||
-    (biz?.name || "").trim() ||
-    "Витрина магазина";
+  const fullName = (biz?.name || "").trim();
+  const shortName = (biz?.pwa_short_name || "").trim();
+  const appTitle = shortName || fullName || "Витрина";
   const description =
-    (biz?.tagline || "").trim() || `Онлайн-витрина ${appTitle}`;
+    (biz?.tagline || "").trim() || `Онлайн-витрина ${fullName || appTitle}`;
   const iconUrl = `/api/manifest/${encodeURIComponent(cleanSlug)}/icon`;
 
   return {
-    title: appTitle,
+    title: {
+      absolute: fullName || appTitle,
+    },
     description,
     manifest: `/api/manifest/${encodeURIComponent(cleanSlug)}`,
     appleWebApp: {
