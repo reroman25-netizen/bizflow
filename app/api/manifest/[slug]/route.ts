@@ -4,11 +4,15 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _req: NextRequest,
-  context: { params: Promise<{ slug: string }> }
+  req: NextRequest,
+  context?: { params?: Promise<{ slug?: string }> }
 ) {
-  const { slug: rawSlug } = await context.params;
-  const slug = decodeURIComponent(rawSlug || "").trim();
+  const resolvedParams = context?.params ? await context.params : {};
+  const fromPath = decodeURIComponent(resolvedParams?.slug || "").trim();
+  const fromQuery = decodeURIComponent(
+    new URL(req.url).searchParams.get("slug") || ""
+  ).trim();
+  const slug = (fromPath || fromQuery).replace(/^\/+|\/+$/g, "");
 
   let name = "Витрина";
   let shortName = "Витрина";
@@ -37,7 +41,7 @@ export async function GET(
     }
   }
 
-  const startUrl = slug ? `/${encodeURIComponent(slug)}` : "/";
+  const startUrl = slug ? `/${encodeURIComponent(slug)}?pwa_store=${encodeURIComponent(slug)}` : "/";
   const iconUrl = slug
     ? `/api/manifest/${encodeURIComponent(slug)}/icon`
     : "/tiyin-mark-light.png";
@@ -47,7 +51,7 @@ export async function GET(
     short_name: shortName,
     description,
     start_url: startUrl,
-    scope: startUrl,
+    scope: "/",
     display: "standalone",
     orientation: "portrait",
     background_color: "#FFFFFF",
