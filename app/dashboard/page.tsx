@@ -166,6 +166,7 @@ export default function DashboardPage() {
   const [activeTab, setActiveTab] = useState<MainTab>("home");
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("menu");
   const [unreadChatsCount, setUnreadChatsCount] = useState<number>(0);
+  const [businessAiEnabled, setBusinessAiEnabled] = useState<boolean>(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
   const [ordersSubTab, setOrdersSubTab] = useState<"orders" | "clients">("orders");
@@ -560,6 +561,9 @@ export default function DashboardPage() {
         const json = await res.json();
         if (res.ok && json.ok) {
           setUnreadChatsCount(Number(json.totalUnread || 0));
+          if (typeof json.aiEnabled === "boolean") {
+            setBusinessAiEnabled(json.aiEnabled);
+          }
         }
       } catch {
         // ignore
@@ -3059,6 +3063,7 @@ export default function DashboardPage() {
           <BusinessMessenger
             accessToken={accessToken}
             business={business}
+            aiEnabled={businessAiEnabled}
             onUnreadCountChange={setUnreadChatsCount}
             onOpenAiSettings={() => openSettings("ai")}
           />
