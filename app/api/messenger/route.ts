@@ -535,9 +535,8 @@ export async function POST(req: NextRequest) {
       const invoiceCode = `INV-${Math.floor(1000 + Math.random() * 9000)}`;
       const nowIso = new Date().toISOString();
 
-      await admin
-        .from("invoices")
-        .insert({
+      try {
+        await admin.from("invoices").insert({
           business_id: bizId,
           code: invoiceCode,
           title,
@@ -546,12 +545,13 @@ export async function POST(req: NextRequest) {
           client_phone: toStr(thread.client_phone),
           payment_status: "unpaid",
           delivery_enabled: Boolean(auth.business.invoice_delivery_enabled),
-        })
-        .catch(() => {});
+        });
+      } catch {
+        // ignore if optional invoices table schema differs
+      }
 
-      await admin
-        .from("orders")
-        .insert({
+      try {
+        await admin.from("orders").insert({
           business_id: bizId,
           order_code: invoiceCode,
           client_name: toStr(thread.client_name, "Клиент из чата"),
@@ -563,8 +563,10 @@ export async function POST(req: NextRequest) {
           source: "invoice",
           comment: title,
           items: [{ name: title, price: amount, quantity: 1 }],
-        })
-        .catch(() => {});
+        });
+      } catch {
+        // ignore if optional orders insert fails
+      }
 
       const bodyText = `Счёт на оплату: ${title} — ${amount.toLocaleString("ru-RU")} ₸`;
       const { data: msgRow } = await admin
