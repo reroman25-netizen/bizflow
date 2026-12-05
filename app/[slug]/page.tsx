@@ -45,6 +45,8 @@ import {
   Gift,
   ChevronDown,
   ChevronUp,
+  User,
+  LogOut,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -374,7 +376,15 @@ export default function BusinessStorefrontPage() {
 
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [orderError, setOrderError] = useState("");
-  const [checkoutTermsAccepted, setCheckoutTermsAccepted] = useState(false);
+  const [checkoutTermsAccepted, setCheckoutTermsAccepted] = useState(true);
+  const [showCheckoutComment, setShowCheckoutComment] = useState(false);
+  const [clientAccountPhone, setClientAccountPhone] = useState("");
+  const [clientAuthModalOpen, setClientAuthModalOpen] = useState(false);
+  const [authPhoneInput, setAuthPhoneInput] = useState("+7 ");
+  const [authNameInput, setAuthNameInput] = useState("");
+  const [authTermsAccepted, setAuthTermsAccepted] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authSubmitting, setAuthSubmitting] = useState(false);
   const [bookingTermsAccepted, setBookingTermsAccepted] = useState(false);
   const [orderResult, setOrderResult] = useState<OrderResult | null>(null);
   const [copiedAmount, setCopiedAmount] = useState(false);
@@ -517,6 +527,23 @@ export default function BusinessStorefrontPage() {
     const loadStorefront = async () => {
       const supabase = getSupabaseClient();
 
+      if (typeof window !== "undefined") {
+        const savedPhone = window.localStorage.getItem("tiyin_client_phone") || "";
+        const savedName = window.localStorage.getItem("tiyin_client_name") || "";
+        const savedAuthed = window.localStorage.getItem("tiyin_client_authed_phone") || "";
+        if (savedPhone) {
+          setClientPhone(savedPhone);
+          setAuthPhoneInput(savedPhone);
+        }
+        if (savedName) {
+          setClientName(savedName);
+          setAuthNameInput(savedName);
+        }
+        if (savedAuthed) {
+          setClientAccountPhone(savedAuthed);
+        }
+      }
+
       const { data: sess } = await supabase.auth.getSession();
       if (sess.session?.user) {
         setUserId(sess.session.user.id);
@@ -525,7 +552,10 @@ export default function BusinessStorefrontPage() {
           .select("full_name")
           .eq("id", sess.session.user.id)
           .maybeSingle();
-        if (prof?.full_name) setClientName(prof.full_name);
+        if (prof?.full_name) {
+          setClientName((prev) => prev || prof.full_name);
+          setAuthNameInput((prev) => prev || prof.full_name);
+        }
       }
 
       const { data: biz } = await supabase
@@ -972,10 +1002,7 @@ export default function BusinessStorefrontPage() {
       );
       return;
     }
-    if (!checkoutTermsAccepted) {
-      setOrderError("Поставьте галочку согласия с Пользовательским соглашением и Политикой конфиденциальности.");
-      return;
-    }
+
     if (deliveryMethod === "Доставка курьером" && !deliveryAddress.trim()) {
       setOrderError("Пожалуйста, укажите адрес доставки.");
       return;
@@ -1015,8 +1042,13 @@ export default function BusinessStorefrontPage() {
       });
       const json = await res.json();
       if (res.ok) {
-        if (typeof window !== "undefined" && clientPhone.trim().replace(/\D/g, "").length >= 10) {
-          window.localStorage.setItem("tiyin_client_phone", clientPhone.trim());
+        if (typeof window !== "undefined") {
+          if (clientPhone.trim().replace(/\D/g, "").length >= 10) {
+            window.localStorage.setItem("tiyin_client_phone", clientPhone.trim());
+          }
+          if (clientName.trim()) {
+            window.localStorage.setItem("tiyin_client_name", clientName.trim());
+          }
         }
         setUseBonusInCart(false);
         fetchClientCashback(business.id, clientPhone.trim());
@@ -1269,6 +1301,56 @@ export default function BusinessStorefrontPage() {
     } finally {
       setChatLoading(false);
     }
+  };
+
+  const handleClientQuickAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const digits = authPhoneInput.replace(/\D/g, "");
+    if (digits.length < 10) {
+      setAuthError("Введите корректный номер телефона (+7 7XX XXX XX XX).");
+      return;
+    }
+    if (!authTermsAccepted) {
+      setAuthError("Поставьте галочку согласия с Пользовательским соглашением и Политикой конфиденциальности.");
+      return;
+    }
+    setAuthSubmitting(true);
+    setAuthError("");
+    try {
+      const cleanPhone = authPhoneInput.trim();
+      const cleanName = authNameInput.trim();
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("tiyin_client_phone", cleanPhone);
+        window.localStorage.setItem("tiyin_client_authed_phone", cleanPhone);
+        if (cleanName) {
+          window.localStorage.setItem("tiyin_client_name", cleanName);
+        }
+      }
+      setClientAccountPhone(cleanPhone);
+      setClientPhone(cleanPhone);
+      if (cleanName) setClientName(cleanName);
+      await fetchClientCashback(business.id, cleanPhone);
+      await loadMyOrders(business.id);
+      setClientAuthModalOpen(false);
+      setAddedToast("Аккаунт подключён · бонусы и заказы сохранены");
+      setTimeout(() => setAddedToast(""), 2400);
+    } finally {
+      setAuthSubmitting(false);
+    }
+  };
+
+  const handleClientSignOut = async () => {
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("tiyin_client_authed_phone");
+    }
+    setClientAccountPhone("");
+    if (userId) {
+      const supabase = getSupabaseClient();
+      await supabase.auth.signOut().catch(() => {});
+      setUserId(null);
+    }
+    setAddedToast("Вы вышли из аккаунта");
+    setTimeout(() => setAddedToast(""), 1800);
   };
 
   const locationLabel = [business.city, business.address].filter(Boolean).join(", ");
@@ -1992,6 +2074,62 @@ export default function BusinessStorefrontPage() {
                 />
               </button>
             </div>
+
+            {/* UNOBTRUSIVE CLIENT AUTH BANNER / PROFILE BAR */}
+            {userId || clientAccountPhone ? (
+              <div className="rounded-2xl bg-white border border-slate-200/80 px-4 py-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+                    <User className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-neutral-950 truncate">
+                      {clientName || "Личный кабинет покупателя"}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {clientAccountPhone || "Аккаунт привязан · заказы и бонусы сохраняются"}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClientSignOut}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-slate-600 shrink-0 transition"
+                >
+                  <LogOut className="w-3 h-3" />
+                  <span>Выйти</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 flex items-center justify-between gap-3 shadow-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className="w-9 h-9 rounded-xl text-white flex items-center justify-center shrink-0"
+                    style={{ backgroundColor: brandColor }}
+                  >
+                    <User className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-neutral-950">
+                      Сохраните бонусы и заказы
+                    </div>
+                    <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
+                      Войдите по номеру или через аккаунт, чтобы история покупок не потерялась
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAuthError("");
+                    setClientAuthModalOpen(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-bold shrink-0 transition"
+                >
+                  Войти
+                </button>
+              </div>
+            )}
 
             {cashbackEnabled && (
               <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-2.5">
@@ -3315,7 +3453,7 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* CART & CHECKOUT MODAL */}
+      {/* MINIMALIST CART & CHECKOUT MODAL */}
       {checkoutOpen && (
         <div
           onClick={() => setCheckoutOpen(false)}
@@ -3323,329 +3461,189 @@ export default function BusinessStorefrontPage() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg max-h-[92vh] rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden shadow-tiyin-sheet animate-tiyin-sheet-up"
+            className="bg-white w-full max-w-md max-h-[92vh] rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden shadow-tiyin-sheet animate-tiyin-sheet-up"
           >
-            <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden">
-              <span className="w-10 h-1 rounded-full bg-[#DCE0E8]" />
+            <div className="flex justify-center pt-2 pb-0.5 sm:hidden">
+              <span className="w-9 h-1 rounded-full bg-[#DCE0E8]" />
             </div>
-            <div className="px-5 py-3.5 border-b border-[#F1F3F6] flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-full bg-[#E8F3FF] text-[#168BFF] flex items-center justify-center">
+            <div className="px-4 py-3 border-b border-[#F1F3F6] flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="w-8 h-8 rounded-full bg-[#E8F3FF] text-[#168BFF] flex items-center justify-center">
                   <ShoppingCart className="w-4 h-4" />
                 </span>
-                <h2 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#08090D]">Корзина и оформление</h2>
+                <h2 className="text-[17px] font-extrabold tracking-[-0.02em] text-[#08090D]">
+                  Оформление заказа
+                </h2>
               </div>
               <button
                 onClick={() => setCheckoutOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F1F3F6] text-[#08090D] hover:bg-[#E6E9EF] flex items-center justify-center tiyin-press"
+                className="w-8 h-8 rounded-full bg-[#F1F3F6] text-[#08090D] hover:bg-[#E6E9EF] flex items-center justify-center tiyin-press"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+            <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
               {cartItems.length === 0 ? (
                 <div className="text-center py-10 text-sm text-slate-500">
-                  Корзина пока пуста. Нажмите на значок корзины на карточке товара, чтобы
-                  добавить его.
+                  Корзина пока пуста. Добавьте товары с витрины.
                 </div>
               ) : (
                 <>
-                  <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2.5">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                      Выбранные позиции
-                    </div>
-                    {cartItems.map((i) => {
-                      const prodObj = products.find((p) => p.id === i.productId);
-                      return (
-                        <div
-                          key={i.productId}
-                          className="flex items-center justify-between gap-2 text-sm bg-white p-2.5 rounded-xl border border-slate-200/80"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-medium text-neutral-950 truncate">
-                              {i.name}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {formatKZT(i.price)} × {i.quantity} ={" "}
-                              <strong className="text-neutral-900">
+                  {/* 1. COMPACT ITEMS & TOTAL CARD */}
+                  <div className="bg-[#F7F8FA] rounded-2xl p-3 space-y-2 border border-[#E9ECF1]/80">
+                    <div className="space-y-1.5">
+                      {cartItems.map((i) => {
+                        const prodObj = products.find((p) => p.id === i.productId);
+                        return (
+                          <div
+                            key={i.productId}
+                            className="flex items-center justify-between gap-2 bg-white px-2.5 py-2 rounded-xl border border-[#E9ECF1]/70"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-[13px] font-bold text-[#08090D] truncate">
+                                {i.name}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
                                 {formatKZT(i.price * i.quantity)}
-                              </strong>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => removeFromCart(i.productId)}
+                                className="w-7 h-7 rounded-full bg-[#F1F3F6] flex items-center justify-center text-[#08090D] tiyin-press"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="w-5 text-center text-xs font-extrabold tiyin-price">
+                                {i.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => prodObj && addToCart(prodObj)}
+                                style={{ backgroundColor: brandColor }}
+                                className="w-7 h-7 rounded-full text-white flex items-center justify-center shadow-xs tiyin-press"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => deleteFromCart(i.productId)}
+                                className="p-1 text-slate-400 hover:text-red-500"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => removeFromCart(i.productId)}
-                              className="w-8 h-8 rounded-full bg-[#F1F3F6] flex items-center justify-center text-[#08090D] tiyin-press"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="w-5 text-center text-xs font-extrabold tiyin-price">
-                              {i.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => prodObj && addToCart(prodObj)}
-                              className="w-8 h-8 rounded-full bg-[#168BFF] text-white flex items-center justify-center shadow-sm tiyin-press"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => deleteFromCart(i.productId)}
-                              className="p-1.5 text-slate-400 hover:text-red-600"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Compact Single-Line Bonus Redemption */}
+                    {cashbackEnabled && maxRedeemableInCart > 0 && (
+                      <label className="flex items-center justify-between gap-2 bg-emerald-50/90 border border-emerald-200/80 rounded-xl px-3 py-2 cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-neutral-950 truncate">
+                            🎁 Списать бонусы: −{formatKZT(maxRedeemableInCart)}
+                          </div>
+                          <div className="text-[10.5px] text-emerald-800/80">
+                            Доступно {formatKZT(clientBonusBalance)} (до {cashbackMaxRedeem}%)
                           </div>
                         </div>
-                      );
-                    })}
+                        <input
+                          type="checkbox"
+                          checked={useBonusInCart}
+                          onChange={(e) => setUseBonusInCart(e.target.checked)}
+                          className="w-4 h-4 accent-emerald-600 shrink-0 cursor-pointer"
+                        />
+                      </label>
+                    )}
 
-                    {deliveryEval.enabled &&
-                      deliveryEval.mode === "fixed" &&
-                      deliveryEval.freeFromAmount &&
-                      deliveryEval.freeFromAmount > 0 && (
-                        <div className="pt-2 space-y-1.5">
-                          {deliveryEval.amountToFreeDelivery > 0 ? (
-                            <>
-                              <div className="flex items-center justify-between text-[11px] text-slate-600">
-                                <span>
-                                  Ещё{" "}
-                                  <strong className="text-neutral-950">
-                                    {formatKZT(deliveryEval.amountToFreeDelivery)}
-                                  </strong>{" "}
-                                  до бесплатной доставки
-                                </span>
-                                <span className="font-semibold">
-                                  {Math.min(
-                                    100,
-                                    Math.round(
-                                      (cartTotal / deliveryEval.freeFromAmount) * 100
-                                    )
-                                  )}
-                                  %
-                                </span>
-                              </div>
-                              <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
-                                <div
-                                  className="h-full rounded-full transition-all duration-300"
-                                  style={{
-                                    width: `${Math.min(
-                                      100,
-                                      Math.round(
-                                        (cartTotal / deliveryEval.freeFromAmount) * 100
-                                      )
-                                    )}%`,
-                                    backgroundColor: brandColor,
-                                  }}
-                                />
-                              </div>
-                            </>
-                          ) : (
-                            <div className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 rounded-xl px-3 py-1.5 flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              <span>Доставка курьером будет бесплатной!</span>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                    <div className="border-t border-slate-200 pt-2.5 space-y-1">
+                    {/* Compact Totals Footer */}
+                    <div className="pt-1.5 border-t border-slate-200/70 space-y-0.5">
                       {deliveryMethod === "Доставка курьером" && deliveryEval.enabled && (
-                        <>
-                          <div className="flex justify-between items-center text-xs text-slate-500">
-                            <span>Товары</span>
-                            <span>{formatKZT(cartTotal)}</span>
-                          </div>
-                          <div className="flex justify-between items-center text-xs text-slate-500">
-                            <span>Доставка курьером</span>
-                            <span
-                              className={
-                                activeDeliveryFee === 0
-                                  ? "font-semibold text-emerald-700"
-                                  : "font-semibold text-neutral-900"
-                              }
-                            >
-                              {activeDeliveryFee === 0
-                                ? deliveryEval.isIncluded
-                                  ? "Включена"
-                                  : "Бесплатно"
-                                : formatKZT(activeDeliveryFee)}
-                            </span>
-                          </div>
-                        </>
+                        <div className="flex justify-between items-center text-[11px] text-slate-500">
+                          <span>Доставка курьером</span>
+                          <span className="font-semibold text-neutral-800">
+                            {activeDeliveryFee === 0
+                              ? deliveryEval.isIncluded
+                                ? "Включена"
+                                : "Бесплатно"
+                              : formatKZT(activeDeliveryFee)}
+                          </span>
+                        </div>
                       )}
                       {appliedBonusInCart > 0 && (
-                        <div className="flex justify-between items-center text-xs text-emerald-700 font-semibold">
+                        <div className="flex justify-between items-center text-[11px] text-emerald-700 font-semibold">
                           <span>Скидка бонусами</span>
                           <span>−{formatKZT(appliedBonusInCart)}</span>
                         </div>
                       )}
-                      <div className="flex justify-between items-center pt-0.5">
-                        <span className="text-sm font-medium text-slate-600">Итого</span>
-                        <span className="text-lg font-bold text-neutral-950">
+                      <div className="flex items-center justify-between pt-0.5">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-slate-600">Итого</span>
+                          {cashbackEnabled && expectedEarnedInCart > 0 && (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-100/80 text-emerald-800 text-[10px] font-bold">
+                              +{formatKZT(expectedEarnedInCart)} бонус
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[17px] font-extrabold text-[#08090D] tiyin-price">
                           {formatKZT(checkoutGrandTotal)}
                         </span>
                       </div>
-                      {cashbackEnabled && expectedEarnedInCart > 0 && (
-                        <div className="text-[11px] font-semibold text-emerald-700 pt-1">
-                          ✨ После оплаты начислится +{formatKZT(expectedEarnedInCart)} кэшбэка ({cashbackPercent}%)
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  {cashbackEnabled && maxRedeemableInCart > 0 && (
-                    <div className="p-3.5 rounded-2xl bg-emerald-50/80 border border-emerald-200/80 flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-neutral-950">
-                          🎁 Списать бонусы (доступно {formatKZT(clientBonusBalance)})
-                        </div>
-                        <div className="text-[11px] text-emerald-900/80 mt-0.5">
-                          Можно оплатить до {cashbackMaxRedeem}% от суммы (−{formatKZT(maxRedeemableInCart)})
-                        </div>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={useBonusInCart}
-                        onChange={(e) => setUseBonusInCart(e.target.checked)}
-                        className="w-5 h-5 accent-emerald-600 shrink-0 cursor-pointer"
-                      />
-                    </div>
-                  )}
-
+                  {/* 2. SEGMENTED DELIVERY / PICKUP SWITCH (NO BULKY CARDS) */}
                   <div className="space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      <CreditCard className="w-3.5 h-3.5" />
-                      Способ оплаты
-                    </div>
-                    <div className="space-y-2">
-                      {paymentOptions.map((opt) => {
-                        const selected = paymentMethod === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setPaymentMethod(opt.id)}
-                            className={`w-full text-left p-3 rounded-xl border-2 transition flex items-center justify-between gap-3 ${
-                              selected
-                                ? "border-neutral-950 bg-neutral-50/70"
-                                : "border-slate-200 bg-white hover:border-slate-300"
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              {opt.badge === "kaspi" && (
-                                <span className="w-7 h-7 rounded-lg bg-[#F14635] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                                  K
-                                </span>
-                              )}
-                              {opt.badge === "halyk" && (
-                                <span className="w-7 h-7 rounded-lg bg-[#00805F] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                                  H
-                                </span>
-                              )}
-                              {opt.badge === "freedom" && (
-                                <span className="w-7 h-7 rounded-lg bg-[#00B140] text-white text-xs font-extrabold flex items-center justify-center shrink-0">
-                                  F
-                                </span>
-                              )}
-                              <div className="min-w-0">
-                                <div className="text-sm font-semibold text-neutral-950">
-                                  {opt.label}
-                                </div>
-                                <div className="text-[11px] text-slate-500">{opt.hint}</div>
-                              </div>
-                            </div>
-                            <span
-                              className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                                selected ? "border-neutral-950" : "border-slate-300"
-                              }`}
-                            >
-                              {selected && (
-                                <span className="w-2 h-2 rounded-full bg-neutral-950" />
-                              )}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      <Truck className="w-3.5 h-3.5" />
-                      Получение / Доставка
-                    </div>
-                    <div className="grid grid-cols-1 gap-2">
-                      {DELIVERY_OPTIONS.map((opt) => {
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F1F3F6]">
+                      {(isServiceMode
+                        ? [
+                            { id: "Услуга / Запись", label: "На месте / Онлайн", sub: "" },
+                            { id: "Доставка курьером", label: "Выезд / Доставка", sub: "" },
+                          ]
+                        : [
+                            {
+                              id: "Доставка курьером",
+                              label: "Доставка",
+                              sub: deliveryEval.enabled
+                                ? deliveryEval.fee === 0
+                                  ? "Бесплатно"
+                                  : formatKZT(deliveryEval.fee)
+                                : "Курьером",
+                            },
+                            { id: "Самовывоз", label: "Самовывоз", sub: "0 ₸" },
+                          ]
+                      ).map((opt) => {
                         const selected = deliveryMethod === opt.id;
                         return (
                           <button
                             key={opt.id}
                             type="button"
                             onClick={() => setDeliveryMethod(opt.id)}
-                            className={`w-full text-left p-3 rounded-xl border-2 transition flex items-center justify-between gap-3 ${
+                            className={`py-2 px-3 rounded-xl text-center transition ${
                               selected
-                                ? "border-neutral-950 bg-neutral-50/70"
-                                : "border-slate-200 bg-white hover:border-slate-300"
+                                ? "bg-white text-[#08090D] shadow-xs font-extrabold"
+                                : "text-slate-500 font-semibold hover:text-neutral-800"
                             }`}
                           >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-semibold text-neutral-950">
-                                  {opt.label}
-                                </span>
-                                {opt.id === "Доставка курьером" && deliveryEval.enabled && (
-                                  <span
-                                    className={`text-[11px] font-bold px-2 py-0.5 rounded-md ${
-                                      deliveryEval.fee === 0
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : "bg-slate-100 text-neutral-900"
-                                    }`}
-                                  >
-                                    {deliveryEval.fee === 0
-                                      ? deliveryEval.isIncluded
-                                        ? "Включена"
-                                        : "Бесплатно"
-                                      : formatKZT(deliveryEval.fee)}
-                                  </span>
-                                )}
+                            <div className="text-xs leading-tight">{opt.label}</div>
+                            {opt.sub && (
+                              <div className="text-[10px] text-slate-400 font-medium mt-0.5">
+                                {opt.sub}
                               </div>
-                              <div className="text-[11px] text-slate-500">
-                                {opt.id === "Доставка курьером" && deliveryEval.enabled
-                                  ? deliveryEval.summaryLine
-                                  : opt.hint}
-                              </div>
-                            </div>
-                            <span
-                              className={`w-4 h-4 rounded-full border-2 shrink-0 flex items-center justify-center ${
-                                selected ? "border-neutral-950" : "border-slate-300"
-                              }`}
-                            >
-                              {selected && (
-                                <span className="w-2 h-2 rounded-full bg-neutral-950" />
-                              )}
-                            </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
-                  </div>
-
-                  <form id="checkout-form" onSubmit={handleCheckout} className="space-y-3">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Данные для заказа
-                    </div>
 
                     {deliveryMinBlocked && deliveryEval.minOrderAmount && (
-                      <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
-                        Доставка курьером доступна при заказе от{" "}
-                        <strong>{formatKZT(deliveryEval.minOrderAmount)}</strong>. Добавьте
-                        товаров ещё на{" "}
-                        <strong>{formatKZT(deliveryEval.amountToMinOrder)}</strong> или
-                        выберите самовывоз.
+                      <div className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                        Доставка доступна от <strong>{formatKZT(deliveryEval.minOrderAmount)}</strong>{" "}
+                        (добавьте ещё на {formatKZT(deliveryEval.amountToMinOrder)} или выберите самовывоз).
                       </div>
                     )}
 
@@ -3655,74 +3653,118 @@ export default function BusinessStorefrontPage() {
                         placeholder="Адрес доставки (улица, дом, кв / подъезд)"
                         value={deliveryAddress}
                         onChange={(e) => setDeliveryAddress(e.target.value)}
-                        className="w-full px-3.5 py-2.5 rounded-xl border-2 border-neutral-900 text-sm focus:outline-none"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-900 text-sm focus:outline-none"
                         required
                       />
                     )}
+                  </div>
 
-                    <input
-                      type="text"
-                      placeholder="Ваше имя"
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
-                      required
-                    />
-                    <div className="space-y-1">
+                  {/* 3. COMPACT PAYMENT METHOD PILLS */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                      Оплата
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {paymentOptions.map((opt) => {
+                        const selected = paymentMethod === opt.id;
+                        const shortLabel =
+                          opt.id === "Kaspi Pay"
+                            ? "Kaspi Pay"
+                            : opt.id === "Halyk ePay"
+                            ? "Halyk ePay"
+                            : opt.id === "Freedom Pay"
+                            ? "Freedom Pay"
+                            : opt.id === "Halyk Bank"
+                            ? "Halyk Bank"
+                            : "При получении";
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setPaymentMethod(opt.id)}
+                            className={`px-3 py-2.5 rounded-xl border text-left transition flex items-center gap-2 ${
+                              selected
+                                ? "border-neutral-950 bg-neutral-950 text-white"
+                                : "border-slate-200 bg-white text-neutral-900 hover:border-slate-300"
+                            }`}
+                          >
+                            {opt.badge === "kaspi" && (
+                              <span className="w-5 h-5 rounded-md bg-[#F14635] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                                K
+                              </span>
+                            )}
+                            {opt.badge === "halyk" && (
+                              <span className="w-5 h-5 rounded-md bg-[#00805F] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                                H
+                              </span>
+                            )}
+                            {opt.badge === "freedom" && (
+                              <span className="w-5 h-5 rounded-md bg-[#00B140] text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">
+                                F
+                              </span>
+                            )}
+                            {!opt.badge && (
+                              <CreditCard className="w-4 h-4 opacity-70 shrink-0" />
+                            )}
+                            <span className="text-xs font-bold truncate">{shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 4. COMPACT 2-COLUMN CONTACTS + COLLAPSIBLE COMMENT (NO TERMS CHECKBOX) */}
+                  <form id="checkout-form" onSubmit={handleCheckout} className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Ваше имя"
+                        value={clientName}
+                        onChange={(e) => setClientName(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-neutral-900"
+                        required
+                      />
                       <input
                         type="tel"
-                        placeholder="Ваш телефон (+7 7XX XXX XX XX)"
+                        placeholder="+7 7XX XXX XX XX"
                         value={clientPhone}
                         onChange={(e) => setClientPhone(e.target.value)}
-                        className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 ${
+                        className={`w-full px-3 py-2.5 rounded-xl border text-sm focus:outline-none focus:border-neutral-900 ${
                           kaspiPhoneInvalid
                             ? "border-amber-400 bg-amber-50/40"
                             : "border-slate-300"
                         }`}
                         required
                       />
-                      {paymentMethod === "Kaspi Pay" && (
-                        <div className="flex items-center gap-1.5 text-[11px] text-amber-800 px-1">
-                          <ShieldCheck className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                          <span>
-                            {kaspiPhoneInvalid
-                              ? "Для оплаты через Kaspi Pay обязательно укажите номер (+7 7XX XXX XX XX)"
-                              : "Номер указан верно — после оплаты сможете прикрепить чек прямо здесь"}
-                          </span>
-                        </div>
-                      )}
                     </div>
-                    <input
-                      type="text"
-                      placeholder="Комментарий к заказу (время, пожелания)"
-                      value={comment}
-                      onChange={(e) => setComment(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
-                    />
 
-                    <label className="flex items-start gap-2.5 text-[11px] text-slate-600 leading-relaxed pt-1 cursor-pointer">
+                    {paymentMethod === "Kaspi Pay" && kaspiPhoneInvalid && (
+                      <div className="text-[11px] text-amber-800 px-1">
+                        Укажите полный номер Казахстана (+7 7XX XXX XX XX) для Kaspi Pay
+                      </div>
+                    )}
+
+                    {showCheckoutComment || comment ? (
                       <input
-                        type="checkbox"
-                        checked={checkoutTermsAccepted}
-                        onChange={(e) => setCheckoutTermsAccepted(e.target.checked)}
-                        className="w-4 h-4 mt-0.5 rounded border-slate-300 accent-neutral-950 shrink-0"
-                        required
+                        type="text"
+                        placeholder="Комментарий (домофон, время, пожелания)"
+                        value={comment}
+                        onChange={(e) => setComment(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:border-neutral-900"
                       />
-                      <span>
-                        Я принимаю{" "}
-                        <Link href="/terms" target="_blank" className="underline font-semibold text-neutral-900">
-                          Пользовательское соглашение
-                        </Link>{" "}
-                        и{" "}
-                        <Link href="/privacy" target="_blank" className="underline font-semibold text-neutral-900">
-                          Политику конфиденциальности
-                        </Link>
-                        , даю согласие на обработку и трансграничную передачу персональных данных (Telegram, Google AI) для исполнения заказа. Продавец: «{business.legal_name || business.name}».
-                      </span>
-                    </label>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setShowCheckoutComment(true)}
+                        className="text-xs font-semibold text-slate-500 hover:text-neutral-900 inline-flex items-center gap-1 px-0.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Комментарий к заказу</span>
+                      </button>
+                    )}
 
                     {orderError && (
-                      <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                      <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
                         {orderError}
                       </div>
                     )}
@@ -3732,24 +3774,128 @@ export default function BusinessStorefrontPage() {
             </div>
 
             {cartItems.length > 0 && (
-              <div className="p-4 border-t border-slate-200 bg-white shrink-0">
+              <div className="px-4 pt-3 pb-4 border-t border-slate-100 bg-white shrink-0 space-y-2">
                 <button
                   type="submit"
                   form="checkout-form"
                   disabled={submittingOrder || kaspiPhoneInvalid || deliveryMinBlocked}
                   style={{ backgroundColor: brandColor }}
-                  className="w-full py-3.5 rounded-xl text-white font-semibold text-sm hover:opacity-95 disabled:opacity-50 transition"
+                  className="w-full py-3.5 rounded-2xl text-white font-bold text-sm hover:opacity-95 disabled:opacity-50 transition"
                 >
                   {submittingOrder
-                    ? "Переходим к оплате..."
+                    ? "Оформляем..."
                     : paymentMethod === "Halyk ePay" || paymentMethod === "Freedom Pay"
-                    ? `Оплатить онлайн (${formatKZT(checkoutGrandTotal)})`
+                    ? `Оплатить онлайн · ${formatKZT(checkoutGrandTotal)}`
                     : paymentMethod === "Kaspi Pay"
-                    ? `Оформить и перейти к Kaspi (${formatKZT(checkoutGrandTotal)})`
-                    : `Подтвердить заказ (${formatKZT(checkoutGrandTotal)})`}
+                    ? `Оформить и перейти к Kaspi · ${formatKZT(checkoutGrandTotal)}`
+                    : `Подтвердить заказ · ${formatKZT(checkoutGrandTotal)}`}
                 </button>
+                <p className="text-[10.5px] text-center text-slate-400 leading-tight">
+                  Нажимая кнопку, вы принимаете условия{" "}
+                  <Link href="/terms" target="_blank" className="underline hover:text-slate-600">
+                    оферты
+                  </Link>{" "}
+                  и{" "}
+                  <Link href="/privacy" target="_blank" className="underline hover:text-slate-600">
+                    политики конфиденциальности
+                  </Link>
+                </p>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* UNOBTRUSIVE CLIENT AUTH MODAL (OPENED FROM "МОИ ЗАКАЗЫ") */}
+      {clientAuthModalOpen && (
+        <div
+          onClick={() => setClientAuthModalOpen(false)}
+          className="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-neutral-950">
+                  Вход в кабинет покупателя
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Привяжите номер телефона, чтобы сохранить бонусы и историю заказов
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setClientAuthModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleClientQuickAuth} className="space-y-3">
+              <input
+                type="text"
+                placeholder="Ваше имя"
+                value={authNameInput}
+                onChange={(e) => setAuthNameInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-neutral-900"
+              />
+              <input
+                type="tel"
+                placeholder="Номер телефона (+7 7XX XXX XX XX)"
+                value={authPhoneInput}
+                onChange={(e) => setAuthPhoneInput(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:border-neutral-900"
+                required
+              />
+
+              <label className="flex items-start gap-2.5 text-[11px] text-slate-600 leading-relaxed pt-0.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={authTermsAccepted}
+                  onChange={(e) => setAuthTermsAccepted(e.target.checked)}
+                  className="w-4 h-4 mt-0.5 rounded border-slate-300 accent-neutral-950 shrink-0"
+                  required
+                />
+                <span>
+                  Я принимаю{" "}
+                  <Link href="/terms" target="_blank" className="underline font-semibold text-neutral-900">
+                    Пользовательское соглашение
+                  </Link>{" "}
+                  и{" "}
+                  <Link href="/privacy" target="_blank" className="underline font-semibold text-neutral-900">
+                    Политику конфиденциальности
+                  </Link>
+                  , даю согласие на обработку персональных данных.
+                </span>
+              </label>
+
+              {authError && (
+                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                  {authError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={authSubmitting}
+                style={{ backgroundColor: brandColor }}
+                className="w-full py-3 rounded-xl text-white font-bold text-sm hover:opacity-95 disabled:opacity-50 transition"
+              >
+                {authSubmitting ? "Подключаем..." : "Продолжить"}
+              </button>
+            </form>
+
+            <div className="pt-2 border-t border-slate-100 text-center">
+              <Link
+                href={`/auth?mode=client&redirect=${encodeURIComponent(`/${business.slug}`)}`}
+                className="text-xs font-semibold text-slate-500 hover:text-neutral-950"
+              >
+                Войти через Google или Почту →
+              </Link>
+            </div>
           </div>
         </div>
       )}
