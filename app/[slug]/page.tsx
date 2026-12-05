@@ -742,12 +742,24 @@ export default function BusinessStorefrontPage() {
   // Синхронизируем manifest, иконку и название PWA-приложения конкретно под этот магазин
   useEffect(() => {
     if (typeof document === "undefined" || !business?.slug) return;
-    const appTitle = (business.pwa_short_name || business.name || "Магазин").trim();
-    const manifestHref = `/api/manifest/${encodeURIComponent(business.slug)}`;
+    const rawName = (business.name || "").trim();
+    const rawShort = (business.pwa_short_name || "").trim();
+    const appTitle = (rawShort || rawName || "Витрина").trim();
+    const manifestHref = `/api/manifest/${encodeURIComponent(business.slug)}?v=${encodeURIComponent(
+      appTitle
+    )}`;
     const iconHref = `/api/manifest/${encodeURIComponent(business.slug)}/icon`;
 
-    const fullStoreTitle = (business.name || appTitle).trim();
-    document.title = fullStoreTitle;
+    document.title = rawName || appTitle;
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("pwa_store")) {
+        window.localStorage.setItem("tiyin_pwa_store_slug", business.slug);
+        window.history.replaceState({}, "", `/${encodeURIComponent(business.slug)}`);
+      }
+    } catch {
+      // ignore
+    }
 
     let manifestLink = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
     if (!manifestLink) {
