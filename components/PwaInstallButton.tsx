@@ -44,6 +44,22 @@ export function PwaInstallButton({
     };
 
     checkStandalone();
+    try {
+      const standaloneNow =
+        window.matchMedia("(display-mode: standalone)").matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      if (standaloneNow) {
+        const pwaSlug =
+          window.localStorage.getItem("tiyin_pwa_store_slug") ||
+          window.localStorage.getItem("tiyin_last_storefront_slug");
+        const curPath = window.location.pathname || "/";
+        if (pwaSlug && (curPath === "/" || curPath.startsWith("/auth") || curPath.startsWith("/dashboard"))) {
+          window.location.replace(`/${encodeURIComponent(pwaSlug)}`);
+        }
+      }
+    } catch {
+      // ignore
+    }
 
     const ua = navigator.userAgent || "";
     const isTgWebView =
