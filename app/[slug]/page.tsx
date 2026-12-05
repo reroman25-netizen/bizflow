@@ -67,8 +67,21 @@ import { CATEGORY_PRESETS, CategoryPreset } from "@/lib/categoryPresets";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 
 interface ChatMsg {
-  role: "user" | "assistant";
+  id?: string;
+  role: "user" | "assistant" | "business" | "ai";
   text: string;
+  productContext?: {
+    id?: string;
+    name: string;
+    price: number;
+    image?: string;
+  };
+  invoice?: {
+    code: string;
+    title: string;
+    amount: number;
+  };
+  createdAt?: string;
 }
 
 interface OrderResult {
@@ -426,6 +439,13 @@ export default function BusinessStorefrontPage() {
   const [chatLoading, setChatLoading] = useState(false);
   const [chatSessionId, setChatSessionId] = useState("web-guest");
   const [chatOrderBanner, setChatOrderBanner] = useState<string | null>(null);
+  const [chatProductContext, setChatProductContext] = useState<{
+    id: string;
+    name: string;
+    price: number;
+    image?: string;
+  } | null>(null);
+  const [chatUnreadCount, setChatUnreadCount] = useState(0);
   const [messages, setMessages] = useState<ChatMsg[]>([
     {
       role: "assistant",
@@ -652,6 +672,69 @@ export default function BusinessStorefrontPage() {
 
     if (slug) loadStorefront();
   }, [slug, loadMyOrders, fetchClientCashback]);
+
+  const syncStorefrontChat = useCallback(
+    async (bizId: string, sessId: string, markRead: boolean) => {
+      if (!bizId || !sessId) return;
+      try {
+        const qs = new URLSearchParams({
+          businessId: bizId,
+          sessionId: sessId,
+          ...(markRead ? { markRead: "1" } : {}),
+        });
+        const res = await fetch(`/api/messenger?${qs.toString()}`, {
+          cache: "no-store",
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) return;
+        setChatUnreadCount(Number(json.unreadCount || 0));
+        if (Array.isArray(json.messages) && json.messages.length > 0) {
+          const mapped: ChatMsg[] = json.messages.map((m: Record<string, unknown>) => ({
+            id: String(m.id || ""),
+            role:
+              m.sender_role === "client"
+                ? "user"
+                : m.sender_role === "business"
+                ? "business"
+                : "ai",
+            text: String(m.body || ""),
+            productContext: m.product_name
+              ? {
+                  id: String(m.product_id || ""),
+                  name: String(m.product_name || ""),
+                  price: Number(m.product_price || 0),
+                  image: String(m.product_image || ""),
+                }
+              : undefined,
+            invoice: m.invoice_code
+              ? {
+                  code: String(m.invoice_code || ""),
+                  title: String(m.invoice_title || ""),
+                  amount: Number(m.invoice_amount || 0),
+                }
+              : undefined,
+            createdAt: String(m.created_at || ""),
+          }));
+          setMessages(mapped);
+        }
+      } catch {
+        // ignore transient errors
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!business?.id || !chatSessionId) return;
+    syncStorefrontChat(business.id, chatSessionId, chatOpen);
+    const intervalMs = chatOpen ? 4000 : 15000;
+    const t = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        syncStorefrontChat(business.id, chatSessionId, chatOpen);
+      }
+    }, intervalMs);
+    return () => window.clearInterval(t);
+  }, [business?.id, chatSessionId, chatOpen, syncStorefrontChat]);
 
   useEffect(() => {
     if (bottomTab !== "orders" || !business?.id) return;
@@ -1264,39 +1347,99 @@ export default function BusinessStorefrontPage() {
     const text = chatInput.trim();
     if (!text || chatLoading) return;
 
-    setMessages((prev) => [...prev, { role: "user", text }]);
+    const attachedProduct = chatProductContext;
+    setMessages((prev) => [
+      ...prev,
+      {
+        role: "user",
+        text,
+        productContext: attachedProduct || undefined,
+      },
+    ]);
     setChatInput("");
+    setChatProductContext(null);
     setChatLoading(true);
 
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          businessId: business.id,
-          sessionId: chatSessionId,
-          clientName: clientName.trim() || undefined,
-          message: text,
-        }),
-      });
-      const json = await res.json();
-      setMessages((prev) => [
-        ...prev,
-        { role: "assistant", text: json.reply || "Готов помочь!" },
-      ]);
-      if (json.orderCreated?.orderCode) {
-        saveOrderCodeLocally(business.id, json.orderCreated.orderCode);
-        loadMyOrders(business.id);
-        setChatOrderBanner(
-          `Заказ ${json.orderCreated.orderCode} на ${formatKZT(
-            json.orderCreated.totalPrice
-          )} оформлен!`
-        );
+      let aiPausedBySeller = false;
+      try {
+        const msgRes = await fetch("/api/messenger", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "client_send",
+            businessId: business.id,
+            sessionId: chatSessionId,
+            clientName: clientName.trim() || undefined,
+            clientPhone:
+              clientPhone.replace(/\D/g, "").length >= 10
+                ? clientPhone.trim()
+                : undefined,
+            message: text,
+            productContext: attachedProduct
+              ? {
+                  id: attachedProduct.id,
+                  name: attachedProduct.name,
+                  price: attachedProduct.price,
+                  image_url: attachedProduct.image || "",
+                }
+              : undefined,
+          }),
+        });
+        const msgJson = await msgRes.json();
+        if (msgRes.ok && msgJson.aiPaused) {
+          aiPausedBySeller = true;
+        }
+      } catch {
+        // ignore if messenger table not yet initialized
+      }
+
+      if (aiEnabled && !aiPausedBySeller) {
+        const messageForAi = attachedProduct
+          ? `[Вопрос по товару: «${attachedProduct.name}», цена ${formatKZT(
+              attachedProduct.price
+            )}] ${text}`
+          : text;
+
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            businessId: business.id,
+            sessionId: chatSessionId,
+            clientName: clientName.trim() || undefined,
+            message: messageForAi,
+          }),
+        });
+        const json = await res.json();
+        const replyText = json.reply || "Готов помочь!";
+        setMessages((prev) => [...prev, { role: "ai", text: replyText }]);
+
+        fetch("/api/messenger", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "ai_reply",
+            businessId: business.id,
+            sessionId: chatSessionId,
+            message: replyText,
+          }),
+        }).catch(() => {});
+
+        if (json.orderCreated?.orderCode) {
+          saveOrderCodeLocally(business.id, json.orderCreated.orderCode);
+          loadMyOrders(business.id);
+          setChatOrderBanner(
+            `Заказ ${json.orderCreated.orderCode} на ${formatKZT(
+              json.orderCreated.totalPrice
+            )} оформлен!`
+          );
+        }
       }
     } catch {
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", text: "Ошибка связи. Попробуйте еще раз." },
+        { role: "assistant", text: "Сообщение отправлено продавцу." },
       ]);
     } finally {
       setChatLoading(false);
@@ -2927,52 +3070,25 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* FLOATING CART BAR + AI CHAT PILL */}
-      {(cartCount > 0 || aiEnabled) && (
-        <div className="fixed bottom-[74px] inset-x-0 z-30 pointer-events-none px-3.5">
-          <div className="max-w-2xl mx-auto flex items-center justify-end gap-2">
-            {cartCount > 0 && !checkoutOpen && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOrderError("");
-                  setCheckoutOpen(true);
-                }}
-                className="pointer-events-auto flex-1 flex items-center justify-between gap-3 px-4 py-3.5 rounded-full bg-[#08090D] text-white shadow-tiyin-float tiyin-press"
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span
-                    className="w-6 h-6 rounded-full text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 tiyin-price"
-                    style={{ backgroundColor: brandColor }}
-                  >
-                    {cartCount}
-                  </span>
-                  <span className="text-[13.5px] font-bold truncate">
-                    Открыть корзину
-                  </span>
-                </span>
-                <span className="text-[14px] font-extrabold shrink-0 tiyin-price">
-                  {formatKZT(cartTotal)}
-                </span>
-              </button>
+      {/* COMPACT FLOATING "ЧАТ" PILL (CLEAN, NON-INTRUSIVE) */}
+      <div className="fixed bottom-[72px] inset-x-0 z-30 pointer-events-none px-3.5">
+        <div className="max-w-2xl mx-auto flex items-center justify-end">
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            style={{ backgroundColor: brandColor }}
+            className="pointer-events-auto relative inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full text-white shadow-tiyin-float tiyin-press hover:opacity-95 text-xs font-bold"
+          >
+            <MessageCircle className="w-4 h-4 shrink-0" />
+            <span>Чат</span>
+            {chatUnreadCount > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF3B30] text-white text-[10px] font-extrabold flex items-center justify-center border border-white">
+                {chatUnreadCount}
+              </span>
             )}
-
-            {aiEnabled && (
-              <button
-                type="button"
-                onClick={() => setChatOpen(true)}
-                style={{ backgroundColor: brandColor }}
-                className="pointer-events-auto flex items-center gap-2 px-4 py-3.5 rounded-full text-white shadow-tiyin-float tiyin-press hover:opacity-95 text-xs font-bold shrink-0 max-w-[220px]"
-              >
-                <Bot className="w-4 h-4 shrink-0" />
-                {cartCount === 0 && (
-                  <span className="truncate">Чат с {business.pwa_short_name || business.name}</span>
-                )}
-              </button>
-            )}
-          </div>
+          </button>
         </div>
-      )}
+      </div>
 
       {/* PRODUCT DETAIL POPUP MODAL */}
       {activeProduct && (
@@ -3147,7 +3263,28 @@ export default function BusinessStorefrontPage() {
               </div>
             </div>
 
-            <div className="p-4 border-t border-slate-100 bg-white shrink-0 flex items-center gap-2.5">
+            <div className="p-4 border-t border-slate-100 bg-white shrink-0 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const prod = activeProduct;
+                  const photos = getProductPhotos(prod);
+                  setChatProductContext({
+                    id: prod.id,
+                    name: prod.name,
+                    price: prod.price,
+                    image: photos[0] || "",
+                  });
+                  setActiveProduct(null);
+                  setChatOpen(true);
+                }}
+                title="Спросить продавца об этом товаре в чате"
+                className="px-3.5 py-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-neutral-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 transition"
+              >
+                <MessageCircle className="w-4 h-4 text-[#0071E3]" />
+                <span>Спросить</span>
+              </button>
+
               {isServiceMode ? (
                 <button
                   type="button"
@@ -3157,31 +3294,31 @@ export default function BusinessStorefrontPage() {
                     openBookingModal(svc);
                   }}
                   style={{ backgroundColor: brandColor }}
-                  className="w-full py-3.5 rounded-xl text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition shadow-sm"
+                  className="flex-1 py-3.5 rounded-xl text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition shadow-sm"
                 >
                   <Calendar className="w-4 h-4" />
                   <span>Записаться — {formatKZT(activeProduct.price)}</span>
                 </button>
               ) : (cart[activeProduct.id] || 0) > 0 ? (
                 <>
-                  <div className="flex items-center gap-2 bg-slate-100 rounded-xl p-1">
+                  <div className="flex items-center gap-1.5 bg-slate-100 rounded-xl p-1">
                     <button
                       type="button"
                       onClick={() => removeFromCart(activeProduct.id)}
-                      className="w-9 h-9 rounded-lg bg-white flex items-center justify-center text-slate-700 shadow-sm"
+                      className="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-slate-700 shadow-sm"
                     >
-                      <Minus className="w-4 h-4" />
+                      <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="w-7 text-center text-sm font-bold">
+                    <span className="w-6 text-center text-sm font-bold">
                       {cart[activeProduct.id]}
                     </span>
                     <button
                       type="button"
                       onClick={(e) => addToCart(activeProduct, e.currentTarget)}
                       style={{ backgroundColor: brandColor }}
-                      className="w-9 h-9 rounded-lg text-white flex items-center justify-center shadow-sm"
+                      className="w-8 h-8 rounded-lg text-white flex items-center justify-center shadow-sm"
                     >
-                      <Plus className="w-4 h-4" />
+                      <Plus className="w-3.5 h-3.5" />
                     </button>
                   </div>
                   <button
@@ -3191,9 +3328,9 @@ export default function BusinessStorefrontPage() {
                       setCheckoutOpen(true);
                     }}
                     style={{ backgroundColor: brandColor }}
-                    className="flex-1 py-3 rounded-xl text-white text-sm font-semibold transition"
+                    className="flex-1 py-3 rounded-xl text-white text-xs sm:text-sm font-semibold transition"
                   >
-                    Перейти в корзину
+                    В корзину
                   </button>
                 </>
               ) : (
@@ -3201,7 +3338,7 @@ export default function BusinessStorefrontPage() {
                   type="button"
                   onClick={(e) => addToCart(activeProduct, e.currentTarget)}
                   style={{ backgroundColor: brandColor }}
-                  className="w-full py-3.5 rounded-xl text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition shadow-sm"
+                  className="flex-1 py-3.5 rounded-xl text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition shadow-sm"
                 >
                   <ShoppingCart className="w-4 h-4" />
                   <span>
@@ -4289,76 +4426,189 @@ export default function BusinessStorefrontPage() {
         </div>
       )}
 
-      {/* CHAT MODAL */}
+      {/* STOREFRONT MESSENGER MODAL */}
       {chatOpen && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-white w-full max-w-md h-[80vh] sm:h-[75vh] rounded-t-3xl sm:rounded-2xl flex flex-col overflow-hidden shadow-xl">
-            <div className="px-4 py-3 bg-neutral-950 text-white flex items-center justify-between">
-              <div className="flex items-center gap-2 min-w-0">
-                <Bot className="w-5 h-5 shrink-0" />
+        <div
+          onClick={() => setChatOpen(false)}
+          className="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md h-[84vh] sm:h-[78vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
+          >
+            {/* Header */}
+            <div className="px-4 py-3 bg-neutral-950 text-white flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-xs font-extrabold shrink-0"
+                  style={{ backgroundColor: brandColor }}
+                >
+                  {businessInitials}
+                </div>
                 <div className="min-w-0">
-                  <div className="font-semibold text-sm truncate">{business.name}</div>
-                  <div className="text-[11px] text-emerald-400">
-                    ИИ-ассистент • Вы общаетесь с ИИ
+                  <div className="font-bold text-sm truncate">{business.name}</div>
+                  <div className="text-[11px] text-emerald-400 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    <span>
+                      {aiEnabled ? "Онлайн · Продавец и ИИ-помощник" : "Чат с магазином"}
+                    </span>
                   </div>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setChatOpen(false)}
-                className="p-1 hover:bg-neutral-800 rounded-lg"
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="px-4 py-2 bg-blue-50 border-b border-blue-100 text-[11px] text-blue-900 leading-snug">
-              <strong>Вы общаетесь с ИИ-ассистентом (TIYIN AI).</strong> Ответы формируются искусственным интеллектом на базе каталога магазина и носят справочный характер (Закон РК «Об искусственном интеллекте»).
-            </div>
+            {/* Pinned Product Context Card */}
+            {chatProductContext && (
+              <div className="px-3.5 py-2.5 bg-blue-50/90 border-b border-blue-200/80 flex items-center justify-between gap-2.5 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {chatProductContext.image ? (
+                    <img
+                      src={chatProductContext.image}
+                      alt={chatProductContext.name}
+                      className="w-10 h-10 rounded-xl object-cover border border-blue-200 shrink-0"
+                    />
+                  ) : (
+                    <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center text-blue-600 shrink-0">
+                      <Package className="w-4 h-4" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                      Вопрос по товару
+                    </div>
+                    <div className="text-xs font-bold text-neutral-950 truncate">
+                      {chatProductContext.name} · {formatKZT(chatProductContext.price)}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChatProductContext(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-neutral-900 shrink-0"
+                  title="Убрать товар из вопроса"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             {chatOrderBanner && (
-              <div className="px-4 py-2.5 bg-emerald-50 border-b border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+              <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2 shrink-0">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>{chatOrderBanner}</span>
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
-              {messages.map((m, idx) => (
-                <div
-                  key={idx}
-                  className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}
-                >
+            {/* Messages */}
+            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-[#F5F5F7]">
+              {messages.map((m, idx) => {
+                const isUser = m.role === "user";
+                const isBusiness = m.role === "business";
+                const isAi = m.role === "ai" || m.role === "assistant";
+
+                return (
                   <div
-                    className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-sm whitespace-pre-line ${
-                      m.role === "user"
-                        ? "bg-neutral-950 text-white rounded-br-sm"
-                        : "bg-white border border-slate-200 text-slate-800 rounded-bl-sm"
-                    }`}
+                    key={m.id || idx}
+                    className={`flex flex-col ${isUser ? "items-end" : "items-start"}`}
                   >
-                    {m.text}
+                    <div
+                      className={`max-w-[85%] px-3.5 py-2.5 rounded-2xl text-sm space-y-2 shadow-2xs ${
+                        isUser
+                          ? "bg-neutral-950 text-white rounded-br-sm"
+                          : "bg-white border border-slate-200/90 text-slate-800 rounded-bl-sm"
+                      }`}
+                    >
+                      {!isUser && (
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          {isBusiness ? business.name : isAi && aiEnabled ? "✨ TIYIN AI" : business.name}
+                        </div>
+                      )}
+
+                      {m.productContext && (
+                        <div
+                          className={`flex items-center gap-2 p-2 rounded-xl text-xs ${
+                            isUser ? "bg-white/15 text-white" : "bg-slate-100 text-neutral-900"
+                          }`}
+                        >
+                          {m.productContext.image ? (
+                            <img
+                              src={m.productContext.image}
+                              alt={m.productContext.name}
+                              className="w-8 h-8 rounded-lg object-cover shrink-0"
+                            />
+                          ) : (
+                            <Package className="w-4 h-4 shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold truncate">{m.productContext.name}</div>
+                            {m.productContext.price > 0 && (
+                              <div className="text-[11px] opacity-80">
+                                {formatKZT(m.productContext.price)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {m.invoice ? (
+                        <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2 text-neutral-950">
+                          <div className="flex items-center justify-between text-[10px] font-bold text-slate-400">
+                            <span>СЧЁТ {m.invoice.code}</span>
+                            <span className="text-emerald-600">Онлайн-оплата</span>
+                          </div>
+                          <div className="text-xs font-bold">{m.invoice.title}</div>
+                          <div className="text-base font-extrabold">
+                            {formatKZT(m.invoice.amount)}
+                          </div>
+                          <a
+                            href={`/pay/${encodeURIComponent(m.invoice.code)}`}
+                            style={{ backgroundColor: brandColor }}
+                            className="w-full py-2.5 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                          >
+                            <span>Оплатить счёт</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      ) : (
+                        <div className="whitespace-pre-line leading-relaxed">{m.text}</div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
               {chatLoading && (
                 <div className="text-xs text-slate-400">Печатает ответ...</div>
               )}
             </div>
 
+            {/* Input */}
             <form
               onSubmit={handleSendChat}
-              className="p-3 bg-white border-t border-slate-200 flex gap-2"
+              className="p-3 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0"
             >
               <input
                 type="text"
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Напишите ваш вопрос..."
-                className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                placeholder={
+                  chatProductContext
+                    ? `Спросить про «${chatProductContext.name}»...`
+                    : "Напишите сообщение..."
+                }
+                className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-100 text-sm focus:outline-none focus:bg-white focus:ring-2 focus:ring-neutral-900"
               />
               <button
                 type="submit"
-                disabled={chatLoading}
-                className="p-2.5 rounded-xl bg-neutral-950 text-white hover:bg-neutral-800 disabled:opacity-50"
+                disabled={chatLoading || !chatInput.trim()}
+                style={{ backgroundColor: brandColor }}
+                className="w-10 h-10 rounded-xl text-white flex items-center justify-center shrink-0 disabled:opacity-40"
               >
                 <Send className="w-4 h-4" />
               </button>
