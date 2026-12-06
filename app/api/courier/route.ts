@@ -1,23 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { advanceOwnCourierDeliveryStatus } from "@/lib/courierDispatch";
+import { verifiedCourierMiniAppActor } from "@/lib/courierTelegramAuth";
 import { getCityGeoPreset } from "@/lib/kzGeo";
 
 export const dynamic = "force-dynamic";
-
-function normalizeKzPhone(raw: string): string {
-  const digits = String(raw || "").replace(/\D/g, "");
-  if (digits.length === 11 && digits.startsWith("87")) {
-    return "+7" + digits.slice(1);
-  }
-  if (digits.length === 11 && digits.startsWith("77")) {
-    return "+" + digits;
-  }
-  if (digits.length === 10 && digits.startsWith("7")) {
-    return "+7" + digits;
-  }
-  return String(raw || "").trim();
-}
 
 async function buildCourierPayload(courierId: string) {
   const admin = getSupabaseAdmin();
@@ -43,6 +30,8 @@ async function buildCourierPayload(courierId: string) {
       .from("deliveries")
       .select("*")
       .eq("courier_id", courier.id)
+      .eq("business_id", courier.business_id)
+      .eq("provider", "own_courier")
       .order("created_at", { ascending: false })
       .limit(80),
   ]);
@@ -76,6 +65,7 @@ async function buildCourierPayload(courierId: string) {
       .select(
         "id, order_code, client_name, client_phone, comment, total_price, payment_method, payment_status, items"
       )
+      .eq("business_id", courier.business_id)
       .in("id", orderIds);
     for (const o of ords || []) {
       ordersMap[o.id] = o;
@@ -110,8 +100,6 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body?.action || "session").trim();
     const inviteToken = String(body?.inviteToken || "").trim();
-    const rawPhone = String(body?.phone || "").trim();
-    const telegramChatId = String(body?.telegramChatId || "").trim();
     const lat =
       body?.lat != null && Number.isFinite(Number(body.lat))
         ? Number(body.lat)
@@ -124,57 +112,27 @@ export async function POST(req: NextRequest) {
     const admin = getSupabaseAdmin();
 
     if (action === "login" || action === "session") {
-      let courierRow: Record<string, unknown> | null = null;
-
-      if (inviteToken) {
-        const { data } = await admin
-          .from("business_couriers")
-          .select("*")
-          .eq("invite_token", inviteToken)
-          .eq("is_active", true)
-          .maybeSingle();
-        courierRow = data;
+      const telegramId = inviteToken
+        ? null
+        : verifiedCourierMiniAppActor(String(body?.telegramInitData || ""));
+      if (!inviteToken && !telegramId) {
+        return NextResponse.json({ error: "Войдите по приглашению или откройте кабинет из Telegram." }, { status: 401 });
       }
 
-      if (!courierRow && telegramChatId) {
-        const { data } = await admin
-          .from("business_couriers")
-          .select("*")
-          .eq("telegram_chat_id", telegramChatId)
-          .eq("is_active", true)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        courierRow = data;
-      }
-
-      if (!courierRow && rawPhone) {
-        const normPhone = normalizeKzPhone(rawPhone);
-        const { data } = await admin
-          .from("business_couriers")
-          .select("*")
-          .eq("phone", normPhone)
-          .eq("is_active", true)
-          .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        courierRow = data;
-      }
-
-      if (!courierRow) {
+      const { data: matches, error } = await admin.from("business_couriers")
+        .select("id")
+        .eq("is_active", true)
+        .eq(inviteToken ? "invite_token" : "telegram_chat_id", inviteToken || telegramId!)
+        .limit(2);
+      if (error) throw error;
+      if (matches?.length !== 1) {
         return NextResponse.json(
-          {
-            error:
-              "Курьер не найден. Проверьте ссылку-приглашение или номер телефона, указанный владельцем магазина.",
-          },
-          { status: 404 }
+          { error: "Используйте персональное приглашение от вашего магазина." },
+          { status: 403 }
         );
       }
-
+      const courierRow = matches[0];
       const patch: Record<string, unknown> = {};
-      if (telegramChatId && courierRow.telegram_chat_id !== telegramChatId) {
-        patch.telegram_chat_id = telegramChatId;
-      }
       if (lat != null && lng != null) {
         patch.last_lat = lat;
         patch.last_lng = lng;
@@ -257,7 +215,7 @@ export async function POST(req: NextRequest) {
       await advanceOwnCourierDeliveryStatus({
         deliveryId,
         action: orderAction,
-        courierId: courier.id,
+        actor: { courierId: courier.id, businessId: courier.business_id },
         lat,
         lng,
       });

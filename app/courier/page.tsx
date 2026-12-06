@@ -302,7 +302,6 @@ function CourierRouteMap(props: {
 export default function CourierCabinetPage() {
   const [loading, setLoading] = useState(true);
   const [inviteToken, setInviteToken] = useState("");
-  const [phoneInput, setPhoneInput] = useState("+7 ");
   const [authError, setAuthError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
 
@@ -339,7 +338,7 @@ export default function CourierCabinetPage() {
   }, []);
 
   const syncCourierSession = useCallback(
-    async (params: { token?: string; phone?: string; silent?: boolean }) => {
+    async (params: { token?: string; silent?: boolean }) => {
       if (!params.silent) setLoggingIn(true);
       setAuthError("");
       try {
@@ -350,17 +349,13 @@ export default function CourierCabinetPage() {
                   WebApp?: {
                     ready?: () => void;
                     expand?: () => void;
-                    initDataUnsafe?: { user?: { id?: number } };
+                    initData?: string;
                   };
                 };
               })
             : undefined;
         tgWin?.Telegram?.WebApp?.ready?.();
         tgWin?.Telegram?.WebApp?.expand?.();
-        const tgUserId = tgWin?.Telegram?.WebApp?.initDataUnsafe?.user?.id
-          ? String(tgWin.Telegram.WebApp.initDataUnsafe.user.id)
-          : "";
-
         const coords = await captureBrowserGps();
 
         const res = await fetch("/api/courier", {
@@ -369,8 +364,7 @@ export default function CourierCabinetPage() {
           body: JSON.stringify({
             action: "login",
             inviteToken: params.token || "",
-            phone: params.phone || "",
-            telegramChatId: tgUserId,
+            telegramInitData: tgWin?.Telegram?.WebApp?.initData || "",
             lat: coords?.lat ?? null,
             lng: coords?.lng ?? null,
           }),
@@ -440,13 +434,13 @@ export default function CourierCabinetPage() {
         WebApp?: {
           ready?: () => void;
           expand?: () => void;
-          initDataUnsafe?: { user?: { id?: number } };
+          initData?: string;
         };
       };
     };
     tgWin.Telegram?.WebApp?.ready?.();
     tgWin.Telegram?.WebApp?.expand?.();
-    const hasTgUser = Boolean(tgWin.Telegram?.WebApp?.initDataUnsafe?.user?.id);
+    const hasTgUser = Boolean(tgWin.Telegram?.WebApp?.initData);
 
     if (tokenToUse) {
       setInviteToken(tokenToUse);
@@ -609,7 +603,7 @@ export default function CourierCabinetPage() {
               Кабинет курьера TIYIN OS
             </h1>
             <p className="text-xs text-[#86868B] leading-relaxed">
-              Войдите по приглашению от магазина или по вашему номеру телефона, который добавил владелец.
+              Войдите по личному приглашению от магазина или откройте кабинет из курьерского бота Telegram.
             </p>
           </div>
 
@@ -618,7 +612,6 @@ export default function CourierCabinetPage() {
               e.preventDefault();
               syncCourierSession({
                 token: inviteToken.trim(),
-                phone: phoneInput.trim(),
                 silent: false,
               });
             }}
@@ -626,20 +619,7 @@ export default function CourierCabinetPage() {
           >
             <div>
               <label className="text-xs font-semibold text-[#1D1D1F] block mb-1">
-                Номер телефона курьера
-              </label>
-              <input
-                type="tel"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                placeholder="+7 7XX XXX XX XX"
-                className="w-full px-3.5 py-3 rounded-2xl bg-[#F5F5F7] border border-[#E5E5EA] text-sm font-semibold focus:outline-none focus:bg-white focus:border-[#0071E3]"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-[#1D1D1F] block mb-1">
-                Код приглашения (если есть)
+                Код приглашения
               </label>
               <input
                 type="text"
