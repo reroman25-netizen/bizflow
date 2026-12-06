@@ -5,11 +5,12 @@ import {
   quoteDeliveryForOrder,
 } from "@/lib/deliveryEngine";
 import {
-  ensureTelegramWebhookRegistered,
   handleTelegramConfirmPaymentCallback,
   resolveOrderRecipientChatIds,
   sendTelegramMessage,
 } from "@/lib/telegramNotify";
+
+import { courierUuid, verifyTelegramWebhookSecret } from "@/lib/courierTelegramAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -35,66 +36,84 @@ async function answerCallback(callbackQueryId: string, text?: string, showAlert 
   }).catch(() => {});
 }
 
-async function isAuthorizedRecipient(businessId: string, chatId: string): Promise<boolean> {
+async function isAuthorizedRecipient(businessId: string, chatId: string, actorId: string): Promise<boolean> {
   const admin = getSupabaseAdmin();
-  const { data: chan } = await admin
+  const { data: chan, error } = await admin
     .from("business_channels")
     .select("owner_telegram_chat_id, telegram_order_recipients")
     .eq("business_id", businessId)
     .maybeSingle();
 
+  if (error) throw error;
   const allowed = resolveOrderRecipientChatIds(
     chan?.owner_telegram_chat_id,
     chan?.telegram_order_recipients
   );
-  return allowed.includes(String(chatId));
-}
-
-export async function GET() {
-  const res = await ensureTelegramWebhookRegistered();
-  return NextResponse.json(res);
+  // A configured group may receive notifications, but a human actor must also be authorized.
+  return allowed.includes(chatId) &&
+    (allowed.includes(actorId) || String(chan?.owner_telegram_chat_id || "").trim() === actorId);
 }
 
 export async function POST(req: NextRequest) {
+  if (!verifyTelegramWebhookSecret(req.headers.get("x-telegram-bot-api-secret-token"), process.env.TELEGRAM_WEBHOOK_SECRET)) {
+    return NextResponse.json({ ok: false }, { status: 403 });
+  }
+
+  if (!getNotifyBotToken()) {
+    return NextResponse.json({ ok: false }, { status: 503 });
+  }
+
   try {
-    const expectedSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
-    if (expectedSecret) {
-      const headerSecret = req.headers.get("x-telegram-bot-api-secret-token") || "";
-      if (headerSecret !== expectedSecret) {
-        return NextResponse.json({ ok: false }, { status: 403 });
-      }
+    const update = await req.json().catch(() => null);
+    if (!update || typeof update !== "object" || Array.isArray(update)) {
+      return NextResponse.json({ ok: false }, { status: 400 });
     }
-
-    const update = await req.json();
-
-    const cb = update?.callback_query;
-    if (!cb?.data) {
+    const cb = update.callback_query;
+    if (typeof cb?.data !== "string" || typeof cb.id !== "string" || !cb.id) {
       return NextResponse.json({ ok: true });
     }
 
-    const chatId = String(cb.message?.chat?.id || cb.from?.id || "").trim();
-    const data = String(cb.data);
+    const [action, orderId, price, ...extra] = cb.data.split(":");
+    if (!["confirm_pay", "deliv_quote", "deliv_confirm"].includes(action)) {
+      await answerCallback(cb.id, action === "deliv_dismiss" ? "Отменено" : undefined);
+      return NextResponse.json({ ok: true });
+    }
+
+    const actor = cb.from?.id;
+    const chat = cb.message?.chat;
+    const confirmedPrice = price === undefined ? undefined : Number(price);
+    if (!courierUuid.test(orderId || "") || extra.length ||
+        (action === "deliv_confirm"
+          ? confirmedPrice === undefined || !Number.isFinite(confirmedPrice) || confirmedPrice <= 0
+          : price !== undefined) ||
+        !Number.isSafeInteger(actor) || actor <= 0 || cb.from?.is_bot ||
+        !Number.isSafeInteger(chat?.id) ||
+        !(chat.type === "private" ? chat.id === actor
+          : ["group", "supergroup"].includes(chat.type) && chat.id < 0)) {
+      await answerCallback(cb.id, "Действие недоступно.", true);
+      return NextResponse.json({ ok: true });
+    }
+
+    const chatId = String(chat.id);
     const admin = getSupabaseAdmin();
+    const { data: order, error } = await admin
+      .from("orders")
+      .select("id, order_code, business_id, payment_provider, payment_status")
+      .eq("id", orderId)
+      .maybeSingle();
+    if (error) throw error;
+    if (!order || !(await isAuthorizedRecipient(order.business_id, chatId, String(actor)))) {
+      await answerCallback(cb.id, "Нет прав для управления этим заказом.", true);
+      return NextResponse.json({ ok: true });
+    }
 
-    if (data.startsWith("confirm_pay:")) {
-      const orderId = data.slice("confirm_pay:".length).trim();
-
-      const { data: order } = await admin
-        .from("orders")
-        .select("id, business_id")
-        .eq("id", orderId)
-        .maybeSingle();
-
-      if (!order || !chatId || !(await isAuthorizedRecipient(order.business_id, chatId))) {
-        await answerCallback(cb.id, "⛔ Нет прав для подтверждения оплаты", true);
-        return NextResponse.json({ ok: true });
-      }
-
+    if (action === "confirm_pay") {
       await handleTelegramConfirmPaymentCallback({
         callbackQueryId: cb.id,
         chatId: cb.message?.chat?.id || chatId,
         messageId: Number(cb.message?.message_id || 0),
         orderId: order.id,
+        businessId: order.business_id,
         currentCaptionOrText: cb.message?.caption || cb.message?.text || "",
         hasMedia: Boolean(cb.message?.photo || cb.message?.document),
       });
@@ -102,23 +121,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data.startsWith("deliv_quote:")) {
-      const orderId = data.slice("deliv_quote:".length).trim();
+    if (action === "deliv_quote") {
       await answerCallback(cb.id, "Считаем тариф Яндекс Доставки...");
-
-      const { data: order } = await admin
-        .from("orders")
-        .select("id, order_code, business_id, payment_provider, payment_status")
-        .eq("id", orderId)
-        .maybeSingle();
-
-      if (!order || !chatId || !(await isAuthorizedRecipient(order.business_id, chatId))) {
-        if (chatId) {
-          await sendTelegramMessage(chatId, "⛔ Нет прав для управления этим заказом.");
-        }
-        return NextResponse.json({ ok: true });
-      }
-
       try {
         const quote = await quoteDeliveryForOrder(order.id, order.business_id);
         const fmt = (n: number) => new Intl.NumberFormat("ru-RU").format(n);
@@ -156,26 +160,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data.startsWith("deliv_confirm:")) {
-      const parts = data.split(":");
-      const orderId = parts[1] || "";
-      const confirmedPrice = Number(parts[2] || 0) || undefined;
-
+    if (action === "deliv_confirm") {
       await answerCallback(cb.id, "Отправляем заявку в Яндекс Доставку...");
-
-      const { data: order } = await admin
-        .from("orders")
-        .select("id, order_code, business_id")
-        .eq("id", orderId)
-        .maybeSingle();
-
-      if (!order || !chatId || !(await isAuthorizedRecipient(order.business_id, chatId))) {
-        if (chatId) {
-          await sendTelegramMessage(chatId, "⛔ Нет прав для управления этим заказом.");
-        }
-        return NextResponse.json({ ok: true });
-      }
-
       try {
         const res = await dispatchCourierForOrder({
           orderId: order.id,
@@ -209,14 +195,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
-    if (data.startsWith("deliv_dismiss:")) {
-      await answerCallback(cb.id, "Отменено");
-      return NextResponse.json({ ok: true });
-    }
-
-    await answerCallback(cb.id);
     return NextResponse.json({ ok: true });
   } catch {
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: false }, { status: 500 });
   }
 }

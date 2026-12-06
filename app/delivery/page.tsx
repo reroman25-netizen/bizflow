@@ -67,6 +67,8 @@ interface PendingOrderItem {
   status: string;
   items: { name: string; quantity: number; price: number }[];
   created_at: string;
+  reassignDeliveryId?: string;
+  handoffRequired?: boolean;
 }
 
 interface OwnDeliveryItem {
@@ -416,9 +418,15 @@ export default function TiyinDeliveryAppPage() {
   const handleAssignCourier = async (
     orderId: string,
     courierId?: string,
-    autoPick = false
+    autoPick = false,
+    reassignDeliveryId?: string,
+    handoffRequired = false
   ) => {
     if (!accessToken) return;
+    if (handoffRequired) {
+      const target = couriers.find(courier => courier.id === courierId);
+      if (!target || !window.confirm(`Подтвердите передачу уже забранного заказа курьеру «${target.name}».`)) return;
+    }
     setAssigningOrderId(orderId);
     setError("");
     try {
@@ -433,6 +441,8 @@ export default function TiyinDeliveryAppPage() {
           orderId,
           courierId,
           autoPick,
+          reassignDeliveryId,
+          confirmHandoff: handoffRequired,
         }),
       });
       const json = await res.json();
@@ -843,12 +853,12 @@ export default function TiyinDeliveryAppPage() {
               ) : (
                 pendingOrders.map((ord) => {
                   const busy = assigningOrderId === ord.id;
-                  const sortedCouriers = [...couriers].sort(
+                  const sortedCouriers = couriers.filter(c => c.is_active && c.courier_verified_at).sort(
                     (a, b) => Number(b.is_online) - Number(a.is_online)
                   );
                   return (
                     <div
-                      key={ord.id}
+                      key={ord.reassignDeliveryId || ord.id}
                       className="bg-white rounded-3xl border border-[#E5E5EA] p-4 shadow-xs space-y-3"
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -857,6 +867,7 @@ export default function TiyinDeliveryAppPage() {
                             <span className="font-extrabold text-sm text-[#1D1D1F]">
                               {ord.order_code}
                             </span>
+                            {ord.reassignDeliveryId && <span className="text-xs font-bold text-amber-700">Нужно переназначить</span>}
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 ord.payment_status === "paid"
@@ -887,21 +898,23 @@ export default function TiyinDeliveryAppPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {couriers.length > 0 && (
+                        {sortedCouriers.length > 0 && (
                           <>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleAssignCourier(ord.id, undefined, true)}
-                              className="px-4 py-2 rounded-full bg-[#34C759] hover:bg-[#2DB24E] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition disabled:opacity-50"
-                            >
-                              {busy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Sparkles className="w-3.5 h-3.5" />
-                              )}
-                              <span>Назначить оптимального</span>
-                            </button>
+                            {!ord.handoffRequired && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAssignCourier(ord.id, undefined, true, ord.reassignDeliveryId, ord.handoffRequired)}
+                                className="px-4 py-2 rounded-full bg-[#34C759] hover:bg-[#2DB24E] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                              >
+                                {busy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                )}
+                                <span>Назначить оптимального</span>
+                              </button>
+                            )}
 
                             <button
                               type="button"
@@ -915,7 +928,7 @@ export default function TiyinDeliveryAppPage() {
                           </>
                         )}
 
-                        {hasYandexApi && (
+                        {hasYandexApi && !ord.reassignDeliveryId && (
                           <button
                             type="button"
                             disabled={busy}
@@ -935,7 +948,7 @@ export default function TiyinDeliveryAppPage() {
                               key={c.id}
                               type="button"
                               disabled={busy}
-                              onClick={() => handleAssignCourier(ord.id, c.id, false)}
+                              onClick={() => handleAssignCourier(ord.id, c.id, false, ord.reassignDeliveryId, ord.handoffRequired)}
                               className="w-full px-3 py-2 rounded-xl bg-[#F5F5F7] hover:bg-emerald-50 flex items-center justify-between text-xs font-bold"
                             >
                               <span className="flex items-center gap-2">

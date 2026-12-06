@@ -350,15 +350,21 @@ export async function rankCouriersForOrder(params: {
   };
 }
 
+export class CourierReassignmentError extends Error {}
+
+export const reassignableCourierStatuses = ["queued", "request_sent", "courier_found", "picked_up"];
+
 export async function assignOwnCourierToOrder(params: {
   businessId: string;
   orderId: string;
   courierId?: string;
   autoPick?: boolean;
+  reassignDeliveryId?: string;
+  confirmHandoff?: boolean;
 }) {
   const admin = getSupabaseAdmin();
 
-  const { data: existingActive } = await admin
+  const { data: existingActive, error: existingError } = await admin
     .from("deliveries")
     .select("*")
     .eq("order_id", params.orderId)
@@ -366,8 +372,26 @@ export async function assignOwnCourierToOrder(params: {
     .not("status", "in", "(cancelled,failed)")
     .maybeSingle();
 
-  if (existingActive) {
+  if (existingError) throw existingError;
+  if (!params.reassignDeliveryId && existingActive) {
     return { delivery: existingActive, alreadyExisted: true };
+  }
+  const previous = params.reassignDeliveryId ? existingActive : null;
+  if (params.reassignDeliveryId) {
+    if (!previous || previous.id !== params.reassignDeliveryId || previous.provider !== "own_courier" ||
+        !reassignableCourierStatuses.includes(previous.status)) {
+      throw new CourierReassignmentError("Доставка недоступна для переназначения.");
+    }
+    if (previous.status === "picked_up" && (!params.courierId || params.autoPick || !params.confirmHandoff)) {
+      throw new CourierReassignmentError("Выберите нового курьера и подтвердите передачу ему уже забранного заказа.");
+    }
+    if (previous.courier_id) {
+      const { data: previousCourier, error } = await admin.from("business_couriers")
+        .select("id").eq("id", previous.courier_id).eq("business_id", params.businessId)
+        .eq("is_active", true).not("courier_verified_at", "is", null).maybeSingle();
+      if (error) throw error;
+      if (previousCourier) throw new CourierReassignmentError("Заказ уже закреплён за активным курьером.");
+    }
   }
 
   const ranked = await rankCouriersForOrder({
@@ -411,42 +435,57 @@ export async function assignOwnCourierToOrder(params: {
   );
   const nowIso = new Date().toISOString();
 
-  const { data: created, error: insErr } = await admin
-    .from("deliveries")
-    .insert({
-      order_id: ranked.order.id,
-      business_id: ranked.business.id,
-      provider: "own_courier",
-      status: "request_sent",
-      provider_price: 0,
-      courier_id: courier.id,
-      courier_name: courier.name,
-      courier_phone: courier.phone,
-      courier_payout: payout,
-      pickup_address: ranked.pickup.address,
-      pickup_lat: ranked.pickup.lat,
-      pickup_lng: ranked.pickup.lng,
-      dropoff_address: ranked.dropoff.address,
-      dropoff_lat: ranked.dropoff.lat,
-      dropoff_lng: ranked.dropoff.lng,
-      distance_km: ranked.tripDistanceKm,
-      eta_minutes: eta,
-      assigned_at: nowIso,
-    })
-    .select("*")
-    .single();
+  const pickedUp = previous?.status === "picked_up";
+  const status = pickedUp ? "picked_up" : "request_sent";
+  const assignment = {
+    courier_id: courier.id,
+    courier_name: courier.name,
+    courier_phone: courier.phone,
+    courier_payout: payout,
+    assigned_at: nowIso,
+    updated_at: nowIso,
+    status,
+  };
 
-  if (insErr || !created) {
-    throw new Error(insErr?.message || "Не удалось назначить курьера.");
+  const save = previous
+    ? admin.from("deliveries").update({
+        ...assignment,
+        ...(pickedUp ? {} : { accepted_at: null, picked_up_at: null }),
+      })
+        .eq("id", previous.id).eq("business_id", params.businessId).eq("order_id", params.orderId)
+        .eq("provider", "own_courier").eq("status", previous.status)
+        .filter("courier_id", previous.courier_id === null ? "is" : "eq", previous.courier_id)
+    : admin.from("deliveries").insert({
+        ...assignment,
+        order_id: ranked.order.id,
+        business_id: ranked.business.id,
+        provider: "own_courier",
+        provider_price: 0,
+        pickup_address: ranked.pickup.address,
+        pickup_lat: ranked.pickup.lat,
+        pickup_lng: ranked.pickup.lng,
+        dropoff_address: ranked.dropoff.address,
+        dropoff_lat: ranked.dropoff.lat,
+        dropoff_lng: ranked.dropoff.lng,
+        distance_km: ranked.tripDistanceKm,
+        eta_minutes: eta,
+      });
+  const { data: created, error: insErr } = await save.select("*").maybeSingle();
+
+  if (insErr) throw insErr;
+  if (!created) {
+    throw new CourierReassignmentError("Назначение изменилось. Обновите диспетчерскую и проверьте доставку.");
   }
 
   await admin.from("delivery_events").insert({
     delivery_id: created.id,
-    event_type: params.autoPick ? "own_courier_auto_assigned" : "own_courier_assigned",
-    status_to: "request_sent",
+    event_type: previous ? "own_courier_reassigned" : params.autoPick ? "own_courier_auto_assigned" : "own_courier_assigned",
+    status_from: previous?.status,
+    status_to: status,
     payload: {
       courierId: courier.id,
       courierName: courier.name,
+      previousCourierId: previous?.courier_id,
       payout,
       distanceKm: ranked.tripDistanceKm,
     },
@@ -470,21 +509,21 @@ export async function assignOwnCourierToOrder(params: {
           })`;
 
     const msg = [
-      `🛵 <b>Новый заказ на доставку · ${ranked.order.order_code}</b>`,
+      `🛵 <b>${previous ? "Доставка переназначена" : "Новый заказ на доставку"} · ${ranked.order.order_code}</b>`,
       `Компания: <b>${ranked.business.name}</b> (${ranked.cityName})`,
       ``,
-      `🏪 <b>Забрать:</b> ${ranked.pickup.address}`,
-      `📍 <b>Отвезти:</b> ${ranked.dropoff.address}`,
+      `🏪 <b>Забрать:</b> ${created.pickup_address}`,
+      `📍 <b>Отвезти:</b> ${created.dropoff_address}`,
       `👤 Клиент: ${ranked.order.client_name} • ${ranked.order.client_phone}`,
       payLine,
-      `📏 Маршрут: ~${ranked.tripDistanceKm} км (${eta} мин) • Выплата: <b>${fmt(payout)} ₸</b>`,
+      `📏 Маршрут: ~${created.distance_km ?? ranked.tripDistanceKm} км (${created.eta_minutes ?? eta} мин) • Выплата: <b>${fmt(payout)} ₸</b>`,
     ].join("\n");
 
     const inlineKeyboard: Record<string, unknown>[][] = [
       [
         {
-          text: "✅ Принять заказ",
-          callback_data: `courier_act:accept:${created.id}`,
+          text: pickedUp ? "🏁 Передал покупателю" : "✅ Принять заказ",
+          callback_data: `courier_act:${pickedUp ? "deliver" : "accept"}:${created.id}`,
         },
       ],
     ];

@@ -7,12 +7,16 @@ export function getCourierBotToken(): string {
   return courier && courier !== notifications && courier !== general ? courier : "";
 }
 
-export function verifyCourierWebhook(header: string | null): boolean {
-  const expected = process.env.TELEGRAM_COURIER_WEBHOOK_SECRET?.trim() || "";
+export function verifyTelegramWebhookSecret(header: string | null, secret: string | undefined): boolean {
+  const expected = secret?.trim() || "";
   const valid = /^[A-Za-z0-9_-]{1,256}$/;
   if (!valid.test(expected) || !header || !valid.test(header)) return false;
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(expected), digest(header));
+}
+
+export function verifyCourierWebhook(header: string | null): boolean {
+  return verifyTelegramWebhookSecret(header, process.env.TELEGRAM_COURIER_WEBHOOK_SECRET);
 }
 
 export function privateTelegramActor(

@@ -3,8 +3,10 @@ import crypto from "crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   assignOwnCourierToOrder,
+  CourierReassignmentError,
   sendCourierBotMessage,
   rankCouriersForOrder,
+  reassignableCourierStatuses,
 } from "@/lib/courierDispatch";
 import { geocodeAddressInCity, getCityGeoPreset } from "@/lib/kzGeo";
 
@@ -78,7 +80,7 @@ export async function GET(req: NextRequest) {
     }
 
     const { admin, business } = owned;
-    const [couriersRes, deliveriesRes, deliveryOrdersRes] = await Promise.all([
+    const [couriersRes, deliveriesRes, activeOwnRes, deliveryOrdersRes] = await Promise.all([
       admin
         .from("business_couriers")
         .select(courierFields)
@@ -91,6 +93,13 @@ export async function GET(req: NextRequest) {
         .order("created_at", { ascending: false })
         .limit(150),
       admin
+        .from("deliveries")
+        .select("*")
+        .eq("business_id", business.id)
+        .eq("provider", "own_courier")
+        .in("status", reassignableCourierStatuses)
+        .order("updated_at", { ascending: false }),
+      admin
         .from("orders")
         .select(
           "id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at"
@@ -102,8 +111,16 @@ export async function GET(req: NextRequest) {
         .limit(60),
     ]);
 
-    if (couriersRes.error) throw couriersRes.error;
-    const allDeliveries = deliveriesRes.data || [];
+    const readError = couriersRes.error || deliveriesRes.error || activeOwnRes.error || deliveryOrdersRes.error;
+    if (readError) throw readError;
+    const allDeliveries = Array.from(new Map(
+      [...(deliveriesRes.data || []), ...(activeOwnRes.data || [])].map(d => [d.id, d])
+    ).values());
+    const activeCouriers = new Set((couriersRes.data || [])
+      .filter(c => c.is_active && c.courier_verified_at).map(c => c.id));
+    const needsReassignment = (activeOwnRes.data || []).filter(
+      d => !d.courier_id || !activeCouriers.has(d.courier_id)
+    );
     const ownDeliveries = allDeliveries.filter(
       (d: { provider?: string }) => d.provider === "own_courier"
     );
@@ -122,31 +139,24 @@ export async function GET(req: NextRequest) {
       new Set(allDeliveries.map((d: { order_id?: string }) => d.order_id).filter(Boolean))
     );
 
-    let ordersMap: Record<
-      string,
-      {
-        order_code: string;
-        client_name: string;
-        client_phone: string;
-        total_price: number;
-        payment_method: string;
-        payment_status: string;
-      }
-    > = {};
-
-    if (orderIds.length > 0) {
-      const { data: ords } = await admin
-        .from("orders")
-        .select("id, order_code, client_name, client_phone, total_price, payment_method, payment_status")
-        .in("id", orderIds);
-      for (const o of ords || []) {
-        ordersMap[o.id] = o;
-      }
-    }
+    const { data: relatedOrders, error: relatedError } = orderIds.length
+      ? await admin.from("orders")
+          .select("id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at")
+          .eq("business_id", business.id)
+          .in("id", orderIds)
+      : { data: [], error: null };
+    if (relatedError) throw relatedError;
+    const ordersMap = new Map((relatedOrders || []).map(order => [order.id, order]));
+    const reassignments = needsReassignment.flatMap(delivery => {
+      const order = ordersMap.get(delivery.order_id);
+      return order ? [{
+        ...order, reassignDeliveryId: delivery.id, handoffRequired: delivery.status === "picked_up",
+      }] : [];
+    });
 
     const enrichedOwnDeliveries = ownDeliveries.map((d: Record<string, unknown>) => ({
       ...d,
-      order: ordersMap[String(d.order_id || "")] || null,
+      order: ordersMap.get(String(d.order_id || "")) || null,
     }));
 
     return NextResponse.json({
@@ -167,7 +177,7 @@ export async function GET(req: NextRequest) {
       },
       couriers: (couriersRes.data || []).map(courierView),
       deliveries: enrichedOwnDeliveries,
-      pendingOrders,
+      pendingOrders: [...reassignments, ...pendingOrders],
     });
   } catch (err) {
     return NextResponse.json(
@@ -211,8 +221,9 @@ export async function POST(req: NextRequest) {
     if (action === "assign_order") {
       const orderId = String(body?.orderId || "").trim();
       const courierId = String(body?.courierId || "").trim() || undefined;
+      const reassignDeliveryId = String(body?.reassignDeliveryId || "").trim() || undefined;
       const autoPick = Boolean(body?.autoPick) || !courierId;
-      if (!orderId) {
+      if (!courierUuid.test(orderId) || (reassignDeliveryId && !courierUuid.test(reassignDeliveryId))) {
         return NextResponse.json({ error: "Укажите заказ" }, { status: 400 });
       }
       const res = await assignOwnCourierToOrder({
@@ -220,6 +231,8 @@ export async function POST(req: NextRequest) {
         orderId,
         courierId,
         autoPick,
+        reassignDeliveryId,
+        confirmHandoff: body?.confirmHandoff === true,
       });
       return NextResponse.json({ ok: true, ...res });
     }
@@ -352,6 +365,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ ok: true, courier: courierView(created), invitation: invitation.link }, { headers: { "Cache-Control": "no-store" } });
   } catch (err) {
+    if (err instanceof CourierReassignmentError) {
+      return NextResponse.json({ error: err.message }, { status: 409 });
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Ошибка операции с курьером" },
       { status: 500 }
