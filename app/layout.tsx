@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Onest } from "next/font/google";
+import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
 import "./globals.css";
 
 const onest = Onest({
@@ -9,34 +10,39 @@ const onest = Onest({
   display: "swap",
 });
 
-export const metadata: Metadata = {
-  title: {
-    default: "TIYIN OS",
-    template: "%s",
-  },
-  description: "Платформа витрин, онлайн-оплат, доставки и чатов для бизнеса",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-  },
-};
-
 export const viewport: Viewport = {
-  themeColor: "#111827",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  userScalable: false,
   viewportFit: "cover",
+  themeColor: "#ffffff",
+};
+
+export const metadata: Metadata = {
+  title: "TIYIN OS — Прямой доступ к компаниям и сервисам",
+  description:
+    "Найдите нужную компанию в вашем городе, откройте каталог и общайтесь с ИИ-ассистентом. Бизнесам — личный кабинет, витрина по QR и база клиентов.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "TIYIN OS",
+  },
+  manifest: "/manifest.webmanifest",
+  formatDetection: {
+    telephone: false,
+  },
 };
 
 export default function RootLayout({
   children,
-}: {
+}: Readonly<{
   children: React.ReactNode;
-}) {
+}>) {
   return (
     <html lang="ru" className={onest.variable}>
-      <body className="font-sans antialiased bg-[#F5F5F7] text-[#1D1D1F] selection:bg-[#0071E3]/15 selection:text-[#0071E3]">
+      <body className={onest.className}>
+        <TelegramMiniAppInit />
         {children}
       </body>
     </html>

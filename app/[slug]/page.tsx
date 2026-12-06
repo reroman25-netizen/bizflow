@@ -60,7 +60,7 @@ import {
 } from "@/lib/types";
 import { formatKZT, formatDate, cleanPhoneForWa, cleanTelegramHandle } from "@/lib/format";
 import { BrandLogo } from "@/components/BrandLogo";
-import { StorePwaInstall } from "@/components/StorePwaInstall";
+import { PwaInstallButton } from "@/components/PwaInstallButton";
 import { LiveTrackingEmbed } from "@/components/LiveTrackingEmbed";
 import { LiveTrackingView } from "@/components/LiveTrackingView";
 import { CATEGORY_PRESETS, CategoryPreset } from "@/lib/categoryPresets";
@@ -739,11 +739,15 @@ export default function BusinessStorefrontPage() {
     return () => window.clearInterval(t);
   }, [business?.id, chatSessionId, chatOpen, syncStorefrontChat]);
 
+  // Синхронизируем manifest, иконку и название PWA-приложения конкретно под этот магазин
   useEffect(() => {
     if (typeof document === "undefined" || !business?.slug) return;
-    const fullName = (business.name || "").trim();
-    const shortName = (business.pwa_short_name || fullName || "Магазин").trim();
-    document.title = fullName || shortName;
+    const appTitle = (business.pwa_short_name || business.name || "Магазин").trim();
+    const manifestHref = `/api/manifest/${encodeURIComponent(business.slug)}`;
+    const iconHref = `/api/manifest/${encodeURIComponent(business.slug)}/icon`;
+
+    const fullStoreTitle = (business.name || appTitle).trim();
+    document.title = fullStoreTitle;
 
     let manifestLink = document.querySelector('link[rel="manifest"]') as HTMLLinkElement | null;
     if (!manifestLink) {
@@ -751,7 +755,7 @@ export default function BusinessStorefrontPage() {
       manifestLink.rel = "manifest";
       document.head.appendChild(manifestLink);
     }
-    manifestLink.href = `/api/store-pwa/${encodeURIComponent(business.slug)}/manifest`;
+    manifestLink.href = manifestHref;
 
     let appleIcon = document.querySelector('link[rel="apple-touch-icon"]') as HTMLLinkElement | null;
     if (!appleIcon) {
@@ -759,7 +763,7 @@ export default function BusinessStorefrontPage() {
       appleIcon.rel = "apple-touch-icon";
       document.head.appendChild(appleIcon);
     }
-    appleIcon.href = `/api/store-pwa/${encodeURIComponent(business.slug)}/icon`;
+    appleIcon.href = iconHref;
 
     let appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]') as HTMLMetaElement | null;
     if (!appleTitle) {
@@ -767,7 +771,12 @@ export default function BusinessStorefrontPage() {
       appleTitle.name = "apple-mobile-web-app-title";
       document.head.appendChild(appleTitle);
     }
-    appleTitle.content = shortName;
+    appleTitle.content = appTitle;
+    try {
+      window.localStorage.setItem("tiyin_last_storefront_slug", business.slug);
+    } catch {
+      // ignore
+    }
   }, [business?.slug, business?.pwa_short_name, business?.name]);
 
   useEffect(() => {
@@ -1819,13 +1828,11 @@ export default function BusinessStorefrontPage() {
           <div className="pt-3 space-y-4">
             {/* PWA INSTALL BANNER (AUTO-HIDES IF ALREADY INSTALLED) */}
             {business.pwa_enabled !== false && (
-              <StorePwaInstall
-                slug={business.slug}
-                businessName={business.name}
-                shortName={business.pwa_short_name}
+              <PwaInstallButton
+                businessName={business.pwa_short_name || business.name}
                 logoUrl={business.logo_url}
+                pwaEnabled={true}
                 brandColor={brandColor}
-                enabled={true}
                 variant="banner"
               />
             )}
@@ -3055,13 +3062,11 @@ export default function BusinessStorefrontPage() {
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Приложение на телефон
                   </div>
-                  <StorePwaInstall
-                    slug={business.slug}
-                    businessName={business.name}
-                    shortName={business.pwa_short_name}
+                  <PwaInstallButton
+                    businessName={business.pwa_short_name || business.name}
                     logoUrl={business.logo_url}
+                    pwaEnabled={true}
                     brandColor={brandColor}
-                    enabled={true}
                     variant="card"
                   />
                 </div>

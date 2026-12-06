@@ -4,18 +4,14 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  req: NextRequest,
-  context?: { params?: Promise<{ slug?: string }> }
+  _req: NextRequest,
+  context: { params: Promise<{ slug: string }> }
 ) {
-  const resolvedParams = context?.params ? await context.params : {};
-  const fromPath = decodeURIComponent(resolvedParams?.slug || "").trim();
-  const fromQuery = decodeURIComponent(
-    new URL(req.url).searchParams.get("slug") || ""
-  ).trim();
-  const slug = (fromPath || fromQuery).replace(/^\/+|\/+$/g, "");
+  const { slug: rawSlug } = await context.params;
+  const slug = decodeURIComponent(rawSlug || "").trim();
 
-  let name = "Витрина";
-  let shortName = "Витрина";
+  let name = "TIYIN Магазин";
+  let shortName = "Магазин";
   let description = "Онлайн-витрина магазина";
   let themeColor = "#111827";
 
@@ -29,10 +25,10 @@ export async function GET(
         .maybeSingle();
 
       if (biz) {
-        const rawName = String(biz.name || "").trim();
-        const rawShort = String(biz.pwa_short_name || "").trim();
-        if (rawName) name = rawName;
-        shortName = (rawShort || rawName || "Витрина").slice(0, 12);
+        name = String(biz.name || name).trim();
+        shortName = (
+          String(biz.pwa_short_name || "").trim() || name
+        ).slice(0, 12);
         description = String(biz.tagline || "").trim() || description;
         themeColor = String(biz.brand_color || "").trim() || themeColor;
       }
@@ -41,12 +37,13 @@ export async function GET(
     }
   }
 
-  const startUrl = slug ? `/${encodeURIComponent(slug)}?pwa_store=${encodeURIComponent(slug)}` : "/";
+  const startUrl = slug ? `/${encodeURIComponent(slug)}` : "/";
   const iconUrl = slug
     ? `/api/manifest/${encodeURIComponent(slug)}/icon`
     : "/tiyin-mark-light.png";
 
   const manifest = {
+    id: startUrl,
     name,
     short_name: shortName,
     description,

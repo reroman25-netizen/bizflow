@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 
 export const dynamic = "force-dynamic";
 
-async function loadStorefrontMeta(slug: string) {
+async function getStoreMeta(slug: string) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
   const key =
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
@@ -17,7 +17,7 @@ async function loadStorefrontMeta(slug: string) {
     });
     const { data } = await supabase
       .from("businesses")
-      .select("name, pwa_short_name, tagline")
+      .select("name, pwa_short_name, tagline, logo_url, brand_color, pwa_enabled")
       .eq("slug", slug)
       .maybeSingle();
     return data;
@@ -33,20 +33,21 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const cleanSlug = decodeURIComponent(slug || "").trim();
-  const biz = await loadStorefrontMeta(cleanSlug);
+  const biz = await getStoreMeta(cleanSlug);
 
   const fullName = (biz?.name || "").trim();
   const shortName = (biz?.pwa_short_name || "").trim();
-  const appTitle = shortName || fullName || "Магазин";
-  const description = (biz?.tagline || "").trim() || "Онлайн-витрина";
-  const iconUrl = `/api/store-pwa/${encodeURIComponent(cleanSlug)}/icon`;
+  const appTitle = shortName || fullName || "Витрина";
+  const description =
+    (biz?.tagline || "").trim() || `Онлайн-витрина ${fullName || appTitle}`;
+  const iconUrl = `/api/manifest/${encodeURIComponent(cleanSlug)}/icon`;
 
   return {
     title: {
       absolute: fullName || appTitle,
     },
     description,
-    manifest: `/api/store-pwa/${encodeURIComponent(cleanSlug)}/manifest`,
+    manifest: `/api/manifest/${encodeURIComponent(cleanSlug)}`,
     appleWebApp: {
       capable: true,
       title: appTitle,
