@@ -1,0 +1,27 @@
+services:
+  auditor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    expose:
+      - "8090"
+    environment:
+      AUDITOR_TOKEN_SHA256: ${AUDITOR_TOKEN_SHA256:?Set the HTTP token digest in Coolify}
+      AUDITOR_DATABASE_URL: ${AUDITOR_DATABASE_URL:?Set the private PostgreSQL URI in Coolify}
+    networks:
+      - default
+      - supabase
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 64
+    restart: unless-stopped
+
+networks:
+  supabase:
+    external: true
+    name: ${SUPABASE_NETWORK:?Set the existing Docker network name in Coolify}
