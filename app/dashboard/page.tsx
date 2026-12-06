@@ -53,7 +53,6 @@ import {
   VolumeX,
   Smartphone,
   Gift,
-  MessageCircle,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -81,7 +80,6 @@ import {
 import { BrandLogo } from "@/components/BrandLogo";
 import { TiyinLogo } from "@/components/ui/TiyinLogo";
 import { TiyinAiCenter } from "@/components/TiyinAiCenter";
-import { BusinessMessenger } from "@/components/BusinessMessenger";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
 import { TelegramAuthButton } from "@/components/TelegramAuthButton";
 import { VisualStorefrontEditor } from "@/components/VisualStorefrontEditor";
@@ -96,8 +94,8 @@ import {
   extractDominantColorFromUrl,
 } from "@/lib/brandColor";
 
-type MainTab = "home" | "orders" | "chats" | "catalog" | "settings";
-type SettingsSection = "menu" | "ai" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share";
+type MainTab = "home" | "orders" | "ai" | "catalog" | "settings";
+type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share";
 
 const SOURCE_LABELS: Record<string, { label: string; className: string }> = {
   web: { label: "Витрина", className: "bg-slate-100 text-slate-700" },
@@ -165,13 +163,12 @@ export default function DashboardPage() {
 
   const [activeTab, setActiveTab] = useState<MainTab>("home");
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("menu");
-  const [unreadChatsCount, setUnreadChatsCount] = useState<number>(0);
-  const [businessAiEnabled, setBusinessAiEnabled] = useState<boolean>(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
   const [ordersSubTab, setOrdersSubTab] = useState<"orders" | "clients">("orders");
   const [previewReceiptOrder, setPreviewReceiptOrder] = useState<Order | null>(null);
 
+  // Telegram order recipients (owner / managers without dashboard access)
   const [tgRecipients, setTgRecipients] = useState<TelegramOrderRecipient[]>([]);
   const [tgRecipientsLoading, setTgRecipientsLoading] = useState(false);
   const [tgRecipientsSaving, setTgRecipientsSaving] = useState(false);
@@ -181,6 +178,7 @@ export default function DashboardPage() {
   const [tgRecError, setTgRecError] = useState("");
   const [testingChatId, setTestingChatId] = useState<string | null>(null);
 
+  // Bank API Payment Settings (Halyk ePay & Freedom Pay)
   const [halykApiEnabled, setHalykApiEnabled] = useState(false);
   const [halykClientId, setHalykClientId] = useState("");
   const [halykClientSecret, setHalykClientSecret] = useState("");
@@ -198,6 +196,7 @@ export default function DashboardPage() {
 
   const [savingPayments, setSavingPayments] = useState(false);
 
+  // Cashback & Loyalty settings
   const [cashbackEnabled, setCashbackEnabled] = useState(false);
   const [cashbackPercent, setCashbackPercent] = useState("5");
   const [cashbackMaxRedeem, setCashbackMaxRedeem] = useState(50);
@@ -205,6 +204,7 @@ export default function DashboardPage() {
   const [cashbackExpireDays, setCashbackExpireDays] = useState<number | null>(null);
   const [savingCashback, setSavingCashback] = useState(false);
 
+  // Client Bonus History & Manual Adjustment Modal
   const [bonusModalClient, setBonusModalClient] = useState<(ClientRecord & { bonus_balance?: number }) | null>(null);
   const [bonusModalMode, setBonusModalMode] = useState<"add" | "deduct">("add");
   const [bonusModalAmount, setBonusModalAmount] = useState("500");
@@ -222,6 +222,7 @@ export default function DashboardPage() {
   const [copied, setCopied] = useState(false);
   const [copiedLinkCode, setCopiedLinkCode] = useState<string | null>(null);
 
+  // Tracking links & traffic flow analytics
   const [trackingLinks, setTrackingLinks] = useState<
     { id: string; label: string; code: string; created_at: string }[]
   >([]);
@@ -237,9 +238,11 @@ export default function DashboardPage() {
   const [creatingTrackLink, setCreatingTrackLink] = useState(false);
   const [trackLinkError, setTrackLinkError] = useState("");
 
+  // Orders archive toggle (latest 10 shown in main list, older in archive)
   const [showOrdersArchive, setShowOrdersArchive] = useState(false);
   const [copiedInvoiceCode, setCopiedInvoiceCode] = useState<string | null>(null);
 
+  // Invoice slide customization settings (stored on businesses)
   const [invShowLogo, setInvShowLogo] = useState(true);
   const [invShowAddress, setInvShowAddress] = useState(true);
   const [invShowContacts, setInvShowContacts] = useState(true);
@@ -250,6 +253,7 @@ export default function DashboardPage() {
   const [invShowHalyk, setInvShowHalyk] = useState(true);
   const [invShowFreedom, setInvShowFreedom] = useState(true);
 
+  // Create invoice modal
   const [invoiceModalOpen, setInvoiceModalOpen] = useState(false);
   const [newInvoiceTitle, setNewInvoiceTitle] = useState("");
   const [newInvoiceAmount, setNewInvoiceAmount] = useState("");
@@ -263,6 +267,7 @@ export default function DashboardPage() {
     amount: number;
   } | null>(null);
 
+  // Live sound & PWA Web Push notifications
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [liveAlertBanner, setLiveAlertBanner] = useState<{
     badge: string;
@@ -301,6 +306,7 @@ export default function DashboardPage() {
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingProdImg, setUploadingProdImg] = useState(false);
 
+  // First-time business creation form
   const [createName, setCreateName] = useState("");
   const [createSlug, setCreateSlug] = useState("");
   const [createCity, setCreateCity] = useState("Алматы");
@@ -312,6 +318,7 @@ export default function DashboardPage() {
   const [createError, setCreateError] = useState("");
   const [creating, setCreating] = useState(false);
 
+  // New product form
   const [newProdName, setNewProdName] = useState("");
   const [newProdPrice, setNewProdPrice] = useState("");
   const [newProdCategory, setNewProdCategory] = useState("Основное");
@@ -451,14 +458,9 @@ export default function DashboardPage() {
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
       const urlTab = new URLSearchParams(window.location.search).get("tab");
-      if (urlTab === "ai") {
-        setActiveTab("settings");
-        setSettingsSection("ai");
-      } else {
-        const allowedTabs: MainTab[] = ["home", "orders", "chats", "catalog", "settings"];
-        if (urlTab && allowedTabs.includes(urlTab as MainTab)) {
-          setActiveTab(urlTab as MainTab);
-        }
+      const allowedTabs: MainTab[] = ["home", "orders", "ai", "catalog", "settings"];
+      if (urlTab && allowedTabs.includes(urlTab as MainTab)) {
+        setActiveTab(urlTab as MainTab);
       }
     }
 
@@ -472,6 +474,7 @@ export default function DashboardPage() {
         return;
       }
 
+      // Проверяем, что сессия реально живая на сервере (иначе авто-сброс)
       const { data: verifiedUserData, error: verifiedUserErr } =
         await supabase.auth.getUser();
 
@@ -549,35 +552,6 @@ export default function DashboardPage() {
     init();
   }, [router, loadBusinessData]);
 
-  // Background polling for unread chat messages badge on center tab
-  useEffect(() => {
-    if (!accessToken || !business?.id) return;
-    const checkChatsUnread = async () => {
-      try {
-        const res = await fetch("/api/messenger", {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          cache: "no-store",
-        });
-        const json = await res.json();
-        if (res.ok && json.ok) {
-          setUnreadChatsCount(Number(json.totalUnread || 0));
-          if (typeof json.aiEnabled === "boolean") {
-            setBusinessAiEnabled(json.aiEnabled);
-          }
-        }
-      } catch {
-        // ignore
-      }
-    };
-    checkChatsUnread();
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
-        checkChatsUnread();
-      }
-    }, 15000);
-    return () => window.clearInterval(interval);
-  }, [accessToken, business?.id]);
-
   const playOrderChime = useCallback((force = false) => {
     if (!force && !soundEnabledRef.current) return;
     if (typeof window === "undefined") return;
@@ -595,7 +569,7 @@ export default function DashboardPage() {
         ctx.resume().catch(() => {});
       }
       const now = ctx.currentTime;
-      const notes = [1046.5, 1318.51];
+      const notes = [1046.5, 1318.51]; // C6 -> E6 clean Apple-style two-tone chime
       notes.forEach((freq, idx) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -614,6 +588,7 @@ export default function DashboardPage() {
     }
   }, []);
 
+  // Unlock AudioContext on first tap/click + restore saved sound setting
   useEffect(() => {
     if (typeof window === "undefined") return;
     const savedSound = window.localStorage.getItem("tiyin_order_sound");
@@ -647,6 +622,7 @@ export default function DashboardPage() {
     };
   }, []);
 
+  // Initialize PWA Service Worker & Web Push subscription state
   const loadPushSettings = useCallback(async (tokenStr: string) => {
     if (!tokenStr || typeof window === "undefined") return;
     try {
@@ -723,6 +699,7 @@ export default function DashboardPage() {
     }
   }, [playOrderChime, userId, loadBusinessData]);
 
+  // Auto-hide floating top notification banner after 12 seconds
   useEffect(() => {
     if (!liveAlertBanner) return;
     const t = window.setTimeout(() => {
@@ -767,6 +744,7 @@ export default function DashboardPage() {
     }
   }, [accessToken, business?.id, loadPushSettings]);
 
+  // Live Orders & Payments sync (Supabase Realtime + 15s background check + sound chime + banner)
   useEffect(() => {
     if (!business?.id) return;
     const supabase = getSupabaseClient();
@@ -1133,6 +1111,42 @@ export default function DashboardPage() {
     }
   };
 
+  const handleUploadCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !business) return;
+    setUploadError("");
+    setUploadingCover(true);
+    const res = await uploadBusinessMedia({
+      businessId: business.id,
+      folder: "covers",
+      file,
+    });
+    setUploadingCover(false);
+    e.target.value = "";
+
+    if (res.error || !res.url) {
+      setUploadError(res.error || "Ошибка загрузки обложки.");
+      return;
+    }
+
+    const updated = { ...business, cover_url: res.url };
+    setBusiness(updated);
+    const supabase = getSupabaseClient();
+    await supabase
+      .from("businesses")
+      .update({ cover_url: res.url })
+      .eq("id", business.id);
+    showNotice("Обложка витрины обновлена!");
+  };
+
+  const handleRemoveCover = async () => {
+    if (!business) return;
+    setBusiness({ ...business, cover_url: "" });
+    const supabase = getSupabaseClient();
+    await supabase.from("businesses").update({ cover_url: "" }).eq("id", business.id);
+    showNotice("Установлена стандартная обложка TIYIN.");
+  };
+
   const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file || !business) return;
@@ -1238,6 +1252,108 @@ export default function DashboardPage() {
           ? "Включён шаблон «Услуги и запись»!"
           : "Включён шаблон «Магазин / Еда»!"
       );
+    }
+  };
+
+  const handleUploadProductPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !business) return;
+    setUploadError("");
+    setUploadingProdImg(true);
+    const res = await uploadBusinessMedia({
+      businessId: business.id,
+      folder: "products",
+      file,
+    });
+    setUploadingProdImg(false);
+    e.target.value = "";
+
+    if (res.error || !res.url) {
+      setUploadError(res.error || "Ошибка загрузки фото товара.");
+      return;
+    }
+    setNewProdImageUrl(res.url);
+  };
+
+  const handleUploadGalleryPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !business) return;
+    if (newProdGallery.length >= 4) {
+      setUploadError("Можно добавить до 4 дополнительных фото.");
+      return;
+    }
+    setUploadError("");
+    setUploadingProdImg(true);
+    const res = await uploadBusinessMedia({
+      businessId: business.id,
+      folder: "products",
+      file,
+    });
+    setUploadingProdImg(false);
+    e.target.value = "";
+
+    if (res.error || !res.url) {
+      setUploadError(res.error || "Ошибка загрузки дополнительного фото.");
+      return;
+    }
+    setNewProdGallery((prev) => [...prev, res.url!]);
+  };
+
+  const handleAddProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!business) return;
+    const priceNum = parseInt(newProdPrice, 10);
+    if (!newProdName.trim() || isNaN(priceNum) || priceNum < 0) return;
+
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("products")
+      .insert({
+        business_id: business.id,
+        name: newProdName.trim(),
+        price: priceNum,
+        category: newProdCategory.trim() || "Основное",
+        description: newProdDesc.trim(),
+        item_type: newProdType,
+        duration_label: newProdDuration.trim(),
+        image_url: newProdImageUrl.trim(),
+        gallery_urls: newProdGallery,
+        is_available: true,
+      })
+      .select()
+      .single();
+
+    if (!error && data) {
+      setProducts((prev) => [data as Product, ...prev]);
+      setNewProdName("");
+      setNewProdPrice("");
+      setNewProdDesc("");
+      setNewProdDuration("");
+      setNewProdImageUrl("");
+      setNewProdGallery([]);
+      setAddProductOpen(false);
+      showNotice("Позиция добавлена в каталог.");
+    }
+  };
+
+  const toggleProduct = async (prod: Product) => {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase
+      .from("products")
+      .update({ is_available: !prod.is_available })
+      .eq("id", prod.id);
+    if (!error) {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === prod.id ? { ...p, is_available: !p.is_available } : p))
+      );
+    }
+  };
+
+  const deleteProduct = async (id: string) => {
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.from("products").delete().eq("id", id);
+    if (!error) {
+      setProducts((prev) => prev.filter((p) => p.id !== id));
     }
   };
 
@@ -2122,7 +2238,6 @@ export default function DashboardPage() {
       business.instagram?.trim()
   );
 
-  // Center navigation slot is now "Чаты" (Business Messenger), and TIYIN AI lives inside "Настройки"
   const navItems: {
     id: MainTab;
     label: string;
@@ -2136,12 +2251,7 @@ export default function DashboardPage() {
       icon: <ShoppingBag className="w-5 h-5" />,
       badge: newOrdersCount > 0 ? newOrdersCount : undefined,
     },
-    {
-      id: "chats",
-      label: "Чаты",
-      icon: <MessageCircle className="w-5 h-5" />,
-      badge: unreadChatsCount > 0 ? unreadChatsCount : undefined,
-    },
+    { id: "ai", label: "TIYIN AI", icon: <Sparkles className="w-5 h-5" /> },
     { id: "catalog", label: "Каталог", icon: <Package className="w-5 h-5" /> },
     { id: "settings", label: "Настройки", icon: <Settings className="w-5 h-5" /> },
   ];
@@ -2157,7 +2267,7 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex flex-col md:flex-row">
       <TelegramMiniAppInit />
-      {/* DESKTOP COLLAPSIBLE ICON-RAIL SIDEBAR */}
+      {/* DESKTOP COLLAPSIBLE ICON-RAIL SIDEBAR (APPLE CLASSIC) */}
       <aside
         className={`hidden md:flex md:flex-col bg-[#FBFBFD] border-r border-[#E5E5EA] sticky top-0 h-screen justify-between shrink-0 transition-all duration-200 ${
           sidebarExpanded ? "w-64" : "w-20"
@@ -2218,7 +2328,7 @@ export default function DashboardPage() {
                   } ${
                     active
                       ? "bg-[#1D1D1F] text-white"
-                      : item.id === "chats"
+                      : item.id === "ai"
                       ? "text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.13]"
                       : "text-[#424245] hover:bg-[#E5E5EA]/60 hover:text-[#1D1D1F]"
                   }`}
@@ -2281,10 +2391,14 @@ export default function DashboardPage() {
         </div>
       </aside>
 
-      {/* MOBILE TOP APP BAR */}
+      {/* MOBILE TOP APP BAR (APPLE FROSTED HEADER) */}
       <header className="md:hidden bg-white/85 backdrop-blur-xl border-b border-[#E5E5EA] px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Link href="/" aria-label="TIYIN OS" className="shrink-0 tiyin-press">
+          <Link
+            href="/"
+            aria-label="TIYIN OS"
+            className="shrink-0 tiyin-press"
+          >
             <TiyinLogo variant="icon" size="sm" />
           </Link>
           <div className="min-w-0">
@@ -2302,12 +2416,16 @@ export default function DashboardPage() {
             type="button"
             onClick={handleToggleSound}
             title={soundEnabled ? "Звук уведомлений включён" : "Звук уведомлений выключен"}
-            className="p-2 rounded-full border bg-[#F5F5F7] border-[#E5E5EA] text-[#1D1D1F] transition tiyin-press"
+            className={`p-2 rounded-full border transition tiyin-press ${
+              soundEnabled
+                ? "bg-[#F5F5F7] border-[#E5E5EA] text-[#1D1D1F]"
+                : "bg-[#F5F5F7] border-[#E5E5EA] text-[#86868B]"
+            }`}
           >
             {soundEnabled ? (
               <Volume2 className="w-3.5 h-3.5 text-[#0071E3]" />
             ) : (
-              <VolumeX className="w-3.5 h-3.5 text-[#86868B]" />
+              <VolumeX className="w-3.5 h-3.5" />
             )}
           </button>
 
@@ -2331,7 +2449,7 @@ export default function DashboardPage() {
         </div>
       </header>
 
-      {/* FLOATING TOP HEADS-UP NOTIFICATION BANNER */}
+      {/* FLOATING WHATSAPP / iOS-STYLE TOP HEADS-UP NOTIFICATION BANNER */}
       {liveAlertBanner && (
         <div
           style={{ top: "max(12px, env(safe-area-inset-top))" }}
@@ -2397,6 +2515,7 @@ export default function DashboardPage() {
 
       {/* MAIN CONTENT AREA */}
       <main className="flex-1 w-full max-w-4xl mx-auto px-4 pt-5 pb-28 md:py-8 md:px-8">
+
         {saveNotice && (
           <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-4 py-3 rounded-2xl flex items-center gap-2 shadow-sm">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -2447,7 +2566,7 @@ export default function DashboardPage() {
                 </a>
               </div>
             )}
-
+            {/* CLASSIC APPLE REVENUE & KPI CARD */}
             <div className="bg-white rounded-[20px] p-5 sm:p-6 border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-5">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -2483,17 +2602,15 @@ export default function DashboardPage() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveTab("chats")}
+                  onClick={() => {
+                    setActiveTab("orders");
+                    setOrdersSubTab("clients");
+                  }}
                   className="text-left bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA]/70 rounded-[14px] p-3.5 tiyin-press"
                 >
-                  <div className="text-[11px] font-medium text-[#86868B]">Чаты</div>
-                  <div className="text-[20px] font-bold text-[#1D1D1F] mt-1 flex items-center gap-1.5 tiyin-price">
-                    <span>Открыть</span>
-                    {unreadChatsCount > 0 && (
-                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-[#0071E3] text-white font-semibold">
-                        +{unreadChatsCount}
-                      </span>
-                    )}
+                  <div className="text-[11px] font-medium text-[#86868B]">Клиентов</div>
+                  <div className="text-[20px] font-bold text-[#1D1D1F] mt-1 tiyin-price">
+                    {clients.length}
                   </div>
                 </button>
 
@@ -2510,6 +2627,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
+            {/* CLASSIC APPLE QUICK ACTIONS */}
             <div className="grid grid-cols-4 gap-2.5 sm:gap-3">
               <button
                 type="button"
@@ -2542,7 +2660,7 @@ export default function DashboardPage() {
 
               <button
                 type="button"
-                onClick={() => openSettings("ai")}
+                onClick={() => setActiveTab("ai")}
                 className="bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] rounded-[16px] p-3 sm:p-3.5 flex flex-col items-center justify-center gap-2 text-center shadow-[0_1px_2px_rgba(0,0,0,0.03)] tiyin-press"
               >
                 <span className="w-10 h-10 rounded-[12px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center">
@@ -2567,9 +2685,10 @@ export default function DashboardPage() {
               </button>
             </div>
 
+            {/* CLASSIC APPLE EXECUTIVE TIYIN AI CARD (ZERO NEON) */}
             <button
               type="button"
-              onClick={() => openSettings("ai")}
+              onClick={() => setActiveTab("ai")}
               className="w-full text-left bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white rounded-[20px] p-4 sm:p-5 flex items-center justify-between gap-3.5 border border-black/10 shadow-[0_1px_2px_rgba(0,0,0,0.04)] tiyin-press"
             >
               <div className="flex items-center gap-3.5 min-w-0">
@@ -2581,16 +2700,87 @@ export default function DashboardPage() {
                     Автопилот продаж 24/7
                   </div>
                   <div className="font-semibold text-[15px] sm:text-base tracking-[-0.015em] leading-snug mt-0.5">
-                    Настройки TIYIN AI
+                    Центр TIYIN AI
                   </div>
                   <div className="text-[12px] text-white/65 mt-0.5 truncate">
-                    Промпты ассистента, автоответы в чате и Telegram-каналы
+                    Диалоги клиентов, пауза ИИ и Telegram-каналы
                   </div>
                 </div>
               </div>
               <ChevronRight className="w-4 h-4 text-white/50 shrink-0" />
             </button>
 
+            {/* CLASSIC iOS GROUPED QUICK LAUNCH CHECKLIST */}
+            {(products.length === 0 || !hasPaymentConfigured || !hasContactsConfigured) && (
+              <div className="bg-white rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#E5E5EA]/70 flex items-center justify-between gap-2">
+                  <div className="text-[15px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                    Быстрый запуск витрины
+                  </div>
+                  <span className="text-[11px] font-medium text-[#86868B]">
+                    Настройка
+                  </span>
+                </div>
+                <div className="divide-y divide-[#E5E5EA]/70">
+                  {products.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab("catalog");
+                        setAddProductOpen(true);
+                      }}
+                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                          1
+                        </span>
+                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
+                          Добавьте первые товары или услуги с фото
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
+                    </button>
+                  )}
+                  {!hasPaymentConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => openSettings("payments")}
+                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                          2
+                        </span>
+                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
+                          Подключите Kaspi Pay или Halyk Bank
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
+                    </button>
+                  )}
+                  {!hasContactsConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => openSettings("contacts")}
+                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
+                    >
+                      <span className="flex items-center gap-3 min-w-0">
+                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                          3
+                        </span>
+                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
+                          Укажите Instagram, WhatsApp или телефон
+                        </span>
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* RECENT ORDERS (APPLE CLASSIC) */}
             <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <div className="px-5 py-4 border-b border-[#E5E5EA]/70 flex items-center justify-between">
                 <h2 className="font-semibold text-[16px] text-[#1D1D1F] tracking-[-0.015em]">
@@ -2667,7 +2857,7 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 2: ORDERS + CLIENTS */}
+        {/* TAB 2: ORDERS + CLIENTS + TELEGRAM RECIPIENTS */}
         {activeTab === "orders" && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2682,6 +2872,7 @@ export default function DashboardPage() {
                 </p>
               </div>
 
+              {/* Classic Apple iOS Segmented Control */}
               <div className="relative grid grid-cols-2 p-1 rounded-[12px] bg-[#E5E5EA]/80 self-start">
                 <div
                   aria-hidden="true"
@@ -2772,6 +2963,21 @@ export default function DashboardPage() {
                   </button>
                 </div>
 
+                {showOrdersArchive && (
+                  <div className="px-4 py-2.5 rounded-[14px] bg-white border border-[#E5E5EA] flex items-center justify-between gap-2 text-xs">
+                    <span className="text-[#86868B]">
+                      Архив заказов (все заказы и счета старше последних 10)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowOrdersArchive(false)}
+                      className="font-semibold text-[#0071E3] hover:underline shrink-0"
+                    >
+                      ← К последним 10
+                    </button>
+                  </div>
+                )}
+
                 {visibleOrdersList.length === 0 ? (
                   <div className="bg-white p-8 rounded-[24px] border border-[#E9ECF1] text-center text-sm text-[#858B98] font-medium shadow-tiyin-card">
                     {showOrdersArchive
@@ -2806,11 +3012,33 @@ export default function DashboardPage() {
                                 {payStatus === "paid" && (
                                   <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
                                     Оплачено
+                                    {ord.payment_provider === "halyk"
+                                      ? " · Halyk ePay"
+                                      : ord.payment_provider === "freedom"
+                                      ? " · Freedom Pay"
+                                      : ""}
                                   </span>
                                 )}
                                 {payStatus === "pending_review" && (
                                   <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/70">
                                     Чек Kaspi на проверке
+                                  </span>
+                                )}
+                                {payStatus === "unpaid" && isKaspi && (
+                                  <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-600">
+                                    Ожидает чек Kaspi
+                                  </span>
+                                )}
+                                {payStatus === "unpaid" &&
+                                  (ord.payment_provider === "halyk" ||
+                                    ord.payment_provider === "freedom") && (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-700">
+                                      Ожидает онлайн-оплату
+                                    </span>
+                                  )}
+                                {payStatus === "failed" && (
+                                  <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-red-50 text-red-700">
+                                    Оплата не прошла
                                   </span>
                                 )}
                                 <span className="text-xs text-slate-400">
@@ -2824,7 +3052,12 @@ export default function DashboardPage() {
                               <div className="flex flex-wrap gap-2 text-xs text-slate-500">
                                 <span>Оплата: {ord.payment_method || "Уточнить"}</span>
                                 {ord.delivery_method && (
-                                  <span>• Получение: {ord.delivery_method}</span>
+                                  <span>
+                                    • Получение: {ord.delivery_method}
+                                    {ord.delivery_fee && ord.delivery_fee > 0
+                                      ? ` (+${formatKZT(ord.delivery_fee)})`
+                                      : ""}
+                                  </span>
                                 )}
                               </div>
                               {ord.delivery_address && (
@@ -2837,6 +3070,41 @@ export default function DashboardPage() {
                                   Комментарий: {ord.comment}
                                 </div>
                               )}
+                              {ord.source === "invoice" && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(`${origin}/pay/${ord.order_code}`);
+                                      setCopiedInvoiceCode(ord.order_code);
+                                      setTimeout(() => setCopiedInvoiceCode(null), 2000);
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[11px] font-semibold text-[#1D1D1F]"
+                                  >
+                                    {copiedInvoiceCode === ord.order_code ? (
+                                      <>
+                                        <Check className="w-3 h-3 text-[#34C759]" />
+                                        <span className="text-[#248A3D]">Ссылка скопирована</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="w-3 h-3 text-[#86868B]" />
+                                        <span>Ссылка на счёт</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  {payStatus !== "paid" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteInvoiceByCode(ord.id, ord.order_code)}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-[11px] font-medium text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                      <span>Удалить счёт</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                               <div className="text-sm text-slate-700 pt-1">
                                 {Array.isArray(ord.items)
                                   ? ord.items
@@ -2844,6 +3112,21 @@ export default function DashboardPage() {
                                       .join(", ")
                                   : ""}
                               </div>
+                              {(Number((ord as unknown as { bonus_spent?: number }).bonus_spent || 0) > 0 ||
+                                Number((ord as unknown as { bonus_earned?: number }).bonus_earned || 0) > 0) && (
+                                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                  {Number((ord as unknown as { bonus_spent?: number }).bonus_spent || 0) > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                                      🎁 Списано бонусами: −{formatKZT(Number((ord as unknown as { bonus_spent?: number }).bonus_spent || 0))}
+                                    </span>
+                                  )}
+                                  {Number((ord as unknown as { bonus_earned?: number }).bonus_earned || 0) > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200/70">
+                                      ✨ Кэшбэк: +{formatKZT(Number((ord as unknown as { bonus_earned?: number }).bonus_earned || 0))}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex sm:flex-col items-center sm:items-end justify-between gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
@@ -2865,6 +3148,7 @@ export default function DashboardPage() {
                             </div>
                           </div>
 
+                          {/* Kaspi Receipt Bar inside Order Card */}
                           {ord.receipt_url && (
                             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex flex-wrap items-center gap-2">
@@ -2876,6 +3160,16 @@ export default function DashboardPage() {
                                   <FileText className="w-3.5 h-3.5" />
                                   <span>Посмотреть чек</span>
                                 </button>
+                                <a
+                                  href={ord.receipt_url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  download
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-neutral-800 text-xs font-semibold transition"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Сохранить</span>
+                                </a>
                               </div>
 
                               {payStatus !== "paid" && (
@@ -2891,6 +3185,7 @@ export default function DashboardPage() {
                             </div>
                           )}
 
+                          {/* TIYIN Delivery Control (Yandex Courier on Demand) */}
                           <OrderDeliveryControl
                             order={ord}
                             delivery={deliveriesByOrder[ord.id] || null}
@@ -2908,23 +3203,183 @@ export default function DashboardPage() {
                   </div>
                 )}
 
-                {/* TELEGRAM ORDER RECIPIENTS */}
+                {/* PWA WEB PUSH & LIVE SOUND NOTIFICATIONS CARD */}
                 <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
-                  <div className="flex items-start gap-3">
-                    <span className="w-10 h-10 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
-                      <Send className="w-5 h-5" />
-                    </span>
-                    <div>
-                      <h2 className="font-bold text-base text-neutral-950">
-                        Мгновенные заказы и чеки в Telegram
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
-                        Добавьте себя, менеджера или продавца для получения уведомлений о заказах.
-                      </p>
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="w-10 h-10 rounded-2xl bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
+                        <Bell className="w-5 h-5" />
+                      </span>
+                      <div>
+                        <h2 className="font-bold text-base text-[#1D1D1F]">
+                          Пуш-уведомления и звук на телефоне (PWA)
+                        </h2>
+                        <p className="text-xs text-[#86868B] mt-0.5 leading-relaxed">
+                          Получайте системные уведомления со звуком на экран блокировки, даже когда приложение или браузер закрыты.
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleToggleSound}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border shrink-0 self-start transition ${
+                        soundEnabled
+                          ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
+                          : "bg-[#F5F5F7] text-[#86868B] border-[#E5E5EA]"
+                      }`}
+                    >
+                      {soundEnabled ? (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>Звук в кабинете: Вкл</span>
+                        </>
+                      ) : (
+                        <>
+                          <VolumeX className="w-3.5 h-3.5" />
+                          <span>Звук: Выкл</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {isIosBrowserNotInstalled && (
+                    <div className="rounded-2xl bg-amber-50 border border-amber-200/80 p-3.5 text-xs text-amber-950 space-y-1 leading-relaxed">
+                      <div className="font-bold">Как включить пуши на iPhone:</div>
+                      <div>
+                        1. Нажмите кнопку <strong>«Поделиться»</strong> внизу Safari → выберите <strong>«На экран «Домой»»</strong>.
+                      </div>
+                      <div>
+                        2. Откройте иконку <strong>TIYIN OS</strong> с рабочего стола и нажмите кнопку подключения ниже.
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={pushSubscribing}
+                      onClick={handleEnableDevicePush}
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0071E3] hover:bg-[#0062C4] text-white text-xs font-semibold transition disabled:opacity-50"
+                    >
+                      <Smartphone className="w-4 h-4" />
+                      <span>
+                        {pushSubscribing
+                          ? "Подключаем..."
+                          : currentDeviceSubscribed
+                          ? "Это устройство подключено ✓"
+                          : "Включить пуши на этом устройстве"}
+                      </span>
+                    </button>
+
+                    {pushSubscriptions.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={pushTesting}
+                        onClick={handleTestDevicePush}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold transition disabled:opacity-50"
+                      >
+                        <BellRing className="w-3.5 h-3.5 text-[#0071E3]" />
+                        <span>{pushTesting ? "Отправка..." : "Тестовый пуш"}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playOrderChime(true);
+                        setLiveAlertBanner({
+                          badge: "Новый заказ",
+                          title: "ORD-4812 · 12 500 ₸",
+                          subtitle: "Пример уведомления в кабинете",
+                          itemsPreview: "Так будет всплывать каждый новый заказ и оплата",
+                          createdAtLabel: "сейчас",
+                        });
+                        fireSystemBannerNotification(
+                          "Новый заказ ORD-4812 · 12 500 ₸",
+                          "Так будет приходить уведомление о заказе на экран",
+                          `preview-${Date.now()}`
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold transition"
+                    >
+                      <Volume2 className="w-3.5 h-3.5 text-[#86868B]" />
+                      <span>Проверить звук и баннер</span>
+                    </button>
+                  </div>
+
+                  {pushNotice && (
+                    <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                      {pushNotice}
+                    </div>
+                  )}
+
+                  {pushError && (
+                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                      {pushError}
+                    </div>
+                  )}
+
+                  {pushSubscriptions.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                        Подключённые устройства ({pushSubscriptions.length})
+                      </div>
+                      {pushSubscriptions.map((sub) => (
+                        <div
+                          key={sub.id}
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/80"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#1D1D1F] truncate">
+                              {sub.device_label || "Устройство"}
+                            </div>
+                            <div className="text-[11px] text-[#86868B]">
+                              Подключено {formatDate(sub.created_at)}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemovePushDevice(sub.id)}
+                            title="Отключить устройство"
+                            className="p-1.5 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* INSTANT TELEGRAM ORDER RECIPIENTS (BOTTOM OF ORDERS TAB) */}
+                <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="w-10 h-10 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0">
+                        <Send className="w-5 h-5" />
+                      </span>
+                      <div>
+                        <h2 className="font-bold text-base text-neutral-950">
+                          Мгновенные заказы и чеки в Telegram
+                        </h2>
+                        <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                          Добавьте себя, менеджера или продавца. Заказы и чеки Kaspi будут
+                          приходить им прямо в Telegram — <strong>без доступа в ваш кабинет</strong>.
+                        </p>
+                      </div>
                     </div>
                   </div>
 
-                  {tgRecipients.length > 0 && (
+                  {/* Current recipients list */}
+                  {tgRecipientsLoading ? (
+                    <div className="text-xs text-slate-400">Загрузка получателей...</div>
+                  ) : tgRecipients.length === 0 ? (
+                    <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 p-4 text-xs text-slate-500">
+                      Получатели пока не добавлены — укажите Telegram Chat ID ниже, чтобы
+                      заказы и чеки приходили мгновенно.
+                    </div>
+                  ) : (
                     <div className="space-y-2">
                       {tgRecipients.map((rec) => (
                         <div
@@ -2944,7 +3399,7 @@ export default function DashboardPage() {
                               type="button"
                               disabled={testingChatId === rec.chat_id}
                               onClick={() => handleTestTgRecipient(rec)}
-                              className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-neutral-800 transition"
+                              className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-neutral-800 transition disabled:opacity-50"
                             >
                               {testingChatId === rec.chat_id ? "Отправка..." : "Тест"}
                             </button>
@@ -2953,6 +3408,7 @@ export default function DashboardPage() {
                               disabled={tgRecipientsSaving}
                               onClick={() => handleRemoveTgRecipient(rec.id)}
                               className="p-2 rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                              title="Удалить получателя"
                             >
                               <Trash2 className="w-4 h-4" />
                             </button>
@@ -2962,38 +3418,85 @@ export default function DashboardPage() {
                     </div>
                   )}
 
+                  {/* Add new recipient form */}
                   <form
                     onSubmit={handleAddTgRecipient}
                     className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 pt-1"
                   >
                     <input
                       type="text"
-                      placeholder="Имя / роль"
+                      placeholder="Имя / роль (напр. Менеджер Айгуль)"
                       value={newRecName}
                       onChange={(e) => setNewRecName(e.target.value)}
-                      className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                      className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
                     />
                     <input
                       type="text"
-                      placeholder="Telegram Chat ID"
+                      placeholder="Telegram Chat ID (напр. 123456789)"
                       value={newRecChatId}
                       onChange={(e) => setNewRecChatId(e.target.value)}
-                      className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                      className="px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
                       required
                     />
                     <button
                       type="submit"
                       disabled={tgRecipientsSaving}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs sm:text-sm font-semibold"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition"
                     >
                       <UserPlus className="w-4 h-4" />
                       <span>Добавить</span>
                     </button>
                   </form>
+
+                  {tgRecMessage && (
+                    <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                      {tgRecMessage}
+                    </div>
+                  )}
+                  {tgRecError && (
+                    <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                      {tgRecError}
+                    </div>
+                  )}
+
+                  <div className="rounded-2xl bg-sky-50/70 border border-sky-200/70 p-3.5 text-[11px] text-sky-950 space-y-1 leading-relaxed">
+                    <div className="font-bold text-sky-900">
+                      Как подключить менеджера или продавца за 30 секунд:
+                    </div>
+                    <div>
+                      1. Пусть сотрудник откроет в Telegram бота{" "}
+                      <a
+                        href="https://t.me/tiyinapp_bot"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold underline"
+                      >
+                        @tiyinapp_bot
+                      </a>{" "}
+                      и нажмёт <strong>Start</strong> (иначе Telegram не даст боту написать первым).
+                    </div>
+                    <div>
+                      2. Пусть откроет{" "}
+                      <a
+                        href="https://t.me/userinfobot"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold underline"
+                      >
+                        @userinfobot
+                      </a>
+                      , скопирует свой цифровой <strong>Id</strong> и отправит вам.
+                    </div>
+                    <div>
+                      3. Вставьте его ID в поле выше, нажмите <strong>Добавить</strong> и проверьте
+                      кнопкой <strong>Тест</strong>.
+                    </div>
+                  </div>
                 </div>
               </>
               );
             })() : (
+              /* SUB-TAB: CLIENTS DATABASE + BONUS BALANCES */
               <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
@@ -3001,7 +3504,7 @@ export default function DashboardPage() {
                       <th className="px-5 py-3">Клиент</th>
                       <th className="px-5 py-3">Телефон</th>
                       <th className="px-5 py-3">Заказов / Выручка</th>
-                      <th className="px-5 py-3">Бонусы</th>
+                      <th className="px-5 py-3">Бонусы (1 б. = 1 ₸)</th>
                       <th className="px-5 py-3 text-right">Управление</th>
                     </tr>
                   </thead>
@@ -3021,15 +3524,21 @@ export default function DashboardPage() {
                           <tr key={c.id}>
                             <td className="px-5 py-3.5">
                               <div className="font-medium text-neutral-950">{c.name}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {formatDate(c.last_order_at)}
+                              </div>
                             </td>
                             <td className="px-5 py-3.5 text-slate-600">{c.phone}</td>
                             <td className="px-5 py-3.5">
                               <div className="font-semibold text-neutral-950">
                                 {formatKZT(c.total_spent)}
                               </div>
+                              <div className="text-[11px] text-slate-500">
+                                Заказов: {c.orders_count}
+                              </div>
                             </td>
                             <td className="px-5 py-3.5">
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold">
                                 <Gift className="w-3.5 h-3.5" />
                                 {formatKZT(bonusBal)}
                               </span>
@@ -3042,9 +3551,10 @@ export default function DashboardPage() {
                                     c as ClientRecord & { bonus_balance?: number }
                                   )
                                 }
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-neutral-900"
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-neutral-900 transition"
                               >
-                                <span>Бонусы</span>
+                                <Gift className="w-3.5 h-3.5 text-[#0071E3]" />
+                                <span>История и ± бонусы</span>
                               </button>
                             </td>
                           </tr>
@@ -3058,14 +3568,12 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 3: CHATS (UNIFIED BUSINESS MESSENGER) */}
-        {activeTab === "chats" && (
-          <BusinessMessenger
+        {/* TAB 3: TIYIN AI */}
+        {activeTab === "ai" && (
+          <TiyinAiCenter
             accessToken={accessToken}
             business={business}
-            aiEnabled={businessAiEnabled}
-            onUnreadCountChange={setUnreadChatsCount}
-            onOpenAiSettings={() => openSettings("ai")}
+            orders={orders}
           />
         )}
 
@@ -3082,7 +3590,7 @@ export default function DashboardPage() {
           />
         )}
 
-        {/* TAB 5: SETTINGS (INCLUDING TIYIN AI) */}
+        {/* TAB 5: SETTINGS */}
         {activeTab === "settings" && (
           <div className="space-y-4">
             {settingsSection === "menu" && (
@@ -3096,32 +3604,92 @@ export default function DashboardPage() {
                   </p>
                 </div>
 
-                <div className="bg-white rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] divide-y divide-[#E5E5EA]/70 overflow-hidden">
-                  {/* TIYIN AI MOVED INTO SETTINGS */}
-                  <button
-                    type="button"
-                    onClick={() => setSettingsSection("ai")}
-                    className="w-full px-5 py-4 flex items-center justify-between gap-3 hover:bg-blue-50/40 transition text-left"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <span className="w-10 h-10 rounded-2xl bg-[#0071E3]/[0.12] text-[#0071E3] flex items-center justify-center shrink-0">
-                        <Sparkles className="w-5 h-5" />
-                      </span>
-                      <div>
-                        <div className="font-bold text-sm text-neutral-950 flex items-center gap-2">
-                          <span>TIYIN AI — ИИ-ассистент</span>
-                          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0071E3] text-[10px] font-bold">
-                            24/7
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          Автоответы клиентам в чате, промпты и подключение каналов
-                        </div>
+                {/* Billing & Subscription Status Card */}
+                <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-sm space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                        Ваш тариф
+                      </div>
+                      <div className="font-bold text-base text-neutral-950 mt-0.5">
+                        {getProPlanLabel(business.plan_tier)}
                       </div>
                     </div>
-                    <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
-                  </button>
+                    <span
+                      className={`px-3 py-1 rounded-full text-xs font-semibold ${
+                        billingInfo.status === "overdue"
+                          ? "bg-red-50 text-red-700"
+                          : billingInfo.status === "grace" ||
+                            billingInfo.status === "expiring_soon"
+                          ? "bg-amber-50 text-amber-800"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      {billingInfo.label}
+                    </span>
+                  </div>
 
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
+                    <div className="rounded-2xl bg-slate-50 p-3">
+                      <div className="text-slate-400">Пользуетесь</div>
+                      <div className="font-bold text-neutral-950 mt-0.5">
+                        {billingInfo.daysUsed} дн.
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-slate-50 p-3">
+                      <div className="text-slate-400">
+                        {billingInfo.isPaid ? "Оплачено до" : "Бесплатно до"}
+                      </div>
+                      <div className="font-bold text-neutral-950 mt-0.5">
+                        {formattedActiveUntil}
+                      </div>
+                    </div>
+                    <div className="rounded-2xl bg-slate-50 p-3 col-span-2 sm:col-span-1">
+                      <div className="text-slate-400">Осталось</div>
+                      <div className="font-bold text-neutral-950 mt-0.5">
+                        {billingInfo.daysLeft >= 0
+                          ? `${billingInfo.daysLeft} дн.`
+                          : `Просрочено ${Math.abs(billingInfo.daysLeft)} дн.`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-500">
+                    <span>
+                      Базовый: <strong>{formatKZT(SAAS_BASE_MONTHLY_PRICE)}/мес</strong> (3 мес. бесплатно) · PRO: <strong>{formatKZT(SAAS_PRO_MONTHLY_PRICE)}/мес</strong> (1 мес. бесплатно)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("ai")}
+                      className="font-semibold text-blue-600 hover:underline"
+                    >
+                      Подключить TIYIN AI →
+                    </button>
+                  </div>
+                </div>
+
+                {canActivateFreeProTrial(business) && (
+                  <div className="rounded-[20px] bg-[#1D1D1F] text-white p-5 border border-black/10 shadow-[0_1px_2px_rgba(0,0,0,0.04)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1.5">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/12 text-white text-[11px] font-semibold">
+                        Бизнес PRO · 1 месяц бесплатно
+                      </div>
+                      <div className="text-xs text-white/75 leading-relaxed">
+                        Откройте авто-оплату через API банков (Halyk ePay / Freedom Pay) и вызов курьеров через ваш API Яндекс Доставки. Далее {formatKZT(SAAS_PRO_MONTHLY_PRICE)}/мес.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={activatingPro}
+                      onClick={handleActivateProTrial}
+                      className="px-5 py-2.5 rounded-full bg-[#0071E3] hover:bg-[#0062C4] text-white text-xs font-semibold shrink-0 tiyin-press disabled:opacity-50"
+                    >
+                      {activatingPro ? "Включаем..." : "Включить PRO бесплатно"}
+                    </button>
+                  </div>
+                )}
+
+                <div className="bg-white rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] divide-y divide-[#E5E5EA]/70 overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setSettingsSection("company")}
@@ -3181,7 +3749,19 @@ export default function DashboardPage() {
                           Подключение оплаты (Kaspi / Halyk / Freedom)
                         </div>
                         <div className="text-xs text-slate-500">
-                          {hasPaymentConfigured ? "Платежи настроены" : "Пока не подключено"}
+                          {hasPaymentConfigured
+                            ? [
+                                business.kaspi_pay_link?.trim() ? "Kaspi Pay" : "",
+                                business.halyk_api_enabled
+                                  ? "Halyk ePay API"
+                                  : business.halyk_enabled
+                                  ? "Halyk"
+                                  : "",
+                                business.freedom_api_enabled ? "Freedom Pay API" : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" • ")
+                            : "Пока не подключено"}
                         </div>
                       </div>
                     </div>
@@ -3234,6 +3814,8 @@ export default function DashboardPage() {
                     <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
                   </button>
 
+
+
                   <button
                     type="button"
                     onClick={() => setSettingsSection("share")}
@@ -3256,23 +3838,197 @@ export default function DashboardPage() {
                   </button>
                 </div>
 
-                {/* Billing & Subscription Card */}
-                <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-sm space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                        Ваш тариф
-                      </div>
-                      <div className="font-bold text-base text-neutral-950 mt-0.5">
-                        {getProPlanLabel(business.plan_tier)}
-                      </div>
+                {/* Unified Auth & Notifications Card (Google/Email + Telegram) */}
+                <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-sm space-y-4">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      Способы входа и уведомления
                     </div>
-                    <span className="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700">
-                      {billingInfo.label}
-                    </span>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Один аккаунт для сайта (Google / почта) и Telegram Mini App. Привязанный Telegram автоматически получает все заказы и чеки.
+                    </p>
                   </div>
-                  <div className="text-xs text-slate-500">
-                    Активен до: <strong>{formattedActiveUntil}</strong> · Базовый: {formatKZT(SAAS_BASE_MONTHLY_PRICE)}/мес · PRO: {formatKZT(SAAS_PRO_MONTHLY_PRICE)}/мес
+
+                  {/* 1. Telegram block */}
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
+                          <Send className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-neutral-950">
+                            Telegram (вход + уведомления)
+                          </div>
+                          <div className="text-xs text-slate-500 truncate mt-0.5">
+                            {linkedTelegramId
+                              ? `${
+                                  linkedTelegramUsername
+                                    ? `@${linkedTelegramUsername}`
+                                    : `ID ${linkedTelegramId}`
+                                } · вход в 1 клик и уведомления активны`
+                              : "Привяжите Telegram для входа в 1 клик и получения заказов"}
+                          </div>
+                        </div>
+                      </div>
+                      {linkedTelegramId && (
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold shrink-0">
+                          Подключён
+                        </span>
+                      )}
+                    </div>
+
+                    {!linkedTelegramId && (
+                      <div className="space-y-2.5 pt-1">
+                        <TelegramAuthButton
+                          action="link"
+                          accessToken={accessToken}
+                          label="Привязать Telegram к кабинету"
+                          onSuccess={async (res) => {
+                            if (res.telegram_id) {
+                              setLinkedTelegramId(res.telegram_id);
+                              setLinkedTelegramUsername(res.telegram_username || "");
+                              setTgLinkCode("");
+                              setTgDeepLink("");
+                              showNotice(
+                                "Telegram привязан! Вход в 1 клик и уведомления о заказах включены автоматически."
+                              );
+                              try {
+                                const recRes = await fetch("/api/dashboard/order-recipients", {
+                                  headers: { Authorization: `Bearer ${accessToken}` },
+                                });
+                                if (recRes.ok) {
+                                  const recJson = await recRes.json();
+                                  if (Array.isArray(recJson.recipients)) {
+                                    setTgRecipients(recJson.recipients);
+                                  }
+                                }
+                              } catch {
+                                // ignore
+                              }
+                            }
+                          }}
+                          onError={(msg) => setUploadError(msg)}
+                        />
+
+                        {!tgLinkCode ? (
+                          <button
+                            type="button"
+                            disabled={generatingTgCode}
+                            onClick={handleGenerateTelegramLinkCode}
+                            className="w-full py-2.5 px-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-neutral-800 inline-flex items-center justify-center gap-1.5 transition"
+                          >
+                            <KeyRound className="w-3.5 h-3.5" />
+                            <span>
+                              {generatingTgCode
+                                ? "Генерируем код..."
+                                : "Код / ссылка для Telegram Mini App"}
+                            </span>
+                          </button>
+                        ) : (
+                          <div className="rounded-xl bg-white border border-sky-200 p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs text-slate-600">
+                                6-значный код (действует 15 мин):
+                              </span>
+                              <span className="font-mono text-base font-extrabold tracking-widest text-neutral-950 bg-slate-100 px-2.5 py-1 rounded-lg">
+                                {tgLinkCode}
+                              </span>
+                            </div>
+                            {tgDeepLink && (
+                              <a
+                                href={tgDeepLink}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="w-full py-2.5 px-3.5 rounded-xl bg-[#229ED9] hover:bg-[#1c8cc2] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                              >
+                                <Send className="w-3.5 h-3.5" />
+                                <span>Открыть Telegram и привязать в 1 клик</span>
+                              </a>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Google / Email block */}
+                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-9 h-9 rounded-xl bg-neutral-200/80 text-neutral-900 flex items-center justify-center shrink-0">
+                          <Mail className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-neutral-950">
+                            Google / Электронная почта
+                          </div>
+                          <div className="text-xs text-slate-500 truncate mt-0.5">
+                            {!isSyntheticEmail
+                              ? userEmail
+                              : "Укажите ваш Gmail и пароль — сможете входить через Google или почту с любого браузера"}
+                          </div>
+                        </div>
+                      </div>
+                      {!isSyntheticEmail && (
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold shrink-0">
+                          Подключена
+                        </span>
+                      )}
+                    </div>
+
+                    {isSyntheticEmail && (
+                      <form onSubmit={handleLinkEmail} className="space-y-2.5 pt-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="email"
+                            value={linkEmailInput}
+                            onChange={(e) => setLinkEmailInput(e.target.value)}
+                            placeholder="Ваш Gmail (name@gmail.com)"
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                            required
+                          />
+                          <input
+                            type="password"
+                            value={linkPasswordInput}
+                            onChange={(e) => setLinkPasswordInput(e.target.value)}
+                            placeholder="Пароль (от 6 символов)"
+                            minLength={6}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                            required
+                          />
+                        </div>
+
+                        {linkEmailError && (
+                          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                            {linkEmailError}
+                          </div>
+                        )}
+
+                        <button
+                          type="submit"
+                          disabled={linkingEmail}
+                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-semibold transition"
+                        >
+                          {linkingEmail ? "Сохраняем..." : "Привязать почту"}
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+
+                <div className="bg-white rounded-3xl border border-slate-200/90 px-5 py-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                  <span className="font-semibold text-neutral-800">Правовые документы (РУС / ҚАЗ)</span>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Link href="/offer" target="_blank" className="hover:text-neutral-950 underline">
+                      Оферта
+                    </Link>
+                    <Link href="/terms" target="_blank" className="hover:text-neutral-950 underline">
+                      Соглашение
+                    </Link>
+                    <Link href="/privacy" target="_blank" className="hover:text-neutral-950 underline">
+                      Конфиденциальность
+                    </Link>
                   </div>
                 </div>
 
@@ -3298,21 +4054,258 @@ export default function DashboardPage() {
               </button>
             )}
 
-            {/* SUB-SECTION: TIYIN AI */}
-            {settingsSection === "ai" && (
-              <TiyinAiCenter
-                accessToken={accessToken}
-                business={business}
-                orders={orders}
-              />
-            )}
-
-            {/* SUB-SECTION: COMPANY */}
+            {/* SUB-SECTION: COMPANY & COVER IMAGE */}
             {settingsSection === "company" && (
               <form onSubmit={handleSaveBusiness} className="space-y-4 max-w-2xl">
                 <h1 className="text-2xl font-bold text-neutral-950">
                   О компании и бренд
                 </h1>
+
+                {/* Storefront Template Selector Card */}
+                <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-3">
+                  <div>
+                    <div className="font-semibold text-sm text-neutral-950">
+                      Формат витрины
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Выберите внешний вид витрины под ваш тип бизнеса. Переключается мгновенно.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectStorefrontTemplate("shop")}
+                      className={`text-left p-3.5 rounded-2xl border-2 transition ${
+                        (business.storefront_template || "shop") === "shop"
+                          ? "border-neutral-950 bg-neutral-50"
+                          : "border-slate-200 hover:border-slate-300 bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm text-neutral-950">
+                          Магазин / Еда
+                        </span>
+                        {(business.storefront_template || "shop") === "shop" && (
+                          <span className="px-2 py-0.5 rounded-full bg-neutral-950 text-white text-[10px] font-semibold">
+                            Активен
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                        Сетка карточек с фото, корзина, самовывоз и доставка.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectStorefrontTemplate("services")}
+                      className={`text-left p-3.5 rounded-2xl border-2 transition ${
+                        business.storefront_template === "services"
+                          ? "border-neutral-950 bg-neutral-50"
+                          : "border-slate-200 hover:border-slate-300 bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-sm text-neutral-950">
+                          Услуги и запись
+                        </span>
+                        {business.storefront_template === "services" && (
+                          <span className="px-2 py-0.5 rounded-full bg-neutral-950 text-white text-[10px] font-semibold">
+                            Активен
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                        Чистый прайс-лист с длительностью и быстрой записью на дату и время.
+                      </p>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Logo Upload Card (PWA App Icon & Short Name) */}
+                <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div>
+                      <div className="font-semibold text-sm text-neutral-950">
+                        Иконка и имя приложения (PWA)
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Загрузите квадратный логотип (PNG или JPG, лучше 512×512 px) и укажите
+                        короткое название — именно так ваше приложение будет выглядеть на главном
+                        экране телефона клиента.
+                      </p>
+                    </div>
+
+                    {/* Live App Icon Preview */}
+                    <div className="flex flex-col items-center gap-1.5 shrink-0">
+                      <div className="w-16 h-16 rounded-[18px] border border-slate-200 bg-neutral-950 overflow-hidden flex items-center justify-center shadow-sm">
+                        {business.logo_url ? (
+                          <img
+                            src={business.logo_url}
+                            alt="Логотип бизнеса"
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <span className="text-white font-extrabold text-lg tracking-tight">
+                            {(business.pwa_short_name || business.name || "TS")
+                              .trim()
+                              .slice(0, 2)
+                              .toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-medium text-neutral-800 max-w-[76px] truncate text-center leading-tight">
+                        {(business.pwa_short_name || "").trim() ||
+                          business.name.slice(0, 12)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer transition">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingLogo
+                          ? "Загружаем..."
+                          : business.logo_url
+                          ? "Заменить логотип"
+                          : "Загрузить логотип"}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleUploadLogo}
+                        disabled={uploadingLogo}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {business.logo_url && (
+                      <button
+                        type="button"
+                        onClick={handleRemoveLogo}
+                        className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Удалить логотип
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-medium text-slate-600">
+                        Короткое имя под иконкой на телефоне
+                      </label>
+                      <span className="text-[11px] text-slate-400">
+                        {(business.pwa_short_name || "").length}/12
+                      </span>
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={12}
+                        value={business.pwa_short_name || ""}
+                        onChange={(e) =>
+                          setBusiness({
+                            ...business,
+                            pwa_short_name: e.target.value.slice(0, 12),
+                          })
+                        }
+                        placeholder="Например: MAKS"
+                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSavePwaShortName}
+                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-neutral-900 text-xs font-semibold transition shrink-0"
+                      >
+                        Сохранить
+                      </button>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      До 12 символов, чтобы название не обрезалось на экране телефона (вместо «MAKS замена масла» — просто «MAKS»).
+                    </p>
+                  </div>
+                </div>
+
+                {/* Brand Color Picker Card */}
+                <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span
+                        className="w-10 h-10 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-sm"
+                        style={{ backgroundColor: business.brand_color || "#111827" }}
+                      >
+                        <Palette className="w-5 h-5" />
+                      </span>
+                      <div>
+                        <div className="font-semibold text-sm text-neutral-950">
+                          Цвет бренда на витрине
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Подбирается автоматически при загрузке логотипа или выбирается вручную — в этот цвет окрасятся кнопки и акценты вашей витрины.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {BRAND_COLOR_PRESETS.map((preset) => {
+                      const active =
+                        (business.brand_color || "#111827").toLowerCase() ===
+                        preset.hex.toLowerCase();
+                      return (
+                        <button
+                          key={preset.hex}
+                          type="button"
+                          onClick={() => handleSaveBrandColor(preset.hex)}
+                          title={preset.name}
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center transition border-2 ${
+                            active
+                              ? "border-neutral-950 scale-110 shadow-sm"
+                              : "border-transparent hover:scale-105"
+                          }`}
+                          style={{ backgroundColor: preset.hex }}
+                        >
+                          {active && <Check className="w-4 h-4 text-white" />}
+                        </button>
+                      );
+                    })}
+
+                    {/* Custom color input */}
+                    <label
+                      className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-neutral-800 cursor-pointer transition"
+                      title="Выбрать свой оттенок"
+                    >
+                      <input
+                        type="color"
+                        value={business.brand_color || "#111827"}
+                        onChange={(e) =>
+                          setBusiness({ ...business, brand_color: e.target.value })
+                        }
+                        onBlur={(e) => handleSaveBrandColor(e.target.value)}
+                        className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
+                      />
+                      <span className="font-mono uppercase text-[11px]">
+                        {business.brand_color || "#111827"}
+                      </span>
+                    </label>
+                  </div>
+
+                  {business.logo_url && (
+                    <button
+                      type="button"
+                      onClick={handleAutoPickBrandColor}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-neutral-900 text-xs font-semibold transition"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Взять цвет из логотипа автоматически</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Text Profile Fields */}
                 <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
@@ -3329,6 +4322,27 @@ export default function DashboardPage() {
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Сфера деятельности
+                      </label>
+                      <select
+                        value={business.category || BUSINESS_CATEGORIES[0]}
+                        onChange={(e) =>
+                          setBusiness({ ...business, category: e.target.value })
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                      >
+                        {BUSINESS_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
                         Город
                       </label>
                       <select
@@ -3343,43 +4357,116 @@ export default function DashboardPage() {
                         ))}
                       </select>
                     </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>{uploadingLogo ? "Загружаем..." : "Загрузить логотип"}</span>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Краткий слоган
+                      </label>
                       <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleUploadLogo}
-                        disabled={uploadingLogo}
-                        className="hidden"
+                        type="text"
+                        value={business.tagline}
+                        onChange={(e) =>
+                          setBusiness({ ...business, tagline: e.target.value })
+                        }
+                        placeholder="Авторские букеты с доставкой"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                       />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Подробное описание услуг
                     </label>
-                    {business.logo_url && (
-                      <button
-                        type="button"
-                        onClick={handleRemoveLogo}
-                        className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600"
-                      >
-                        Удалить логотип
-                      </button>
-                    )}
+                    <textarea
+                      rows={3}
+                      value={business.services_description}
+                      onChange={(e) =>
+                        setBusiness({ ...business, services_description: e.target.value })
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {BRAND_COLOR_PRESETS.map((preset) => (
-                      <button
-                        key={preset.hex}
-                        type="button"
-                        onClick={() => handleSaveBrandColor(preset.hex)}
-                        className="w-8 h-8 rounded-xl border border-slate-200"
-                        style={{ backgroundColor: preset.hex }}
+
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Адрес
+                      </label>
+                      <input
+                        type="text"
+                        value={business.address}
+                        onChange={(e) =>
+                          setBusiness({ ...business, address: e.target.value })
+                        }
+                        placeholder="ул. Абая 50"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
                       />
-                    ))}
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        График работы
+                      </label>
+                      <input
+                        type="text"
+                        value={business.working_hours}
+                        onChange={(e) =>
+                          setBusiness({ ...business, working_hours: e.target.value })
+                        }
+                        placeholder="Ежедневно 09:00 – 21:00"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                      />
+                    </div>
                   </div>
+
+                  <div className="pt-3 border-t border-slate-100 space-y-3">
+                    <div>
+                      <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                        Юридические реквизиты продавца (видны клиентам в меню «О магазине»)
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">
+                        Повышает доверие покупателей и соответствует требованиям Закона РК «О защите прав потребителей».
+                      </p>
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          Наименование ИП / ТОО
+                        </label>
+                        <input
+                          type="text"
+                          value={business.legal_name || ""}
+                          onChange={(e) =>
+                            setBusiness({ ...business, legal_name: e.target.value })
+                          }
+                          placeholder="ИП «Иванов» или ТОО «Альфа»"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-600 mb-1">
+                          ИИН / БИН (12 цифр)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={12}
+                          value={business.bin_iin || ""}
+                          onChange={(e) =>
+                            setBusiness({
+                              ...business,
+                              bin_iin: e.target.value.replace(/\D/g, "").slice(0, 12),
+                            })
+                          }
+                          placeholder="123456789012"
+                          className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-neutral-950 text-white text-sm font-semibold"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-neutral-950 text-white text-sm font-semibold hover:bg-neutral-800 transition"
                   >
                     <Save className="w-4 h-4" />
                     Сохранить изменения
@@ -3388,42 +4475,68 @@ export default function DashboardPage() {
               </form>
             )}
 
-            {/* SUB-SECTION: CONTACTS */}
+            {/* SUB-SECTION: CONTACTS & SOCIALS */}
             {settingsSection === "contacts" && (
               <form onSubmit={handleSaveBusiness} className="space-y-4 max-w-xl">
                 <h1 className="text-2xl font-bold text-neutral-950">Соцсети и контакты</h1>
+                <p className="text-xs text-slate-500">
+                  Заполненные поля автоматически появятся красивыми кнопками под обложкой
+                  вашей витрины.
+                </p>
                 <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
-                  <input
-                    type="text"
-                    value={business.instagram || ""}
-                    onChange={(e) => setBusiness({ ...business, instagram: e.target.value })}
-                    placeholder="Instagram (@username)"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                  <input
-                    type="tel"
-                    value={business.whatsapp}
-                    onChange={(e) => setBusiness({ ...business, whatsapp: e.target.value })}
-                    placeholder="WhatsApp (+7 707 123 45 67)"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                  <input
-                    type="text"
-                    value={business.telegram}
-                    onChange={(e) => setBusiness({ ...business, telegram: e.target.value })}
-                    placeholder="Telegram (@username)"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
-                  <input
-                    type="tel"
-                    value={business.phone}
-                    onChange={(e) => setBusiness({ ...business, phone: e.target.value })}
-                    placeholder="Телефон для звонков"
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
-                  />
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Instagram (ник или ссылка)
+                    </label>
+                    <input
+                      type="text"
+                      value={business.instagram || ""}
+                      onChange={(e) =>
+                        setBusiness({ ...business, instagram: e.target.value })
+                      }
+                      placeholder="@maks_auto_kz или https://instagram.com/..."
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      WhatsApp (номер телефона)
+                    </label>
+                    <input
+                      type="tel"
+                      value={business.whatsapp}
+                      onChange={(e) => setBusiness({ ...business, whatsapp: e.target.value })}
+                      placeholder="+7 707 123 45 67"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Telegram (логин или ссылка)
+                    </label>
+                    <input
+                      type="text"
+                      value={business.telegram}
+                      onChange={(e) => setBusiness({ ...business, telegram: e.target.value })}
+                      placeholder="@my_business"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Телефон для звонков
+                    </label>
+                    <input
+                      type="tel"
+                      value={business.phone}
+                      onChange={(e) => setBusiness({ ...business, phone: e.target.value })}
+                      placeholder="+7 707 123 45 67"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </div>
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-neutral-950 text-white text-sm font-semibold"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-neutral-950 text-white text-sm font-semibold hover:bg-neutral-800 transition"
                   >
                     <Save className="w-4 h-4" />
                     Сохранить контакты
@@ -3432,11 +4545,248 @@ export default function DashboardPage() {
               </form>
             )}
 
-            {/* SUB-SECTION: PAYMENTS */}
+            {/* SUB-SECTION: PAYMENTS & INVOICE SLIDE SETTINGS */}
             {settingsSection === "payments" && (
               <form onSubmit={handleSavePaymentSettings} className="space-y-4 max-w-2xl">
-                <h1 className="text-2xl font-bold text-[#1D1D1F]">Подключение оплаты</h1>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-2xl font-bold text-[#1D1D1F]">
+                      Подключение оплаты
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+                      Настройте приём платежей и внешний вид страницы счёта для клиентов из WhatsApp.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openCreateInvoiceModal}
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-semibold shrink-0 tiyin-press self-start"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Выставить счёт</span>
+                  </button>
+                </div>
+
+                {/* INVOICE SLIDE CONSTRUCTOR */}
+                <div className="bg-white p-5 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+                  <div className="flex items-start gap-3">
+                    <span className="w-9 h-9 rounded-[11px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
+                      <Receipt className="w-4 h-4" />
+                    </span>
+                    <div>
+                      <div className="font-semibold text-sm text-[#1D1D1F]">
+                        Настройка страницы счёта для клиента
+                      </div>
+                      <div className="text-xs text-[#86868B] mt-0.5">
+                        Выберите, какие банки, контакты и поля увидит клиент, когда откроет ссылку на оплату
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Banks shown on invoice */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                      Способы оплаты на странице счёта
+                    </div>
+                    <div className="grid sm:grid-cols-3 gap-2">
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Kaspi Pay</div>
+                          <div className="text-[10px] text-[#86868B]">
+                            {business.kaspi_pay_link?.trim() ? "Подключён" : "Не настроен"}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowKaspi}
+                          onChange={(e) => setInvShowKaspi(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Halyk ePay</div>
+                          <div className="text-[10px] text-[#86868B]">
+                            {halykApiEnabled ? "Apple / Google Pay" : "Не настроен"}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowHalyk}
+                          onChange={(e) => setInvShowHalyk(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Freedom Pay</div>
+                          <div className="text-[10px] text-[#86868B]">
+                            {freedomApiEnabled ? "Apple / Google Pay" : "Не настроен"}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowFreedom}
+                          onChange={(e) => setInvShowFreedom(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Card blocks & fields */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                      Блоки и поля в счёте
+                    </div>
+                    <div className="rounded-[14px] border border-[#E5E5EA] divide-y divide-[#E5E5EA]/70 overflow-hidden">
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Логотип компании</div>
+                          <div className="text-[11px] text-[#86868B]">Показывать аватар бренда в шапке счёта</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowLogo}
+                          onChange={(e) => setInvShowLogo(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Адрес и 2ГИС компании</div>
+                          <div className="text-[11px] text-[#86868B]">Отключите, если работаете онлайн или на выезд</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowAddress}
+                          onChange={(e) => setInvShowAddress(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Телефон и WhatsApp продавца</div>
+                          <div className="text-[11px] text-[#86868B]">Кнопки быстрой связи с вами внутри счёта</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowContacts}
+                          onChange={(e) => setInvShowContacts(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">Поле телефона клиента</div>
+                          <div className="text-[11px] text-[#86868B]">Для квитанции и сохранения клиента в вашу базу</div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invShowClientPhone}
+                          onChange={(e) => setInvShowClientPhone(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">
+                            Доставка и адрес клиента
+                          </div>
+                          <div className="text-[11px] text-[#86868B]">
+                            Тариф из «Настройки → Доставка»:{" "}
+                            <strong className="text-[#1D1D1F]">
+                              {evaluateClientDelivery({ ...business, delivery_enabled: true }, 0).shortBadge || "Бесплатно"}
+                            </strong>
+                            {business.delivery_api_enabled ? " · Яндекс Доставка" : ""}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invDeliveryEnabled}
+                          onChange={(e) => setInvDeliveryEnabled(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+
+                      <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
+                        <div>
+                          <div className="text-xs font-semibold text-[#1D1D1F]">
+                            Кэшбэк и списание бонусов в счёте
+                          </div>
+                          <div className="text-[11px] text-[#86868B]">
+                            {cashbackEnabled
+                              ? `Активен (${cashbackPercent}% кэшбэк · списание до ${cashbackMaxRedeem}%)`
+                              : "Сначала включите кэшбэк в «Настройки → Кэшбэк и бонусы»"}
+                          </div>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={invCashbackEnabled}
+                          onChange={(e) => setInvCashbackEnabled(e.target.checked)}
+                          className="w-4 h-4 accent-[#0071E3]"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Why Online API Payments Banner */}
+                <div className="rounded-3xl bg-gradient-to-br from-neutral-950 to-slate-900 text-white p-5 shadow-sm space-y-2.5">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-400">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>Почему онлайн-оплата (Halyk ePay / Freedom Pay) удобнее</span>
+                  </div>
+                  <div className="grid sm:grid-cols-3 gap-2.5 text-xs text-white/85">
+                    <div className="bg-white/[0.07] rounded-2xl p-3">
+                      <div className="font-semibold text-white mb-0.5">Оплата в 1 клик</div>
+                      Клиент платит картой любого банка, Apple Pay или Google Pay прямо на витрине.
+                    </div>
+                    <div className="bg-white/[0.07] rounded-2xl p-3">
+                      <div className="font-semibold text-white mb-0.5">Без проверки чеков</div>
+                      Банк сам мгновенно подтверждает оплату — заказ сразу приходит в Telegram со статусом «Оплачено».
+                    </div>
+                    <div className="bg-white/[0.07] rounded-2xl p-3">
+                      <div className="font-semibold text-white mb-0.5">0% от TIYIN</div>
+                      Деньги поступают напрямую на ваш счёт ИП/ТОО в банке по вашему тарифу эквайринга.
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-white/70 pt-1 border-t border-white/10 leading-relaxed">
+                    Безопасность: TIYIN не хранит данные карт покупателей и не удерживает ваши деньги. API-ключи шифруются на сервере (AES-256-GCM) — используйте ключи <strong>только для приёма платежей</strong> (без прав вывода).
+                  </div>
+                </div>
+
+                {/* 1. KASPI PAY */}
                 <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 h-10 rounded-xl bg-[#F14635] text-white font-extrabold text-sm flex items-center justify-center shrink-0">
+                        K
+                      </span>
+                      <div>
+                        <div className="font-bold text-neutral-950">Kaspi Pay (ссылка QR)</div>
+                        <div className="text-xs text-slate-500">
+                          Клиент переходит по ссылке, оплачивает и прикрепляет чек прямо на сайте
+                        </div>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold shrink-0 ${
+                        business.kaspi_pay_link?.trim()
+                          ? "bg-emerald-50 text-emerald-700"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                    >
+                      {business.kaspi_pay_link?.trim() ? "Активен" : "Выкл"}
+                    </span>
+                  </div>
+
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
                       Ссылка на ваш Kaspi Pay QR
@@ -3448,22 +4798,337 @@ export default function DashboardPage() {
                         setBusiness({ ...business, kaspi_pay_link: e.target.value })
                       }
                       placeholder="https://pay.kaspi.kz/pay/..."
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                    />
+                    <p className="text-[11px] text-slate-400 mt-1.5">
+                      В целях безопасности клиент не сможет перейти к оплате Kaspi Pay, пока не укажет свой номер телефона. Загруженный чек автоматически придёт вам в «Заказы» и в Telegram.
+                    </p>
+                  </div>
+                </div>
+
+                {/* PRO GATE BANNER FOR BANK APIS */}
+                {!hasActiveProAccess(business) && (
+                  <div className="rounded-3xl bg-amber-50 border border-amber-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-amber-950">
+                        API банков (Halyk ePay и Freedom Pay) — функция тарифа «Бизнес PRO»
+                      </div>
+                      <div className="text-[11px] text-amber-900/85">
+                        На «Базовом» тарифе (990 ₸) доступен Kaspi Pay по ссылке. Включите PRO (1 месяц бесплатно), чтобы принимать карты и Apple/Google Pay автоматически.
+                      </div>
+                    </div>
+                    {canActivateFreeProTrial(business) && (
+                      <button
+                        type="button"
+                        disabled={activatingPro}
+                        onClick={handleActivateProTrial}
+                        className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-bold shrink-0 transition disabled:opacity-50"
+                      >
+                        {activatingPro ? "Включаем..." : "Включить PRO (1 мес. 0 ₸)"}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* 2. HALYK EPAY API */}
+                <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 h-10 rounded-xl bg-[#00805F] text-white font-extrabold text-sm flex items-center justify-center shrink-0">
+                        H
+                      </span>
+                      <div>
+                        <div className="font-bold text-neutral-950">Halyk ePay (Онлайн-оплата API)</div>
+                        <div className="text-xs text-slate-500">
+                          Автоматический приём карт Visa/Mastercard, Apple Pay, Google Pay
+                        </div>
+                      </div>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
+                      <span className="text-xs font-semibold text-slate-600">
+                        {halykApiEnabled ? "Вкл" : "Выкл"}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={halykApiEnabled}
+                        onChange={(e) => setHalykApiEnabled(e.target.checked)}
+                        className="w-5 h-5 rounded border-slate-300 accent-[#00805F]"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Test / Production mode toggle */}
+                  <div className="flex items-center justify-between gap-3 bg-slate-50 rounded-2xl px-3.5 py-2.5 border border-slate-200/70">
+                    <div>
+                      <div className="text-xs font-semibold text-neutral-900">
+                        Режим работы Halyk ePay
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {halykTestMode
+                          ? "Тестовый режим (для проверки ключей перед запуском)"
+                          : "Боевой режим (принимаются реальные платежи)"}
+                      </div>
+                    </div>
+                    <div className="inline-flex p-0.5 rounded-xl bg-slate-200/80">
+                      <button
+                        type="button"
+                        onClick={() => setHalykTestMode(true)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          halykTestMode
+                            ? "bg-white text-neutral-950 shadow-sm"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        Тест
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHalykTestMode(false)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          !halykTestMode
+                            ? "bg-[#00805F] text-white shadow-sm"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        Боевой
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Client ID
+                      </label>
+                      <input
+                        type="text"
+                        value={halykClientId}
+                        onChange={(e) => setHalykClientId(e.target.value)}
+                        placeholder="Например: myshop_client"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Terminal ID
+                      </label>
+                      <input
+                        type="text"
+                        value={halykTerminalId}
+                        onChange={(e) => setHalykTerminalId(e.target.value)}
+                        placeholder="Например: 67e34d63-..."
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-medium text-slate-600">
+                        Client Secret (API ключ)
+                      </label>
+                      {halykHasSecret && (
+                        <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                          Ключ сохранён (защищён)
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="password"
+                      value={halykClientSecret}
+                      onChange={(e) => setHalykClientSecret(e.target.value)}
+                      placeholder={
+                        halykHasSecret
+                          ? "Оставьте пустым, чтобы не менять сохранённый ключ"
+                          : "Вставьте Client Secret от Halyk Bank"
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
                     />
                   </div>
-                  <button
-                    type="submit"
-                    disabled={savingPayments}
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-neutral-950 text-white text-sm font-semibold"
-                  >
-                    <Save className="w-4 h-4" />
-                    {savingPayments ? "Сохраняем..." : "Сохранить настройки оплаты"}
-                  </button>
+
+                  {/* Collapsible guide for Halyk */}
+                  <div className="rounded-2xl border border-emerald-200/70 bg-emerald-50/50 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowHalykGuide((prev) => !prev)}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-emerald-900"
+                    >
+                      <span>Как получить API ключи в Halyk Bank (3 шага)</span>
+                      {showHalykGuide ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                    {showHalykGuide && (
+                      <div className="px-3.5 pb-3.5 text-[11px] text-emerald-950 space-y-1.5 leading-relaxed border-t border-emerald-200/50 pt-2.5">
+                        <div>
+                          1. Откройте приложение <strong>Onlinebank</strong> (Halyk для бизнеса) → раздел <strong>«Интернет-эквайринг / ePay»</strong> и подайте заявку на подключение онлайн-оплаты для сайта <span className="font-mono">tiyin.kz/{business.slug}</span>.
+                        </div>
+                        <div>
+                          2. После одобрения банк пришлёт на почту 3 параметра: <strong>Client ID</strong>, <strong>Client Secret</strong> и <strong>Terminal ID</strong> (сначала тестовые, затем боевые).
+                        </div>
+                        <div>
+                          3. Вставьте их в поля выше, включите переключатель Halyk ePay и нажмите <strong>Сохранить</strong>. Всё остальное (получение токена, окно оплаты и мгновенное подтверждение в Telegram) TIYIN сделает сам.
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
+
+                {/* 3. FREEDOM PAY API */}
+                <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 h-10 rounded-xl bg-[#00B140] text-white font-extrabold text-sm flex items-center justify-center shrink-0">
+                        F
+                      </span>
+                      <div>
+                        <div className="font-bold text-neutral-950">Freedom Pay (Freedom Bank API)</div>
+                        <div className="text-xs text-slate-500">
+                          Приём карт всех банков РК, Apple Pay, Google Pay, Freedom рассрочка
+                        </div>
+                      </div>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2 cursor-pointer shrink-0">
+                      <span className="text-xs font-semibold text-slate-600">
+                        {freedomApiEnabled ? "Вкл" : "Выкл"}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={freedomApiEnabled}
+                        onChange={(e) => setFreedomApiEnabled(e.target.checked)}
+                        className="w-5 h-5 rounded border-slate-300 accent-[#00B140]"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Test / Production mode toggle */}
+                  <div className="flex items-center justify-between gap-3 bg-slate-50 rounded-2xl px-3.5 py-2.5 border border-slate-200/70">
+                    <div>
+                      <div className="text-xs font-semibold text-neutral-900">
+                        Режим работы Freedom Pay
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        {freedomTestMode
+                          ? "Тестовый режим (pg_testing_mode = 1)"
+                          : "Боевой режим (принимаются реальные платежи)"}
+                      </div>
+                    </div>
+                    <div className="inline-flex p-0.5 rounded-xl bg-slate-200/80">
+                      <button
+                        type="button"
+                        onClick={() => setFreedomTestMode(true)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          freedomTestMode
+                            ? "bg-white text-neutral-950 shadow-sm"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        Тест
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFreedomTestMode(false)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                          !freedomTestMode
+                            ? "bg-[#00B140] text-white shadow-sm"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        Боевой
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Merchant ID (ID магазина)
+                      </label>
+                      <input
+                        type="text"
+                        value={freedomMerchantId}
+                        onChange={(e) => setFreedomMerchantId(e.target.value)}
+                        placeholder="Например: 551234"
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-medium text-slate-600">
+                          Secret Key (для приёма)
+                        </label>
+                        {freedomHasSecret && (
+                          <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">
+                            Сохранён
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        type="password"
+                        value={freedomSecretKey}
+                        onChange={(e) => setFreedomSecretKey(e.target.value)}
+                        placeholder={
+                          freedomHasSecret
+                            ? "Оставьте пустым, чтобы не менять"
+                            : "Секретный ключ магазина"
+                        }
+                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Collapsible guide for Freedom Pay */}
+                  <div className="rounded-2xl border border-emerald-200/70 bg-emerald-50/50 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowFreedomGuide((prev) => !prev)}
+                      className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-emerald-900"
+                    >
+                      <span>Как получить API ключи в Freedom Bank / Freedom Pay (3 шага)</span>
+                      {showFreedomGuide ? (
+                        <ChevronUp className="w-4 h-4" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4" />
+                      )}
+                    </button>
+                    {showFreedomGuide && (
+                      <div className="px-3.5 pb-3.5 text-[11px] text-emerald-950 space-y-1.5 leading-relaxed border-t border-emerald-200/50 pt-2.5">
+                        <div>
+                          1. Оставьте заявку на сайте <strong>freedompay.kz</strong> (для ИП или ТОО), укажите адрес витрины <span className="font-mono">https://tiyin.kz/{business.slug}</span>.
+                        </div>
+                        <div>
+                          2. После подписания договора войдите в личный кабинет Freedom Pay → <strong>«Настройки магазина»</strong> и скопируйте <strong>ID магазина (Merchant ID)</strong> и <strong>Секретный ключ для приёма платежей (Secret Key)</strong>.
+                        </div>
+                        <div>
+                          3. Вставьте их выше, включите Freedom Pay и нажмите <strong>Сохранить</strong>. Подтверждение оплаты и отправка заказа в Telegram сработают автоматически.
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {paymentSaveError && (
+                  <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3">
+                    {paymentSaveError}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={savingPayments}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-neutral-950 text-white text-sm font-semibold hover:bg-neutral-800 disabled:opacity-50 transition shadow-sm"
+                >
+                  <Save className="w-4 h-4" />
+                  {savingPayments ? "Сохраняем..." : "Сохранить настройки оплаты"}
+                </button>
               </form>
             )}
 
-            {/* SUB-SECTION: DELIVERY */}
+            {/* SUB-SECTION: YANDEX DELIVERY (BYOK) */}
             {settingsSection === "delivery" && (
               <YandexDeliverySettings
                 accessToken={accessToken}
@@ -3477,85 +5142,509 @@ export default function DashboardPage() {
               />
             )}
 
-            {/* SUB-SECTION: CASHBACK */}
+            {/* SUB-SECTION: CASHBACK & LOYALTY PROGRAM */}
             {settingsSection === "cashback" && (
               <form
                 onSubmit={handleSaveCashbackSettings}
-                className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4"
+                className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-5"
               >
-                <div className="flex items-center justify-between">
-                  <h1 className="text-lg font-bold text-neutral-950">Кэшбэк и бонусы</h1>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-3">
+                    <span className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+                      <Gift className="w-5 h-5" />
+                    </span>
+                    <div>
+                      <h1 className="text-lg sm:text-xl font-bold text-neutral-950">
+                        Кэшбэк и бонусы (1 бонус = 1 ₸)
+                      </h1>
+                      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                        Бонусы привязываются к номеру телефона клиента и начисляются автоматически только после подтверждённой оплаты.
+                      </p>
+                    </div>
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-slate-100 border border-slate-200 cursor-pointer shrink-0">
+                    <span className="text-xs font-bold text-neutral-900">
+                      {cashbackEnabled ? "Вкл" : "Выкл"}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={cashbackEnabled}
+                      onChange={(e) => setCashbackEnabled(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600"
+                    />
+                  </label>
+                </div>
+
+                {/* Percent presets */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Процент начисления с покупок
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {["3", "5", "10"].map((pctOpt) => (
+                      <button
+                        key={pctOpt}
+                        type="button"
+                        onClick={() => setCashbackPercent(pctOpt)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                          cashbackPercent === pctOpt
+                            ? "bg-neutral-950 text-white border-neutral-950"
+                            : "bg-slate-50 text-neutral-800 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {pctOpt}%
+                      </button>
+                    ))}
+                    <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+                      <span className="text-xs text-slate-500">Свой:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={50}
+                        step={0.5}
+                        value={cashbackPercent}
+                        onChange={(e) => setCashbackPercent(e.target.value)}
+                        className="w-14 bg-transparent text-xs font-bold text-neutral-950 focus:outline-none"
+                      />
+                      <span className="text-xs font-bold text-slate-500">%</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Max redeem percent */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Сколько от суммы заказа можно оплатить бонусами
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[30, 50, 100].map((redeemOpt) => (
+                      <button
+                        key={redeemOpt}
+                        type="button"
+                        onClick={() => setCashbackMaxRedeem(redeemOpt)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                          cashbackMaxRedeem === redeemOpt
+                            ? "bg-neutral-950 text-white border-neutral-950"
+                            : "bg-slate-50 text-neutral-800 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        До {redeemOpt}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Welcome bonus */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Приветственный бонус за первый оплаченный заказ (₸)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={cashbackEnabled}
-                    onChange={(e) => setCashbackEnabled(e.target.checked)}
-                    className="w-5 h-5 accent-emerald-600"
+                    type="number"
+                    min={0}
+                    max={100000}
+                    step={50}
+                    value={cashbackWelcomeBonus}
+                    onChange={(e) => setCashbackWelcomeBonus(e.target.value)}
+                    placeholder="500"
+                    className="w-full sm:w-56 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm font-bold text-neutral-950 focus:outline-none focus:bg-white focus:border-[#0071E3]"
                   />
-                </div>
-                <div className="grid sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-bold block mb-1">Процент кэшбэка (%)</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={50}
-                      value={cashbackPercent}
-                      onChange={(e) => setCashbackPercent(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs font-bold block mb-1">Приветственный бонус (₸)</label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={cashbackWelcomeBonus}
-                      onChange={(e) => setCashbackWelcomeBonus(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-bold"
-                    />
+                  <div className="text-[11px] text-slate-500">
+                    Поставьте 0, если приветственный бонус не нужен.
                   </div>
                 </div>
+
+                {/* Expiration days */}
+                <div className="space-y-2">
+                  <label className="text-xs font-bold text-neutral-900 block">
+                    Срок действия бонусов
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {[
+                      { label: "Бессрочно", val: null },
+                      { label: "30 дней", val: 30 },
+                      { label: "60 дней", val: 60 },
+                      { label: "90 дней", val: 90 },
+                    ].map((expOpt) => (
+                      <button
+                        key={expOpt.label}
+                        type="button"
+                        onClick={() => setCashbackExpireDays(expOpt.val)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                          cashbackExpireDays === expOpt.val
+                            ? "bg-neutral-950 text-white border-neutral-950"
+                            : "bg-slate-50 text-neutral-800 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        {expOpt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live example card */}
+                <div className="rounded-2xl bg-emerald-50/80 border border-emerald-200/80 p-3.5 text-xs text-emerald-950 leading-relaxed">
+                  💡 <strong>Пример расчёта:</strong> с заказа на <strong>10 000 ₸</strong> клиент получит{" "}
+                  <strong>{formatKZT(Math.floor((10000 * Number(cashbackPercent || 5)) / 100))}</strong> кэшбэка сразу после подтверждения оплаты
+                  {Number(cashbackWelcomeBonus || 0) > 0
+                    ? ` (а за 1-й заказ — ещё +${formatKZT(Number(cashbackWelcomeBonus))} приветственных)`
+                    : ""}
+                  .
+                </div>
+
                 <button
                   type="submit"
                   disabled={savingCashback}
-                  className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-neutral-950 text-white text-sm font-semibold"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-neutral-950 text-white text-sm font-semibold hover:bg-neutral-800 disabled:opacity-50 transition shadow-sm"
                 >
                   <Save className="w-4 h-4" />
-                  {savingCashback ? "Сохраняем..." : "Сохранить"}
+                  {savingCashback ? "Сохраняем..." : "Сохранить настройки кэшбэка"}
                 </button>
               </form>
             )}
 
-            {/* SUB-SECTION: SHARE & QR */}
-            {settingsSection === "share" && (
-              <div className="bg-white p-5 sm:p-6 rounded-[20px] border border-[#E5E5EA] flex flex-col md:flex-row items-center gap-6">
-                <div className="p-4 bg-white rounded-[18px] border border-[#E5E5EA] shrink-0">
-                  <QRCodeSVG value={qrPublicUrl} size={168} />
-                </div>
-                <div className="flex-1 space-y-3 w-full">
-                  <div className="text-sm font-bold">Ссылка на витрину</div>
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      readOnly
-                      value={publicUrl}
-                      className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(publicUrl);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 2000);
-                      }}
-                      className="px-4 py-2.5 rounded-[12px] bg-[#1D1D1F] text-white text-sm font-semibold"
-                    >
-                      {copied ? "Скопировано" : "Копировать"}
-                    </button>
-                  </div>
+            {/* SUB-SECTION: CLIENTS */}
+            {settingsSection === "clients" && (
+              <div className="space-y-4">
+                <h1 className="text-2xl font-bold text-neutral-950">База клиентов</h1>
+                <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="px-5 py-3">Клиент</th>
+                        <th className="px-5 py-3">Телефон</th>
+                        <th className="px-5 py-3">Заказов</th>
+                        <th className="px-5 py-3">Сумма</th>
+                        <th className="px-5 py-3">Последний заказ</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {clients.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="px-5 py-8 text-center text-slate-500">
+                            База клиентов пока пуста.
+                          </td>
+                        </tr>
+                      ) : (
+                        clients.map((c) => (
+                          <tr key={c.id}>
+                            <td className="px-5 py-3.5 font-medium text-neutral-950">
+                              {c.name}
+                            </td>
+                            <td className="px-5 py-3.5 text-slate-600">{c.phone}</td>
+                            <td className="px-5 py-3.5 text-slate-600">{c.orders_count}</td>
+                            <td className="px-5 py-3.5 font-semibold text-neutral-950">
+                              {formatKZT(c.total_spent)}
+                            </td>
+                            <td className="px-5 py-3.5 text-xs text-slate-500">
+                              {formatDate(c.last_order_at)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}
+
+            {/* SUB-SECTION: SHARE, QR & TRACKING LINKS */}
+            {settingsSection === "share" && (() => {
+              const allSources = [
+                {
+                  key: "direct",
+                  label: "Главная ссылка",
+                  subtitle: `${origin.replace(/^https?:\/\//, "")}/${business.slug}`,
+                  count: visitStats.directCount,
+                  kind: "direct" as const,
+                },
+                {
+                  key: "qr",
+                  label: "QR-код витрины",
+                  subtitle: "Сканирования с кассы, визиток и стендов",
+                  count: visitStats.qrCount,
+                  kind: "qr" as const,
+                },
+                ...trackingLinks.map((lnk) => ({
+                  key: lnk.code,
+                  label: lnk.label,
+                  subtitle: `${origin.replace(/^https?:\/\//, "")}/${business.slug}?ref=${lnk.code}`,
+                  count: visitStats.customCounts[lnk.code] || 0,
+                  kind: "custom" as const,
+                })),
+              ];
+
+              const totalTraffic = allSources.reduce((acc, s) => acc + s.count, 0);
+
+              return (
+                <div className="space-y-5">
+                  <div>
+                    <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">
+                      Ссылка и QR-код витрины
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+                      Делитесь витриной и отслеживайте, откуда приходят ваши клиенты
+                    </p>
+                  </div>
+
+                  {/* 1. MAIN LINK + PRINTABLE QR */}
+                  <div className="bg-white p-5 sm:p-6 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] flex flex-col md:flex-row items-center gap-6">
+                    <div className="p-4 bg-white rounded-[18px] border border-[#E5E5EA] shadow-sm shrink-0">
+                      <QRCodeSVG value={qrPublicUrl} size={168} />
+                    </div>
+                    <div className="flex-1 space-y-4 w-full">
+                      <div>
+                        <label className="text-xs font-medium text-[#86868B] block mb-1.5">
+                          Главная ссылка на витрину
+                        </label>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={publicUrl}
+                            className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(publicUrl);
+                              setCopied(true);
+                              setTimeout(() => setCopied(false), 2000);
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#1D1D1F] text-white text-sm font-semibold hover:bg-[#2C2C2E] tiyin-press shrink-0"
+                          >
+                            {copied ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Copy className="w-4 h-4" />
+                            )}
+                            {copied ? "Скопировано" : "Копировать"}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => window.print()}
+                          className="px-4 py-2 rounded-[12px] bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-xs sm:text-sm font-semibold text-[#1D1D1F] tiyin-press"
+                        >
+                          Распечатать QR-код
+                        </button>
+                        <span className="text-[11px] text-[#86868B]">
+                          Переходы по QR считаются отдельно от главной ссылки
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2. CUSTOM LINK GENERATOR WITH EXPLANATION */}
+                  <div className="bg-white p-5 sm:p-6 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="w-8 h-8 rounded-[10px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
+                          <Link2 className="w-4 h-4" />
+                        </span>
+                        <h2 className="text-[16px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                          Ссылки для рекламы и соцсетей
+                        </h2>
+                      </div>
+                      <p className="text-xs sm:text-[13px] text-[#86868B] leading-relaxed">
+                        Создайте отдельную ссылку для любой площадки — TikTok, Instagram, шапка профиля, блогер или ваш сайт. Назовите её как угодно, скопируйте и разместите там, где нужно — счётчик ниже покажет, откуда приходит больше клиентов.
+                      </p>
+                    </div>
+
+                    <form
+                      onSubmit={handleCreateTrackingLink}
+                      className="flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        type="text"
+                        value={newTrackLabel}
+                        onChange={(e) => {
+                          setNewTrackLabel(e.target.value);
+                          if (trackLinkError) setTrackLinkError("");
+                        }}
+                        placeholder="Назовите ссылку (например: TikTok, Instagram, Сайт)"
+                        maxLength={50}
+                        className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                      />
+                      <button
+                        type="submit"
+                        disabled={creatingTrackLink}
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#0071E3] hover:bg-[#0062C4] text-white text-sm font-semibold tiyin-press disabled:opacity-50 shrink-0"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>
+                          {creatingTrackLink ? "Создаём..." : "Сгенерировать ссылку"}
+                        </span>
+                      </button>
+                    </form>
+
+                    {trackLinkError && (
+                      <div className="text-xs text-[#FF3B30] font-medium">
+                        {trackLinkError}
+                      </div>
+                    )}
+
+                    {trackingLinks.length > 0 && (
+                      <div className="rounded-[16px] border border-[#E5E5EA] divide-y divide-[#E5E5EA]/70 overflow-hidden">
+                        {trackingLinks.map((lnk) => {
+                          const fullTrackUrl = `${publicUrl}?ref=${lnk.code}`;
+                          const isCopiedThis = copiedLinkCode === lnk.code;
+                          return (
+                            <div
+                              key={lnk.id}
+                              className="px-4 py-3 bg-[#FBFBFD] flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-semibold text-[#1D1D1F] truncate">
+                                  {lnk.label}
+                                </div>
+                                <div className="text-xs text-[#86868B] truncate mt-0.5">
+                                  {fullTrackUrl.replace(/^https?:\/\//, "")}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(fullTrackUrl);
+                                    setCopiedLinkCode(lnk.code);
+                                    setTimeout(() => setCopiedLinkCode(null), 2000);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-white hover:bg-[#F5F5F7] border border-[#E5E5EA] text-xs font-semibold text-[#1D1D1F] tiyin-press"
+                                >
+                                  {isCopiedThis ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 text-[#34C759]" />
+                                      <span className="text-[#248A3D]">Скопировано</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="w-3.5 h-3.5 text-[#86868B]" />
+                                      <span>Копировать</span>
+                                    </>
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteTrackingLink(lnk.id)}
+                                  title="Удалить ссылку"
+                                  className="p-2 rounded-[10px] text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. TRAFFIC FLOW COUNTER BY SOURCE */}
+                  <div className="bg-white p-5 sm:p-6 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <span className="w-8 h-8 rounded-[10px] bg-[#F5F5F7] text-[#1D1D1F] flex items-center justify-center shrink-0">
+                          <BarChart3 className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <h2 className="text-[16px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                            Откуда приходят клиенты
+                          </h2>
+                          <p className="text-xs text-[#86868B]">
+                            Всего переходов за период:{" "}
+                            <strong className="text-[#1D1D1F] tiyin-price">
+                              {totalTraffic}
+                            </strong>
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Classic Apple iOS period switcher */}
+                      <div className="inline-flex p-1 rounded-[11px] bg-[#E5E5EA]/80 self-start">
+                        {(
+                          [
+                            { id: "today", label: "Сегодня" },
+                            { id: "7d", label: "7 дней" },
+                            { id: "30d", label: "30 дней" },
+                            { id: "all", label: "Всё время" },
+                          ] as const
+                        ).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => setVisitPeriod(p.id)}
+                            className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition ${
+                              visitPeriod === p.id
+                                ? "bg-white text-[#1D1D1F] shadow-sm"
+                                : "text-[#86868B] hover:text-[#1D1D1F]"
+                            }`}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {trackingLoading ? (
+                      <div className="py-6 text-center text-xs text-[#86868B]">
+                        Обновляем статистику переходов...
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {allSources.map((src) => {
+                          const pct =
+                            totalTraffic > 0
+                              ? Math.round((src.count / totalTraffic) * 100)
+                              : 0;
+                          return (
+                            <div
+                              key={src.key}
+                              className="p-3.5 rounded-[14px] bg-[#F5F5F7] border border-[#E5E5EA]/70 space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="text-sm font-semibold text-[#1D1D1F] truncate">
+                                    {src.label}
+                                  </div>
+                                  <div className="text-[11px] text-[#86868B] truncate">
+                                    {src.subtitle}
+                                  </div>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="text-sm font-bold text-[#1D1D1F] tiyin-price">
+                                    {src.count}{" "}
+                                    <span className="text-xs font-medium text-[#86868B]">
+                                      перех.
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] font-semibold text-[#0071E3] tiyin-price">
+                                    {pct}%
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="h-1.5 w-full rounded-full bg-[#E5E5EA] overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-[#0071E3] transition-all duration-300"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </main>
@@ -3564,95 +5653,289 @@ export default function DashboardPage() {
       {previewReceiptOrder && previewReceiptOrder.receipt_url && (
         <div
           onClick={() => setPreviewReceiptOrder(null)}
-          className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg rounded-3xl overflow-hidden shadow-2xl p-5 space-y-4"
+            className="bg-white w-full max-w-lg max-h-[90vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
           >
-            <div className="flex items-center justify-between">
-              <div className="font-bold">Чек {previewReceiptOrder.order_code}</div>
-              <button type="button" onClick={() => setPreviewReceiptOrder(null)}>
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <div className="font-bold text-base text-neutral-950">
+                  Чек Kaspi — {previewReceiptOrder.order_code}
+                </div>
+                <div className="text-xs text-slate-500">
+                  {previewReceiptOrder.client_name} • {previewReceiptOrder.client_phone} •{" "}
+                  <strong>{formatKZT(previewReceiptOrder.total_price)}</strong>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewReceiptOrder(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+              >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <img
-              src={previewReceiptOrder.receipt_url}
-              alt="Чек"
-              className="max-h-[60vh] mx-auto rounded-2xl object-contain"
-            />
+
+            <div className="flex-1 overflow-y-auto p-4 bg-slate-50 flex items-center justify-center">
+              {previewReceiptOrder.receipt_url.toLowerCase().includes(".pdf") ? (
+                <div className="text-center space-y-3 py-8">
+                  <FileText className="w-12 h-12 text-red-500 mx-auto" />
+                  <div className="text-sm font-semibold text-neutral-900">
+                    Чек загружен в формате PDF
+                  </div>
+                  <a
+                    href={previewReceiptOrder.receipt_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-950 text-white text-xs font-semibold hover:bg-neutral-800 transition"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    Открыть PDF-чек
+                  </a>
+                </div>
+              ) : (
+                <img
+                  src={previewReceiptOrder.receipt_url}
+                  alt={`Чек ${previewReceiptOrder.order_code}`}
+                  className="max-h-[60vh] w-auto rounded-2xl border border-slate-200 shadow-sm object-contain"
+                />
+              )}
+            </div>
+
+            <div className="p-4 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <a
+                href={previewReceiptOrder.receipt_url}
+                target="_blank"
+                rel="noreferrer"
+                download
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-neutral-900 text-xs font-semibold transition"
+              >
+                <Download className="w-4 h-4" />
+                Сохранить чек
+              </a>
+
+              {previewReceiptOrder.payment_status !== "paid" ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateOrderPaymentStatus(previewReceiptOrder.id, "paid")
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition shadow-sm"
+                >
+                  <Check className="w-4 h-4" />
+                  Подтвердить оплату
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                  <CheckCircle2 className="w-4 h-4" />
+                  Оплата подтверждена
+                </span>
+              )}
+            </div>
           </div>
         </div>
       )}
 
-      {/* CREATE INVOICE MODAL */}
+      {/* CREATE INVOICE / PAYMENT LINK MODAL */}
       {invoiceModalOpen && (
         <div
           onClick={() => setInvoiceModalOpen(false)}
-          className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] p-5 space-y-4 shadow-2xl"
+            className="bg-white w-full max-w-md rounded-t-[24px] sm:rounded-[24px] border border-[#E5E5EA] overflow-hidden shadow-2xl"
           >
-            <div className="flex items-center justify-between">
-              <div className="font-bold text-base">Счёт на оплату по ссылке</div>
-              <button type="button" onClick={() => setInvoiceModalOpen(false)}>
+            <div className="px-5 py-4 border-b border-[#E5E5EA]/70 flex items-center justify-between">
+              <div>
+                <div className="font-bold text-base text-[#1D1D1F]">
+                  Счёт на оплату по ссылке
+                </div>
+                <div className="text-xs text-[#86868B]">
+                  Счёт сразу появится в «Заказах» с пометкой «Счёт»
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setInvoiceModalOpen(false)}
+                className="p-1.5 rounded-full bg-[#F5F5F7] text-[#86868B] hover:text-[#1D1D1F]"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {createdInvoiceResult ? (
-              <div className="space-y-3">
-                <div className="p-4 rounded-2xl bg-[#F5F5F7]">
-                  <div className="text-xs text-[#86868B]">Счёт {createdInvoiceResult.code}</div>
-                  <div className="font-bold text-sm mt-0.5">{createdInvoiceResult.title}</div>
-                  <div className="text-xl font-extrabold mt-1">
+              <div className="p-5 space-y-4">
+                <div className="p-4 rounded-[18px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-[#86868B]">
+                    <span>Счёт {createdInvoiceResult.code}</span>
+                    <span className="font-semibold text-[#248A3D]">Готов к отправке</span>
+                  </div>
+                  <div className="text-sm font-semibold text-[#1D1D1F]">
+                    {createdInvoiceResult.title}
+                  </div>
+                  <div className="text-2xl font-bold text-[#1D1D1F] tiyin-price">
                     {formatKZT(createdInvoiceResult.amount)}
                   </div>
                 </div>
-                <input
-                  type="text"
-                  readOnly
-                  value={`${origin}/pay/${createdInvoiceResult.code}`}
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F5F5F7] text-xs"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(`${origin}/pay/${createdInvoiceResult.code}`);
-                    setCopiedInvoiceCode(createdInvoiceResult.code);
-                  }}
-                  className="w-full py-3 rounded-xl bg-[#1D1D1F] text-white text-xs font-bold"
-                >
-                  {copiedInvoiceCode === createdInvoiceResult.code ? "Скопировано!" : "Копировать ссылку"}
-                </button>
+
+                <div>
+                  <label className="text-[11px] font-medium text-[#86868B] block mb-1">
+                    Персональная ссылка для клиента
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={`${origin}/pay/${createdInvoiceResult.code}`}
+                      className="flex-1 px-3 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-xs text-[#1D1D1F]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(
+                          `${origin}/pay/${createdInvoiceResult.code}`
+                        );
+                        setCopiedInvoiceCode(createdInvoiceResult.code);
+                        setTimeout(() => setCopiedInvoiceCode(null), 2000);
+                      }}
+                      className="px-3.5 py-2.5 rounded-[12px] bg-[#1D1D1F] text-white text-xs font-semibold shrink-0"
+                    >
+                      {copiedInvoiceCode === createdInvoiceResult.code
+                        ? "Скопировано"
+                        : "Копировать"}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      `Счёт на оплату от ${business.name}: ${createdInvoiceResult.title} — ${formatKZT(
+                        createdInvoiceResult.amount
+                      )}. Оплатить онлайн: ${origin}/pay/${createdInvoiceResult.code}`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="py-2.5 px-3 rounded-[12px] bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-semibold text-center"
+                  >
+                    Отправить в WhatsApp
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setCreatedInvoiceResult(null)}
+                    className="py-2.5 px-3 rounded-[12px] bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] text-xs font-semibold"
+                  >
+                    Создать ещё счёт
+                  </button>
+                </div>
               </div>
             ) : (
-              <form onSubmit={handleCreateInvoice} className="space-y-3">
-                <input
-                  type="text"
-                  value={newInvoiceTitle}
-                  onChange={(e) => setNewInvoiceTitle(e.target.value)}
-                  placeholder="За что оплата"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] text-sm"
-                  required
-                />
-                <input
-                  type="number"
-                  min={100}
-                  value={newInvoiceAmount}
-                  onChange={(e) => setNewInvoiceAmount(e.target.value)}
-                  placeholder="Сумма к оплате (₸)"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] text-sm font-bold"
-                  required
-                />
+              <form onSubmit={handleCreateInvoice} className="p-5 space-y-4">
+                {!hasPaymentConfigured && (
+                  <div className="p-3 rounded-[14px] bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                    Подключите Kaspi Pay, Halyk ePay или Freedom Pay в разделе «Настройки → Подключение оплаты», чтобы клиент смог оплатить счёт.
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-semibold text-[#1D1D1F] block mb-1.5">
+                    За что оплата
+                  </label>
+                  <input
+                    type="text"
+                    value={newInvoiceTitle}
+                    onChange={(e) => setNewInvoiceTitle(e.target.value)}
+                    placeholder="Например: Пицца Пепперони или Замена масла"
+                    maxLength={140}
+                    className="w-full px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
+                  />
+
+                  {products.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {products.slice(0, 4).map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setNewInvoiceTitle(p.name);
+                            setNewInvoiceAmount(String(p.price));
+                          }}
+                          className="px-2.5 py-1 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[11px] font-medium text-[#1D1D1F] truncate max-w-[190px]"
+                        >
+                          {p.name} · {formatKZT(p.price)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-[#1D1D1F] block mb-1.5">
+                    Сумма к оплате (₸)
+                  </label>
+                  <input
+                    type="number"
+                    min={100}
+                    step={1}
+                    value={newInvoiceAmount}
+                    onChange={(e) => setNewInvoiceAmount(e.target.value)}
+                    placeholder="15000"
+                    className="w-full px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-base font-bold text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
+                  />
+                </div>
+
+                <label className="p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 flex items-center justify-between gap-3 cursor-pointer">
+                  <div>
+                    <div className="text-xs font-semibold text-[#1D1D1F]">
+                      Запросить адрес доставки у клиента
+                    </div>
+                    <div className="text-[11px] text-[#86868B]">
+                      Стоимость:{" "}
+                      <strong className="text-[#1D1D1F]">
+                        {evaluateClientDelivery(
+                          { ...business, delivery_enabled: true },
+                          Math.round(Number(newInvoiceAmount || 0))
+                        ).shortBadge || "Бесплатно"}
+                      </strong>
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={newInvoiceDelivery}
+                    onChange={(e) => setNewInvoiceDelivery(e.target.checked)}
+                    className="w-4 h-4 accent-[#0071E3]"
+                  />
+                </label>
+
+                <div>
+                  <label className="text-xs font-medium text-[#86868B] block mb-1">
+                    Комментарий (необязательно)
+                  </label>
+                  <input
+                    type="text"
+                    value={newInvoiceComment}
+                    onChange={(e) => setNewInvoiceComment(e.target.value)}
+                    placeholder="Например: Заказ из WhatsApp"
+                    maxLength={250}
+                    className="w-full px-3.5 py-2 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-xs text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
+                  />
+                </div>
+
+                {invoiceFormError && (
+                  <div className="text-xs text-[#FF3B30] font-medium">
+                    {invoiceFormError}
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={creatingInvoice}
-                  className="w-full py-3 rounded-xl bg-[#0071E3] text-white text-sm font-semibold"
+                  className="w-full py-3 rounded-[14px] bg-[#0071E3] hover:bg-[#0062C4] text-white text-sm font-semibold disabled:opacity-50 transition"
                 >
-                  {creatingInvoice ? "Создаём..." : "Сформировать ссылку"}
+                  {creatingInvoice ? "Создаём ссылку..." : "Сформировать ссылку на оплату"}
                 </button>
               </form>
             )}
@@ -3660,7 +5943,150 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (5 TABS WITH "ЧАТЫ" IN CENTER) */}
+      {/* CLIENT BONUS HISTORY & MANUAL ADJUSTMENT MODAL */}
+      {bonusModalClient && (
+        <div
+          onClick={() => setBonusModalClient(null)}
+          className="fixed inset-0 z-[110] bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-[460px] bg-white rounded-t-[26px] sm:rounded-[26px] border border-[#E5E5EA] p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-semibold text-[#86868B]">
+                  Бонусный счёт клиента
+                </div>
+                <div className="text-lg font-bold text-[#1D1D1F] mt-0.5">
+                  {bonusModalClient.name} • {bonusModalClient.phone}
+                </div>
+                <div className="inline-flex items-center gap-1.5 mt-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-sm font-extrabold">
+                  <Gift className="w-4 h-4" />
+                  Баланс: {formatKZT(Number(bonusModalClient.bonus_balance || 0))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBonusModalClient(null)}
+                className="p-2 rounded-full bg-[#F5F5F7] text-[#86868B] hover:text-[#1D1D1F]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitManualBonus}
+              className="rounded-2xl bg-[#F5F5F7] border border-[#E5E5EA] p-3.5 space-y-3"
+            >
+              <div className="text-xs font-bold text-[#1D1D1F]">
+                Ручное начисление или списание (на кассе / подарок)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBonusModalMode("add")}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    bonusModalMode === "add"
+                      ? "bg-emerald-600 text-white border-emerald-600"
+                      : "bg-white text-neutral-800 border-slate-200"
+                  }`}
+                >
+                  + Начислить
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBonusModalMode("deduct")}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition ${
+                    bonusModalMode === "deduct"
+                      ? "bg-red-600 text-white border-red-600"
+                      : "bg-white text-neutral-800 border-slate-200"
+                  }`}
+                >
+                  − Списать
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-[120px_1fr] gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={bonusModalAmount}
+                  onChange={(e) => setBonusModalAmount(e.target.value)}
+                  placeholder="Сумма ₸"
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-bold text-[#1D1D1F] focus:outline-none focus:border-[#0071E3]"
+                />
+                <input
+                  type="text"
+                  value={bonusModalNote}
+                  onChange={(e) => setBonusModalNote(e.target.value)}
+                  placeholder="Комментарий (напр. Покупка на кассе)"
+                  maxLength={120}
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-[#1D1D1F] focus:outline-none focus:border-[#0071E3]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={bonusModalSaving}
+                className="w-full py-2.5 rounded-xl bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-bold transition disabled:opacity-50"
+              >
+                {bonusModalSaving
+                  ? "Выполняем..."
+                  : bonusModalMode === "add"
+                  ? `Начислить +${formatKZT(Number(bonusModalAmount || 0))}`
+                  : `Списать −${formatKZT(Number(bonusModalAmount || 0))}`}
+              </button>
+            </form>
+
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-[#1D1D1F]">
+                История начислений и списаний
+              </div>
+              {bonusModalLoading ? (
+                <div className="text-xs text-slate-400 py-4 text-center">
+                  Загружаем историю...
+                </div>
+              ) : bonusModalTransactions.length === 0 ? (
+                <div className="text-xs text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-2xl p-4 text-center">
+                  Операций по бонусам пока не было.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 border border-slate-200/80 rounded-2xl overflow-hidden">
+                  {bonusModalTransactions.map((tx) => {
+                    const isPositive = Number(tx.amount) >= 0;
+                    return (
+                      <div
+                        key={tx.id}
+                        className="px-3.5 py-2.5 bg-white flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-neutral-900 truncate">
+                            {tx.note || (isPositive ? "Начисление" : "Списание")}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {formatDate(tx.created_at)} • Остаток: {formatKZT(tx.balance_after)}
+                          </div>
+                        </div>
+                        <span
+                          className={`font-extrabold shrink-0 ${
+                            isPositive ? "text-emerald-600" : "text-red-600"
+                          }`}
+                        >
+                          {isPositive ? `+${formatKZT(tx.amount)}` : `−${formatKZT(Math.abs(tx.amount))}`}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MOBILE BOTTOM NAVIGATION BAR (CLASSIC APPLE iOS TAB BAR) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 bg-white/90 backdrop-blur-xl border-t border-[#E5E5EA] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-30">
         <div className="grid grid-cols-5 gap-1 max-w-md mx-auto">
           {navItems.map((item) => {
