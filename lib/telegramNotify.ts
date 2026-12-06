@@ -100,69 +100,6 @@ export function resolveOrderRecipientChatIds(
   return result;
 }
 
-let webhookSyncPromise: Promise<void> | null = null;
-let webhookSyncedForUrl = "";
-
-export async function ensureTelegramWebhookRegistered(
-  explicitToken?: string
-): Promise<{ ok: boolean; webhookUrl: string; error?: string }> {
-  const token = (
-    explicitToken ||
-    process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
-    process.env.TELEGRAM_BOT_TOKEN ||
-    ""
-  ).trim();
-  const baseUrl = getAppBaseUrl();
-  if (!token || !baseUrl.startsWith("https://")) {
-    return { ok: false, webhookUrl: "", error: "Missing token or HTTPS site URL" };
-  }
-
-  const targetWebhookUrl = `${baseUrl}/api/telegram/webhook`;
-  if (webhookSyncedForUrl === targetWebhookUrl) {
-    return { ok: true, webhookUrl: targetWebhookUrl };
-  }
-
-  if (webhookSyncPromise) {
-    await webhookSyncPromise;
-    return {
-      ok: webhookSyncedForUrl === targetWebhookUrl,
-      webhookUrl: targetWebhookUrl,
-    };
-  }
-
-  webhookSyncPromise = (async () => {
-    try {
-      const secretToken = (process.env.TELEGRAM_WEBHOOK_SECRET || "").trim();
-      const setPayload: Record<string, unknown> = {
-        url: targetWebhookUrl,
-        allowed_updates: ["message", "callback_query"],
-      };
-      if (secretToken) {
-        setPayload.secret_token = secretToken;
-      }
-
-      const res = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(setPayload),
-      });
-      if (res.ok) {
-        webhookSyncedForUrl = targetWebhookUrl;
-      }
-    } catch {
-      // ignore transient network errors
-    } finally {
-      webhookSyncPromise = null;
-    }
-  })();
-
-  await webhookSyncPromise;
-  return {
-    ok: webhookSyncedForUrl === targetWebhookUrl,
-    webhookUrl: targetWebhookUrl,
-  };
-}
-
 export async function sendTelegramMessage(
   chatId: string,
   htmlText: string,
@@ -171,8 +108,6 @@ export async function sendTelegramMessage(
   const token = (process.env.TELEGRAM_NOTIFY_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const cleanChatId = (chatId || "").trim();
   if (!token || !cleanChatId) return false;
-
-  void ensureTelegramWebhookRegistered(token);
 
   try {
     const payload: Record<string, unknown> = {
@@ -207,8 +142,6 @@ export async function sendTelegramMedia(params: {
   const token = (process.env.TELEGRAM_NOTIFY_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || "").trim();
   const cleanChatId = (params.chatId || "").trim();
   if (!token || !cleanChatId || !params.fileUrl) return false;
-
-  void ensureTelegramWebhookRegistered(token);
 
   const method = params.isPdf ? "sendDocument" : "sendPhoto";
   const mediaField = params.isPdf ? "document" : "photo";
@@ -593,6 +526,7 @@ export async function handleTelegramConfirmPaymentCallback(params: {
   chatId: string | number;
   messageId: number;
   orderId: string;
+  businessId: string;
   currentCaptionOrText?: string;
   hasMedia?: boolean;
 }): Promise<boolean> {
@@ -623,6 +557,7 @@ export async function handleTelegramConfirmPaymentCallback(params: {
         "id, order_code, business_id, source, payment_status, receipt_url, delivery_method, delivery_address"
       )
       .eq("id", params.orderId)
+      .eq("business_id", params.businessId)
       .maybeSingle();
 
     if (ordErr || !order) {
@@ -636,7 +571,8 @@ export async function handleTelegramConfirmPaymentCallback(params: {
       const { error: ordUpdErr } = await admin
         .from("orders")
         .update({ payment_status: "paid" })
-        .eq("id", order.id);
+        .eq("id", order.id)
+        .eq("business_id", params.businessId);
 
       if (ordUpdErr) {
         await answerCallback(

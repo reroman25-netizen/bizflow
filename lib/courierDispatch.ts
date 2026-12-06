@@ -1,3 +1,4 @@
+import { courierCabinetUrl, getCourierBotToken } from "@/lib/courierTelegramAuth";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   estimateTripMinutes,
@@ -20,7 +21,7 @@ export interface BusinessCourierRow {
   work_schedule: string;
   payout_per_delivery: number;
   max_concurrent_orders: number;
-  invite_token: string;
+  courier_verified_at: string | null;
   telegram_chat_id: string;
   is_active: boolean;
   is_online: boolean;
@@ -53,96 +54,6 @@ export const TRANSPORT_LABELS: Record<string, string> = {
 
 export const COURIER_BOT_USERNAME = "tiyin_courier_bot";
 
-function getSiteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://tiyin.kz")
-    .trim()
-    .replace(/\/+$/, "");
-}
-
-function getCourierBotToken(): string {
-  return (
-    process.env.TELEGRAM_COURIER_BOT_TOKEN ||
-    process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
-    process.env.TELEGRAM_BOT_TOKEN ||
-    ""
-  ).trim();
-}
-
-let courierBotConfiguredFor = "";
-let courierBotConfigPromise: Promise<void> | null = null;
-
-export async function ensureCourierBotConfigured(): Promise<{
-  ok: boolean;
-  webhookUrl: string;
-  botUsername: string;
-  error?: string;
-}> {
-  const token = getCourierBotToken();
-  const siteUrl = getSiteUrl();
-  if (!token || !siteUrl.startsWith("https://")) {
-    return {
-      ok: false,
-      webhookUrl: "",
-      botUsername: COURIER_BOT_USERNAME,
-      error: "Missing TELEGRAM_COURIER_BOT_TOKEN or HTTPS site URL",
-    };
-  }
-
-  const webhookUrl = `${siteUrl}/api/telegram/courier-webhook`;
-  if (courierBotConfiguredFor === webhookUrl) {
-    return { ok: true, webhookUrl, botUsername: COURIER_BOT_USERNAME };
-  }
-
-  if (courierBotConfigPromise) {
-    await courierBotConfigPromise;
-    return {
-      ok: courierBotConfiguredFor === webhookUrl,
-      webhookUrl,
-      botUsername: COURIER_BOT_USERNAME,
-    };
-  }
-
-  courierBotConfigPromise = (async () => {
-    try {
-      const [whRes] = await Promise.all([
-        fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url: webhookUrl,
-            allowed_updates: ["message", "callback_query"],
-          }),
-        }),
-        fetch(`https://api.telegram.org/bot${token}/setChatMenuButton`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            menu_button: {
-              type: "web_app",
-              text: "🛵 Кабинет курьера",
-              web_app: { url: `${siteUrl}/courier` },
-            },
-          }),
-        }),
-      ]);
-      if (whRes.ok) {
-        courierBotConfiguredFor = webhookUrl;
-      }
-    } catch {
-      // ignore transient network errors
-    } finally {
-      courierBotConfigPromise = null;
-    }
-  })();
-
-  await courierBotConfigPromise;
-  return {
-    ok: courierBotConfiguredFor === webhookUrl,
-    webhookUrl,
-    botUsername: COURIER_BOT_USERNAME,
-  };
-}
-
 export async function sendCourierBotMessage(
   chatId: string,
   htmlText: string,
@@ -151,8 +62,6 @@ export async function sendCourierBotMessage(
   const token = getCourierBotToken();
   const cleanChatId = String(chatId || "").trim();
   if (!token || !cleanChatId) return false;
-
-  void ensureCourierBotConfigured();
 
   try {
     const payload: Record<string, unknown> = {
@@ -283,9 +192,10 @@ export async function rankCouriersForOrder(params: {
   const [couriersRes, activeDelivRes] = await Promise.all([
     admin
       .from("business_couriers")
-      .select("*")
+      .select("id,business_id,name,phone,transport_type,work_zone,work_schedule,payout_per_delivery,max_concurrent_orders,telegram_chat_id,courier_verified_at,is_active,is_online,last_lat,last_lng,last_location_at,completed_count,total_earned,created_at")
       .eq("business_id", params.businessId)
       .eq("is_active", true)
+      .not("courier_verified_at", "is", null)
       .order("created_at", { ascending: true }),
     admin
       .from("deliveries")
@@ -440,23 +350,48 @@ export async function rankCouriersForOrder(params: {
   };
 }
 
+export class CourierReassignmentError extends Error {}
+
+export const reassignableCourierStatuses = ["queued", "request_sent", "courier_found", "picked_up"];
+
 export async function assignOwnCourierToOrder(params: {
   businessId: string;
   orderId: string;
   courierId?: string;
   autoPick?: boolean;
+  reassignDeliveryId?: string;
+  confirmHandoff?: boolean;
 }) {
   const admin = getSupabaseAdmin();
 
-  const { data: existingActive } = await admin
+  const { data: existingActive, error: existingError } = await admin
     .from("deliveries")
     .select("*")
     .eq("order_id", params.orderId)
+    .eq("business_id", params.businessId)
     .not("status", "in", "(cancelled,failed)")
     .maybeSingle();
 
-  if (existingActive) {
+  if (existingError) throw existingError;
+  if (!params.reassignDeliveryId && existingActive) {
     return { delivery: existingActive, alreadyExisted: true };
+  }
+  const previous = params.reassignDeliveryId ? existingActive : null;
+  if (params.reassignDeliveryId) {
+    if (!previous || previous.id !== params.reassignDeliveryId || previous.provider !== "own_courier" ||
+        !reassignableCourierStatuses.includes(previous.status)) {
+      throw new CourierReassignmentError("Доставка недоступна для переназначения.");
+    }
+    if (previous.status === "picked_up" && (!params.courierId || params.autoPick || !params.confirmHandoff)) {
+      throw new CourierReassignmentError("Выберите нового курьера и подтвердите передачу ему уже забранного заказа.");
+    }
+    if (previous.courier_id) {
+      const { data: previousCourier, error } = await admin.from("business_couriers")
+        .select("id").eq("id", previous.courier_id).eq("business_id", params.businessId)
+        .eq("is_active", true).not("courier_verified_at", "is", null).maybeSingle();
+      if (error) throw error;
+      if (previousCourier) throw new CourierReassignmentError("Заказ уже закреплён за активным курьером.");
+    }
   }
 
   const ranked = await rankCouriersForOrder({
@@ -500,52 +435,71 @@ export async function assignOwnCourierToOrder(params: {
   );
   const nowIso = new Date().toISOString();
 
-  const { data: created, error: insErr } = await admin
-    .from("deliveries")
-    .insert({
-      order_id: ranked.order.id,
-      business_id: ranked.business.id,
-      provider: "own_courier",
-      status: "request_sent",
-      provider_price: 0,
-      courier_id: courier.id,
-      courier_name: courier.name,
-      courier_phone: courier.phone,
-      courier_payout: payout,
-      pickup_address: ranked.pickup.address,
-      pickup_lat: ranked.pickup.lat,
-      pickup_lng: ranked.pickup.lng,
-      dropoff_address: ranked.dropoff.address,
-      dropoff_lat: ranked.dropoff.lat,
-      dropoff_lng: ranked.dropoff.lng,
-      distance_km: ranked.tripDistanceKm,
-      eta_minutes: eta,
-      assigned_at: nowIso,
-    })
-    .select("*")
-    .single();
+  const pickedUp = previous?.status === "picked_up";
+  const status = pickedUp ? "picked_up" : "request_sent";
+  const assignment = {
+    courier_id: courier.id,
+    courier_name: courier.name,
+    courier_phone: courier.phone,
+    courier_payout: payout,
+    assigned_at: nowIso,
+    updated_at: nowIso,
+    status,
+  };
 
-  if (insErr || !created) {
-    throw new Error(insErr?.message || "Не удалось назначить курьера.");
+  const save = previous
+    ? admin.from("deliveries").update({
+        ...assignment,
+        ...(pickedUp ? {} : { accepted_at: null, picked_up_at: null }),
+      })
+        .eq("id", previous.id).eq("business_id", params.businessId).eq("order_id", params.orderId)
+        .eq("provider", "own_courier").eq("status", previous.status)
+        .filter("courier_id", previous.courier_id === null ? "is" : "eq", previous.courier_id)
+    : admin.from("deliveries").insert({
+        ...assignment,
+        order_id: ranked.order.id,
+        business_id: ranked.business.id,
+        provider: "own_courier",
+        provider_price: 0,
+        pickup_address: ranked.pickup.address,
+        pickup_lat: ranked.pickup.lat,
+        pickup_lng: ranked.pickup.lng,
+        dropoff_address: ranked.dropoff.address,
+        dropoff_lat: ranked.dropoff.lat,
+        dropoff_lng: ranked.dropoff.lng,
+        distance_km: ranked.tripDistanceKm,
+        eta_minutes: eta,
+      });
+  const { data: created, error: insErr } = await save.select("*").maybeSingle();
+
+  if (insErr) throw insErr;
+  if (!created) {
+    throw new CourierReassignmentError("Назначение изменилось. Обновите диспетчерскую и проверьте доставку.");
   }
 
   await admin.from("delivery_events").insert({
     delivery_id: created.id,
-    event_type: params.autoPick ? "own_courier_auto_assigned" : "own_courier_assigned",
-    status_to: "request_sent",
+    event_type: previous ? "own_courier_reassigned" : params.autoPick ? "own_courier_auto_assigned" : "own_courier_assigned",
+    status_from: previous?.status,
+    status_to: status,
     payload: {
       courierId: courier.id,
       courierName: courier.name,
+      previousCourierId: previous?.courier_id,
       payout,
       distanceKm: ranked.tripDistanceKm,
     },
   });
 
-  if (courier.telegram_chat_id) {
-    const siteUrl = getSiteUrl();
-    const courierCabinetUrl = `${siteUrl}/courier?invite=${encodeURIComponent(
-      courier.invite_token
-    )}`;
+  const { data: notificationRecipient } = await admin.from("business_couriers")
+    .select("telegram_chat_id")
+    .eq("id", courier.id)
+    .eq("business_id", params.businessId)
+    .eq("is_active", true)
+    .not("courier_verified_at", "is", null)
+    .maybeSingle();
+  if (notificationRecipient?.telegram_chat_id) {
+    const courierCabinetUrlForProfile = courierCabinetUrl(courier.id);
     const fmt = (n: number) => new Intl.NumberFormat("ru-RU").format(n);
     const payLine =
       ranked.order.payment_status === "paid"
@@ -555,34 +509,34 @@ export async function assignOwnCourierToOrder(params: {
           })`;
 
     const msg = [
-      `🛵 <b>Новый заказ на доставку · ${ranked.order.order_code}</b>`,
+      `🛵 <b>${previous ? "Доставка переназначена" : "Новый заказ на доставку"} · ${ranked.order.order_code}</b>`,
       `Компания: <b>${ranked.business.name}</b> (${ranked.cityName})`,
       ``,
-      `🏪 <b>Забрать:</b> ${ranked.pickup.address}`,
-      `📍 <b>Отвезти:</b> ${ranked.dropoff.address}`,
+      `🏪 <b>Забрать:</b> ${created.pickup_address}`,
+      `📍 <b>Отвезти:</b> ${created.dropoff_address}`,
       `👤 Клиент: ${ranked.order.client_name} • ${ranked.order.client_phone}`,
       payLine,
-      `📏 Маршрут: ~${ranked.tripDistanceKm} км (${eta} мин) • Выплата: <b>${fmt(payout)} ₸</b>`,
+      `📏 Маршрут: ~${created.distance_km ?? ranked.tripDistanceKm} км (${created.eta_minutes ?? eta} мин) • Выплата: <b>${fmt(payout)} ₸</b>`,
     ].join("\n");
 
     const inlineKeyboard: Record<string, unknown>[][] = [
       [
         {
-          text: "✅ Принять заказ",
-          callback_data: `courier_act:accept:${created.id}`,
+          text: pickedUp ? "🏁 Передал покупателю" : "✅ Принять заказ",
+          callback_data: `courier_act:${pickedUp ? "deliver" : "accept"}:${created.id}`,
         },
       ],
     ];
-    if (siteUrl.startsWith("https://")) {
+    if (courierCabinetUrlForProfile.startsWith("https://")) {
       inlineKeyboard.push([
         {
           text: "🗺 Открыть карту и навигатор",
-          web_app: { url: courierCabinetUrl },
+          web_app: { url: courierCabinetUrlForProfile },
         },
       ]);
     }
 
-    await sendCourierBotMessage(courier.telegram_chat_id, msg, {
+    await sendCourierBotMessage(notificationRecipient.telegram_chat_id, msg, {
       inline_keyboard: inlineKeyboard,
     });
   }
@@ -590,127 +544,130 @@ export async function assignOwnCourierToOrder(params: {
   return { delivery: created, alreadyExisted: false };
 }
 
+type CourierAction = "accept" | "pickup" | "deliver" | "cancel";
+
+const courierTransitions: Record<CourierAction, { from: string[]; to: string }> = {
+  accept: { from: ["queued", "request_sent"], to: "courier_found" },
+  pickup: { from: ["courier_found"], to: "picked_up" },
+  deliver: { from: ["picked_up"], to: "delivered" },
+  cancel: { from: ["queued", "request_sent", "courier_found"], to: "cancelled" },
+};
+
 export async function advanceOwnCourierDeliveryStatus(params: {
   deliveryId: string;
-  action: "accept" | "pickup" | "deliver" | "cancel";
-  courierId?: string;
+  action: CourierAction;
+  actor: { courierId: string; businessId: string; authVersion: string } | { telegramUserId: string };
   lat?: number | null;
   lng?: number | null;
 }) {
   const admin = getSupabaseAdmin();
-  const { data: delivery } = await admin
+  const { actor } = params;
+  const { data: delivery, error: deliveryError } = await admin
     .from("deliveries")
     .select("*")
     .eq("id", params.deliveryId)
+    .eq("provider", "own_courier")
     .maybeSingle();
 
-  if (!delivery) {
-    throw new Error("Доставка не найдена.");
+  if (deliveryError) throw deliveryError;
+  const denied = "Доставка не найдена или не назначена этому курьеру.";
+  if (!delivery?.courier_id ||
+      ("courierId" in actor && (actor.courierId !== delivery.courier_id || actor.businessId !== delivery.business_id))) {
+    throw new Error(denied);
   }
 
-  if (
-    params.courierId &&
-    delivery.courier_id &&
-    String(delivery.courier_id) !== String(params.courierId)
-  ) {
-    throw new Error("Этот заказ назначен другому курьеру.");
+  let courierQuery = admin.from("business_couriers")
+    .select("id, completed_count, total_earned")
+    .eq("id", delivery.courier_id)
+    .eq("business_id", delivery.business_id)
+    .eq("is_active", true)
+    .not("courier_verified_at", "is", null);
+  if ("telegramUserId" in actor) {
+    courierQuery = courierQuery.eq("telegram_chat_id", actor.telegramUserId);
+  } else {
+    courierQuery = courierQuery.eq("courier_auth_version", actor.authVersion);
+  }
+  const { data: courier, error: courierError } = await courierQuery.maybeSingle();
+  if (courierError) throw courierError;
+  if (!courier) throw new Error(denied);
+
+  const { data: order, error: orderError } = await admin.from("orders")
+    .select("order_code")
+    .eq("id", delivery.order_id)
+    .eq("business_id", delivery.business_id)
+    .maybeSingle();
+  if (orderError) throw orderError;
+  if (!order) throw new Error(denied);
+
+  const transition = courierTransitions[params.action];
+  const nextStatus = transition.to;
+  if (delivery.status === nextStatus) return delivery;
+  if (!transition.from.includes(delivery.status)) {
+    throw new Error("Действие недоступно на текущем этапе доставки.");
   }
 
   const nowIso = new Date().toISOString();
-  let nextStatus = delivery.status;
-  const patch: Record<string, unknown> = { updated_at: nowIso };
-
-  if (params.action === "accept") {
-    if (["cancelled", "failed", "delivered"].includes(delivery.status)) {
-      throw new Error("Невозможно принять завершённый или отменённый заказ.");
-    }
-    nextStatus = "courier_found";
-    patch.status = nextStatus;
-    patch.accepted_at = delivery.accepted_at || nowIso;
-  } else if (params.action === "pickup") {
-    if (["cancelled", "failed", "delivered"].includes(delivery.status)) {
-      throw new Error("Заказ уже завершён или отменён.");
-    }
-    nextStatus = "picked_up";
-    patch.status = nextStatus;
-    patch.accepted_at = delivery.accepted_at || nowIso;
-    patch.picked_up_at = delivery.picked_up_at || nowIso;
-  } else if (params.action === "deliver") {
-    if (delivery.status === "delivered") {
-      return delivery;
-    }
-    nextStatus = "delivered";
-    patch.status = nextStatus;
-    patch.accepted_at = delivery.accepted_at || nowIso;
-    patch.picked_up_at = delivery.picked_up_at || nowIso;
-    patch.delivered_at = nowIso;
-  } else if (params.action === "cancel") {
-    if (delivery.status === "delivered") {
-      throw new Error("Доставленный заказ нельзя отменить.");
-    }
-    nextStatus = "cancelled";
-    patch.status = nextStatus;
-  }
+  const patch: Record<string, unknown> = { status: nextStatus, updated_at: nowIso };
+  if (params.action === "accept") patch.accepted_at = delivery.accepted_at || nowIso;
+  if (params.action === "pickup") patch.picked_up_at = delivery.picked_up_at || nowIso;
+  if (params.action === "deliver") patch.delivered_at = nowIso;
 
   const { data: updated, error: updErr } = await admin
     .from("deliveries")
     .update(patch)
     .eq("id", delivery.id)
+    .eq("business_id", delivery.business_id)
+    .eq("courier_id", courier.id)
+    .eq("provider", "own_courier")
+    .eq("status", delivery.status)
     .select("*")
-    .single();
+    .maybeSingle();
 
   if (updErr || !updated) {
     throw new Error(updErr?.message || "Не удалось обновить статус доставки.");
   }
 
-  if (delivery.courier_id) {
-    const { data: courier } = await admin
+  const courierPatch: Record<string, unknown> = {};
+  if (params.lat != null && params.lng != null) {
+    courierPatch.last_lat = params.lat;
+    courierPatch.last_lng = params.lng;
+    courierPatch.last_location_at = nowIso;
+  } else if (params.action === "pickup" && delivery.pickup_lat != null) {
+    courierPatch.last_lat = delivery.pickup_lat;
+    courierPatch.last_lng = delivery.pickup_lng;
+    courierPatch.last_location_at = nowIso;
+  } else if (params.action === "deliver" && delivery.dropoff_lat != null) {
+    courierPatch.last_lat = delivery.dropoff_lat;
+    courierPatch.last_lng = delivery.dropoff_lng;
+    courierPatch.last_location_at = nowIso;
+  }
+
+  if (params.action === "deliver" && delivery.status !== "delivered") {
+    const payout = Math.max(0, Math.round(Number(delivery.courier_payout || 0)));
+    courierPatch.completed_count = Number(courier.completed_count || 0) + 1;
+    courierPatch.total_earned = Number(courier.total_earned || 0) + payout;
+  }
+
+  if (Object.keys(courierPatch).length > 0) {
+    await admin
       .from("business_couriers")
-      .select("id, completed_count, total_earned")
-      .eq("id", delivery.courier_id)
-      .maybeSingle();
-
-    if (courier) {
-      const courierPatch: Record<string, unknown> = {};
-      if (params.lat != null && params.lng != null) {
-        courierPatch.last_lat = params.lat;
-        courierPatch.last_lng = params.lng;
-        courierPatch.last_location_at = nowIso;
-      } else if (params.action === "pickup" && delivery.pickup_lat != null) {
-        courierPatch.last_lat = delivery.pickup_lat;
-        courierPatch.last_lng = delivery.pickup_lng;
-        courierPatch.last_location_at = nowIso;
-      } else if (params.action === "deliver" && delivery.dropoff_lat != null) {
-        courierPatch.last_lat = delivery.dropoff_lat;
-        courierPatch.last_lng = delivery.dropoff_lng;
-        courierPatch.last_location_at = nowIso;
-      }
-
-      if (params.action === "deliver" && delivery.status !== "delivered") {
-        const payout = Math.max(0, Math.round(Number(delivery.courier_payout || 0)));
-        courierPatch.completed_count = Number(courier.completed_count || 0) + 1;
-        courierPatch.total_earned = Number(courier.total_earned || 0) + payout;
-      }
-
-      if (Object.keys(courierPatch).length > 0) {
-        await admin
-          .from("business_couriers")
-          .update(courierPatch)
-          .eq("id", courier.id);
-      }
-    }
+      .update(courierPatch)
+      .eq("id", courier.id)
+      .eq("business_id", delivery.business_id);
   }
 
   if (params.action === "deliver") {
     await admin
       .from("orders")
       .update({ status: "done" })
-      .eq("id", delivery.order_id);
+      .eq("id", delivery.order_id)
+      .eq("business_id", delivery.business_id);
   } else if (params.action === "accept" || params.action === "pickup") {
     await admin
       .from("orders")
       .update({ status: "in_progress" })
       .eq("id", delivery.order_id)
+      .eq("business_id", delivery.business_id)
       .eq("status", "new");
   }
 
@@ -721,9 +678,8 @@ export async function advanceOwnCourierDeliveryStatus(params: {
     status_to: nextStatus,
   });
 
-  const [bizRes, ordRes, chanRes] = await Promise.all([
+  const [bizRes, chanRes] = await Promise.all([
     admin.from("businesses").select("name").eq("id", delivery.business_id).maybeSingle(),
-    admin.from("orders").select("order_code").eq("id", delivery.order_id).maybeSingle(),
     admin
       .from("business_channels")
       .select("owner_telegram_chat_id, telegram_order_recipients")
@@ -737,13 +693,12 @@ export async function advanceOwnCourierDeliveryStatus(params: {
   );
   if (
     chatIds.length > 0 &&
-    ordRes.data &&
     ["courier_found", "picked_up", "delivered", "cancelled"].includes(nextStatus)
   ) {
     await notifyDeliveryStatusUpdate({
       chatIds,
       businessName: bizRes.data?.name || "TIYIN OS",
-      orderCode: ordRes.data.order_code,
+      orderCode: order.order_code,
       status: nextStatus,
       courierName: delivery.courier_name || "Курьер",
     });

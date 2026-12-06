@@ -42,8 +42,9 @@ interface CourierRecord {
   work_schedule: string;
   payout_per_delivery: number;
   max_concurrent_orders: number;
-  invite_token: string;
-  telegram_chat_id: string;
+  courier_invite_expires_at: string | null;
+  courier_confirmation_pending: boolean;
+  courier_verified_at: string | null;
   is_active: boolean;
   is_online: boolean;
   last_lat: number | null;
@@ -66,6 +67,8 @@ interface PendingOrderItem {
   status: string;
   items: { name: string; quantity: number; price: number }[];
   created_at: string;
+  reassignDeliveryId?: string;
+  handoffRequired?: boolean;
 }
 
 interface OwnDeliveryItem {
@@ -279,6 +282,8 @@ export default function TiyinDeliveryAppPage() {
   const [showIosPwaTip, setShowIosPwaTip] = useState(false);
 
   const [couriers, setCouriers] = useState<CourierRecord[]>([]);
+  const [invitationLinks, setInvitationLinks] = useState<Record<string, string>>({});
+  const [courierAuthBusy, setCourierAuthBusy] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<OwnDeliveryItem[]>([]);
   const [pendingOrders, setPendingOrders] = useState<PendingOrderItem[]>([]);
 
@@ -413,9 +418,15 @@ export default function TiyinDeliveryAppPage() {
   const handleAssignCourier = async (
     orderId: string,
     courierId?: string,
-    autoPick = false
+    autoPick = false,
+    reassignDeliveryId?: string,
+    handoffRequired = false
   ) => {
     if (!accessToken) return;
+    if (handoffRequired) {
+      const target = couriers.find(courier => courier.id === courierId);
+      if (!target || !window.confirm(`Подтвердите передачу уже забранного заказа курьеру «${target.name}».`)) return;
+    }
     setAssigningOrderId(orderId);
     setError("");
     try {
@@ -430,6 +441,8 @@ export default function TiyinDeliveryAppPage() {
           orderId,
           courierId,
           autoPick,
+          reassignDeliveryId,
+          confirmHandoff: handoffRequired,
         }),
       });
       const json = await res.json();
@@ -506,6 +519,7 @@ export default function TiyinDeliveryAppPage() {
         return;
       }
       setCouriers((prev) => [...prev, json.courier]);
+      if (json.invitation) setInvitationLinks(prev => ({ ...prev, [json.courier.id]: json.invitation }));
       setNewName("");
       setNewPhone("+7 ");
       setAddModalOpen(false);
@@ -514,6 +528,49 @@ export default function TiyinDeliveryAppPage() {
       setError("Ошибка сети");
     } finally {
       setCreatingCourier(false);
+    }
+  };
+
+  const handleCourierAccess = async (
+    courier: CourierRecord,
+    action: "issue_invite" | "revoke_invite" | "reset_binding" | "confirm_invite" | "toggle_active"
+  ) => {
+    if (!accessToken || courierAuthBusy) return;
+    if (action === "reset_binding" && !window.confirm("Сбросить Telegram и завершить все сеансы этого курьера?")) return;
+    const confirmationCode = action === "confirm_invite"
+      ? window.prompt(`Введите код, полученный лично от курьера ${courier.name} по известному вам номеру. Не подтверждайте незнакомого отправителя.`)
+      : undefined;
+    if (action === "confirm_invite" && !confirmationCode) return;
+    setCourierAuthBusy(courier.id);
+    setError("");
+    try {
+      const res = await fetch("/api/dashboard/couriers", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({
+          courierId: courier.id,
+          action: action === "toggle_active" ? undefined : action,
+          is_active: action === "toggle_active" ? !courier.is_active : undefined,
+          confirmationCode,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setError(json.error || "Не удалось обновить доступ курьера");
+        return;
+      }
+      setInvitationLinks(prev => {
+        const next = { ...prev };
+        delete next[courier.id];
+        if (json.invitation) next[courier.id] = json.invitation;
+        return next;
+      });
+      showToast(action === "confirm_invite" ? "Telegram подтверждён" : "Доступ курьера обновлён");
+      await loadDeliveryHub(accessToken, true);
+    } catch {
+      setError("Ошибка сети при изменении доступа");
+    } finally {
+      setCourierAuthBusy(null);
     }
   };
 
@@ -796,12 +853,12 @@ export default function TiyinDeliveryAppPage() {
               ) : (
                 pendingOrders.map((ord) => {
                   const busy = assigningOrderId === ord.id;
-                  const sortedCouriers = [...couriers].sort(
+                  const sortedCouriers = couriers.filter(c => c.is_active && c.courier_verified_at).sort(
                     (a, b) => Number(b.is_online) - Number(a.is_online)
                   );
                   return (
                     <div
-                      key={ord.id}
+                      key={ord.reassignDeliveryId || ord.id}
                       className="bg-white rounded-3xl border border-[#E5E5EA] p-4 shadow-xs space-y-3"
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -810,6 +867,7 @@ export default function TiyinDeliveryAppPage() {
                             <span className="font-extrabold text-sm text-[#1D1D1F]">
                               {ord.order_code}
                             </span>
+                            {ord.reassignDeliveryId && <span className="text-xs font-bold text-amber-700">Нужно переназначить</span>}
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                                 ord.payment_status === "paid"
@@ -840,21 +898,23 @@ export default function TiyinDeliveryAppPage() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {couriers.length > 0 && (
+                        {sortedCouriers.length > 0 && (
                           <>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleAssignCourier(ord.id, undefined, true)}
-                              className="px-4 py-2 rounded-full bg-[#34C759] hover:bg-[#2DB24E] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition disabled:opacity-50"
-                            >
-                              {busy ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <Sparkles className="w-3.5 h-3.5" />
-                              )}
-                              <span>Назначить оптимального</span>
-                            </button>
+                            {!ord.handoffRequired && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAssignCourier(ord.id, undefined, true, ord.reassignDeliveryId, ord.handoffRequired)}
+                                className="px-4 py-2 rounded-full bg-[#34C759] hover:bg-[#2DB24E] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition disabled:opacity-50"
+                              >
+                                {busy ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                )}
+                                <span>Назначить оптимального</span>
+                              </button>
+                            )}
 
                             <button
                               type="button"
@@ -868,7 +928,7 @@ export default function TiyinDeliveryAppPage() {
                           </>
                         )}
 
-                        {hasYandexApi && (
+                        {hasYandexApi && !ord.reassignDeliveryId && (
                           <button
                             type="button"
                             disabled={busy}
@@ -888,7 +948,7 @@ export default function TiyinDeliveryAppPage() {
                               key={c.id}
                               type="button"
                               disabled={busy}
-                              onClick={() => handleAssignCourier(ord.id, c.id, false)}
+                              onClick={() => handleAssignCourier(ord.id, c.id, false, ord.reassignDeliveryId, ord.handoffRequired)}
                               className="w-full px-3 py-2 rounded-xl bg-[#F5F5F7] hover:bg-emerald-50 flex items-center justify-between text-xs font-bold"
                             >
                               <span className="flex items-center gap-2">
@@ -1054,9 +1114,13 @@ export default function TiyinDeliveryAppPage() {
             ) : (
               <div className="space-y-3">
                 {couriers.map((c) => {
-                  const tgBotInviteLink = `https://t.me/tiyin_courier_bot?start=courier_${encodeURIComponent(c.invite_token)}`;
+                  const expiresAt = c.courier_invite_expires_at ? Date.parse(c.courier_invite_expires_at) : 0;
+                  const invitationActive = expiresAt > Date.now();
+                  const pending = c.courier_confirmation_pending && invitationActive;
+                  const tgBotInviteLink = c.is_active && invitationActive && !c.courier_verified_at && !pending
+                    ? invitationLinks[c.id] : undefined;
                   const waText = encodeURIComponent(
-                    `Привет, ${c.name}! Подключайся курьером к «${businessName}» (${selectedCity}). Открой бота в Telegram и нажми Start — там твоя карта, заказы и смена: ${tgBotInviteLink}`
+                    `Привет, ${c.name}! Подключайся курьером к «${businessName}» (${selectedCity}). Открой бота в Telegram, нажми Start и сообщи мне код подтверждения: ${tgBotInviteLink}`
                   );
                   const waDigits = c.phone.replace(/\D/g, "");
                   return (
@@ -1103,12 +1167,48 @@ export default function TiyinDeliveryAppPage() {
                         </button>
                       </div>
 
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-semibold">
+                          {!c.is_active ? "Доступ отключён" : c.courier_verified_at ? "Telegram подтверждён"
+                            : pending ? "Ожидает подтверждения"
+                            : invitationActive ? "Приглашение активно" : "Требуется приглашение"}
+                        </span>
+                        {c.is_active && pending && (
+                          <button type="button" disabled={Boolean(courierAuthBusy)}
+                            onClick={() => handleCourierAccess(c, "confirm_invite")}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-50 font-bold">Подтвердить код</button>
+                        )}
+                        {c.is_active && !c.courier_verified_at && (
+                          <button type="button" disabled={Boolean(courierAuthBusy)}
+                            onClick={() => handleCourierAccess(c, "issue_invite")}
+                            className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">
+                            {invitationActive ? "Выдать новое приглашение" : "Выдать приглашение"}
+                          </button>
+                        )}
+                        {invitationActive && (
+                          <button type="button" disabled={Boolean(courierAuthBusy)}
+                            onClick={() => handleCourierAccess(c, "revoke_invite")}
+                            className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">Отозвать приглашение</button>
+                        )}
+                        {c.courier_verified_at && (
+                          <button type="button" disabled={Boolean(courierAuthBusy)}
+                            onClick={() => handleCourierAccess(c, "reset_binding")}
+                            className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">Сбросить Telegram</button>
+                        )}
+                        <button type="button" disabled={Boolean(courierAuthBusy)}
+                          onClick={() => handleCourierAccess(c, "toggle_active")}
+                          className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">
+                          {c.is_active ? "Отключить доступ" : "Включить доступ"}
+                        </button>
+                      </div>
+
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F5F5F7]">
                         <div className="text-xs text-[#424245]">
                           Доставок: <strong>{c.completed_count}</strong> • Заработано:{" "}
                           <strong className="text-[#248A3D]">{formatKZT(c.total_earned)}</strong>
                         </div>
 
+                        {tgBotInviteLink && (
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
@@ -1141,6 +1241,7 @@ export default function TiyinDeliveryAppPage() {
                             WhatsApp
                           </a>
                         </div>
+                        )}
                       </div>
                     </div>
                   );
