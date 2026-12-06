@@ -67,20 +67,81 @@ REVOKE ALL ON FUNCTION public.claim_courier_invite(text,text,text) FROM PUBLIC, 
 REVOKE ALL ON FUNCTION public.confirm_courier_invite(uuid,uuid,text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.claim_courier_invite(text,text,text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.confirm_courier_invite(uuid,uuid,text) TO service_role;
-DO $check_rpc_acl$
+-- Supabase can grant EXECUTE to postgres by default even when supabase_admin
+-- owns the function. Remove that explicit grant without changing default ACLs.
+DO $revoke_postgres$
+BEGIN
+  IF current_user <> 'postgres' THEN
+    REVOKE ALL ON FUNCTION public.claim_courier_invite(text,text,text) FROM postgres;
+    REVOKE ALL ON FUNCTION public.confirm_courier_invite(uuid,uuid,text) FROM postgres;
+  END IF;
+END
+$revoke_postgres$;
+
+DO $check_courier_access$
+DECLARE
+  rpc_oids CONSTANT oid[] := ARRAY[
+    'public.claim_courier_invite(text,text,text)'::pg_catalog.regprocedure,
+    'public.confirm_courier_invite(uuid,uuid,text)'::pg_catalog.regprocedure
+  ];
+  courier_table CONSTANT oid := 'public.business_couriers'::pg_catalog.regclass;
+  server_role CONSTANT oid := 'service_role'::pg_catalog.regrole;
+  reachable_roles oid[];
+  table_owner oid;
 BEGIN
   IF EXISTS (
     SELECT 1
     FROM pg_catalog.pg_proc AS p
-    CROSS JOIN LATERAL pg_catalog.aclexplode(p.proacl) AS a
-    WHERE p.oid IN (
-      'public.claim_courier_invite(text,text,text)'::pg_catalog.regprocedure,
-      'public.confirm_courier_invite(uuid,uuid,text)'::pg_catalog.regprocedure
-    ) AND a.grantee NOT IN (p.proowner, 'service_role'::pg_catalog.regrole)
+    CROSS JOIN LATERAL pg_catalog.aclexplode(
+      COALESCE(p.proacl, pg_catalog.acldefault('f', p.proowner))
+    ) AS a
+    WHERE p.oid = ANY(rpc_oids)
+      AND (a.grantee NOT IN (p.proowner, server_role)
+           OR (a.grantee = server_role AND a.is_grantable))
   ) THEN
-    RAISE EXCEPTION 'Unexpected default grants on courier authorization RPCs';
+    RAISE EXCEPTION 'Unexpected direct grants on courier authorization RPCs';
+  END IF;
+
+  -- PostgreSQL 15 MEMBER covers transitive SET ROLE, including NOINHERIT.
+  SELECT ARRAY(
+    SELECT target.oid
+    FROM pg_catalog.pg_roles AS target
+    WHERE pg_catalog.pg_has_role('anon'::pg_catalog.regrole, target.oid, 'MEMBER')
+       OR pg_catalog.pg_has_role('authenticated'::pg_catalog.regrole, target.oid, 'MEMBER')
+  ) INTO reachable_roles;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_catalog.unnest(reachable_roles) AS client(role_oid)
+    CROSS JOIN pg_catalog.unnest(rpc_oids) AS rpc(fn_oid)
+    WHERE pg_catalog.has_function_privilege(client.role_oid, rpc.fn_oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'A client role can execute a courier authorization RPC through role membership or a grant';
+  END IF;
+
+  SELECT c.relowner INTO table_owner
+  FROM pg_catalog.pg_class AS c WHERE c.oid = courier_table AND c.relrowsecurity;
+  IF table_owner IS NULL OR EXISTS (SELECT 1 FROM pg_catalog.pg_policy WHERE polrelid = courier_table) OR EXISTS (
+    SELECT 1 FROM pg_catalog.pg_roles AS r
+    WHERE r.oid = ANY(reachable_roles)
+      AND (r.rolsuper OR r.rolbypassrls OR pg_catalog.pg_has_role(r.oid, table_owner, 'MEMBER'))
+  ) THEN
+    RAISE EXCEPTION 'Courier table must deny direct client row access through RLS';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_roles AS r WHERE r.oid = server_role AND r.rolbypassrls
+  ) OR NOT pg_catalog.has_schema_privilege(server_role, 'public', 'USAGE')
+    OR NOT pg_catalog.has_table_privilege(server_role, courier_table, 'SELECT')
+    OR NOT pg_catalog.has_table_privilege(server_role, courier_table, 'UPDATE')
+    OR EXISTS (
+      SELECT 1 FROM pg_catalog.unnest(rpc_oids) AS rpc(fn_oid)
+      WHERE NOT pg_catalog.has_function_privilege(server_role, rpc.fn_oid, 'EXECUTE')
+    )
+  THEN
+    RAISE EXCEPTION 'service_role lacks access required by the courier authorization RPCs';
   END IF;
 END
-$check_rpc_acl$;
+$check_courier_access$;
 NOTIFY pgrst, 'reload schema';
 COMMIT;
