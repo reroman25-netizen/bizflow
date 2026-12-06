@@ -1,17 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { advanceOwnCourierDeliveryStatus } from "@/lib/courierDispatch";
-import { verifiedCourierMiniAppActor } from "@/lib/courierTelegramAuth";
+import {
+  COURIER_SESSION_COOKIE, COURIER_SESSION_SECONDS, courierUuid,
+  readCourierSession, signCourierSession, verifiedCourierMiniAppActor,
+} from "@/lib/courierTelegramAuth";
 import { getCityGeoPreset } from "@/lib/kzGeo";
 
 export const dynamic = "force-dynamic";
 
-async function buildCourierPayload(courierId: string) {
+async function buildCourierPayload(courierId: string, authVersion: string) {
   const admin = getSupabaseAdmin();
   const { data: courier } = await admin
     .from("business_couriers")
-    .select("*")
+    .select("id,business_id,name,phone,transport_type,work_zone,work_schedule,payout_per_delivery,is_active,is_online,last_lat,last_lng,completed_count,total_earned")
     .eq("id", courierId)
+    .eq("courier_auth_version", authVersion)
+    .eq("is_active", true)
+    .not("courier_verified_at", "is", null)
     .maybeSingle();
 
   if (!courier || !courier.is_active) {
@@ -95,140 +101,104 @@ async function buildCourierPayload(courierId: string) {
   };
 }
 
+const sessionFields = "id,business_id,telegram_chat_id,courier_auth_version,is_online,name,businesses(name)";
+
+function reply(data: object, status = 200) {
+  return NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function setSessionCookie(response: NextResponse, value: string, seconds: number) {
+  // Partitioned supports the Telegram Web iframe in browsers that implement CHIPS.
+  response.headers.append("Set-Cookie",
+    `${COURIER_SESSION_COOKIE}=${value}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=None; Partitioned`);
+  return response;
+}
+
 export async function POST(req: NextRequest) {
   try {
+    const origin = new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://tiyin.kz").origin;
+    if (req.headers.get("origin") !== origin) {
+      return reply({ error: "Запрос должен быть отправлен из кабинета курьера." }, 403);
+    }
     const body = await req.json();
     const action = String(body?.action || "session").trim();
-    const inviteToken = String(body?.inviteToken || "").trim();
-    const lat =
-      body?.lat != null && Number.isFinite(Number(body.lat))
-        ? Number(body.lat)
-        : null;
-    const lng =
-      body?.lng != null && Number.isFinite(Number(body.lng))
-        ? Number(body.lng)
-        : null;
+    if (action === "logout") return setSessionCookie(reply({ ok: true }), "", 0);
+    const denied = () => reply({ error: "Откройте кабинет из курьерского бота Telegram." }, 401);
+    const initData = action === "login" ? String(body?.telegramInitData || "") : "";
+    const freshActor = initData ? verifiedCourierMiniAppActor(initData) : null;
+    const session = freshActor ? null : readCourierSession(req.cookies.get(COURIER_SESSION_COOKIE)?.value);
+    const requestedProfile = action === "login" ? String(body?.profileId || "") : "";
+    if (requestedProfile && !courierUuid.test(requestedProfile)) return denied();
+    if (action === "login" && !freshActor && (
+      !session || (requestedProfile && requestedProfile !== session.id) ||
+      verifiedCourierMiniAppActor(initData, COURIER_SESSION_SECONDS) !== session.telegramId
+    )) return denied();
+
+    const telegramId = freshActor || session?.telegramId;
+    if (!telegramId) return denied();
+    const profileId = session?.id || requestedProfile;
 
     const admin = getSupabaseAdmin();
-
-    if (action === "login" || action === "session") {
-      const telegramId = inviteToken
-        ? null
-        : verifiedCourierMiniAppActor(String(body?.telegramInitData || ""));
-      if (!inviteToken && !telegramId) {
-        return NextResponse.json({ error: "Войдите по приглашению или откройте кабинет из Telegram." }, { status: 401 });
-      }
-
-      const { data: matches, error } = await admin.from("business_couriers")
-        .select("id")
-        .eq("is_active", true)
-        .eq(inviteToken ? "invite_token" : "telegram_chat_id", inviteToken || telegramId!)
-        .limit(2);
-      if (error) throw error;
-      if (matches?.length !== 1) {
-        return NextResponse.json(
-          { error: "Используйте персональное приглашение от вашего магазина." },
-          { status: 403 }
-        );
-      }
-      const courierRow = matches[0];
-      const patch: Record<string, unknown> = {};
-      if (lat != null && lng != null) {
-        patch.last_lat = lat;
-        patch.last_lng = lng;
-        patch.last_location_at = new Date().toISOString();
-      }
-      if (Object.keys(patch).length > 0) {
-        await admin
-          .from("business_couriers")
-          .update(patch)
-          .eq("id", String(courierRow.id));
-      }
-
-      const payload = await buildCourierPayload(String(courierRow.id));
-      if (!payload) {
-        return NextResponse.json({ error: "Профиль курьера отключён" }, { status: 403 });
-      }
-      return NextResponse.json({ ok: true, ...payload });
-    }
-
-    if (!inviteToken) {
-      return NextResponse.json({ error: "Требуется авторизация курьера" }, { status: 401 });
-    }
-
-    const { data: courier } = await admin
-      .from("business_couriers")
-      .select("*")
-      .eq("invite_token", inviteToken)
+    let query = admin.from("business_couriers").select(sessionFields)
+      .eq("telegram_chat_id", telegramId)
       .eq("is_active", true)
-      .maybeSingle();
-
-    if (!courier) {
-      return NextResponse.json({ error: "Профиль курьера не найден" }, { status: 401 });
+      .not("courier_verified_at", "is", null);
+    if (profileId) query = query.eq("id", profileId);
+    if (session) query = query.eq("business_id", session.businessId).eq("courier_auth_version", session.version);
+    const { data: matches, error } = await query.order("created_at", { ascending: false }).limit(20);
+    if (error) throw error;
+    if (!matches?.length) return denied();
+    if (matches.length > 1) {
+      return reply({
+        profiles: matches.map(profile => {
+          const business = profile.businesses as unknown as { name?: string } | null;
+          return { id: profile.id, name: business?.name || profile.name };
+        }),
+      }, 409);
     }
+    const courier = matches[0];
+    const version = courier.courier_auth_version;
+    const signed = freshActor ? signCourierSession({
+      id: courier.id, businessId: courier.business_id, telegramId, version,
+    }) : null;
 
-    if (action === "toggle_shift") {
-      const nextOnline =
-        typeof body?.isOnline === "boolean" ? body.isOnline : !courier.is_online;
-      const patch: Record<string, unknown> = { is_online: nextOnline };
-      if (lat != null && lng != null) {
-        patch.last_lat = lat;
-        patch.last_lng = lng;
-        patch.last_location_at = new Date().toISOString();
-      }
-      await admin
-        .from("business_couriers")
-        .update(patch)
-        .eq("id", courier.id);
-
-      const payload = await buildCourierPayload(courier.id);
-      return NextResponse.json({ ok: true, ...payload });
-    }
-
-    if (action === "heartbeat") {
-      if (lat != null && lng != null) {
-        await admin
-          .from("business_couriers")
-          .update({
-            last_lat: lat,
-            last_lng: lng,
-            last_location_at: new Date().toISOString(),
-          })
-          .eq("id", courier.id);
-      }
-      const payload = await buildCourierPayload(courier.id);
-      return NextResponse.json({ ok: true, ...payload });
-    }
+    const lat = typeof body?.lat === "number" && Number.isFinite(body.lat) && Math.abs(body.lat) <= 90 ? body.lat : null;
+    const lng = typeof body?.lng === "number" && Number.isFinite(body.lng) && Math.abs(body.lng) <= 180 ? body.lng : null;
 
     if (action === "order_action") {
-      const deliveryId = String(body?.deliveryId || "").trim();
-      const orderAction = String(body?.orderAction || "").trim() as
-        | "accept"
-        | "pickup"
-        | "deliver"
-        | "cancel";
-
-      if (!deliveryId || !["accept", "pickup", "deliver", "cancel"].includes(orderAction)) {
-        return NextResponse.json({ error: "Некорректное действие" }, { status: 400 });
+      const deliveryId = String(body?.deliveryId || "");
+      const orderAction: "accept" | "pickup" | "deliver" | "cancel" = body?.orderAction;
+      if (!courierUuid.test(deliveryId) || !["accept", "pickup", "deliver", "cancel"].includes(orderAction)) {
+        return reply({ error: "Некорректное действие" }, 400);
       }
-
       await advanceOwnCourierDeliveryStatus({
-        deliveryId,
-        action: orderAction,
-        actor: { courierId: courier.id, businessId: courier.business_id },
-        lat,
-        lng,
+        deliveryId, action: orderAction,
+        actor: { courierId: courier.id, businessId: courier.business_id, authVersion: version },
+        lat, lng,
       });
-
-      const payload = await buildCourierPayload(courier.id);
-      return NextResponse.json({ ok: true, ...payload });
+    } else if (["login", "session", "toggle_shift", "heartbeat"].includes(action)) {
+      const patch: Record<string, unknown> = {};
+      if (action === "toggle_shift") {
+        patch.is_online = typeof body?.isOnline === "boolean" ? body.isOnline : !courier.is_online;
+      }
+      if (lat != null && lng != null) {
+        Object.assign(patch, { last_lat: lat, last_lng: lng, last_location_at: new Date().toISOString() });
+      }
+      if (Object.keys(patch).length > 0) {
+        const { error: updateError } = await admin.from("business_couriers").update(patch)
+          .eq("id", courier.id).eq("business_id", courier.business_id)
+          .eq("courier_auth_version", version).eq("is_active", true);
+        if (updateError) throw updateError;
+      }
+    } else {
+      return reply({ error: "Неизвестное действие" }, 400);
     }
 
-    return NextResponse.json({ error: "Неизвестное действие" }, { status: 400 });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка кабинета курьера" },
-      { status: 500 }
-    );
+    const payload = await buildCourierPayload(courier.id, version);
+    if (!payload) return denied();
+    const response = reply({ ok: true, ...payload });
+    return signed ? setSessionCookie(response, signed, COURIER_SESSION_SECONDS) : response;
+  } catch {
+    return reply({ error: "Не удалось выполнить операцию в кабинете курьера." }, 500);
   }
 }

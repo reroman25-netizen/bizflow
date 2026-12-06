@@ -1,4 +1,4 @@
-import { getCourierBotToken } from "@/lib/courierTelegramAuth";
+import { courierCabinetUrl, getCourierBotToken } from "@/lib/courierTelegramAuth";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
   estimateTripMinutes,
@@ -21,7 +21,7 @@ export interface BusinessCourierRow {
   work_schedule: string;
   payout_per_delivery: number;
   max_concurrent_orders: number;
-  invite_token: string;
+  courier_verified_at: string | null;
   telegram_chat_id: string;
   is_active: boolean;
   is_online: boolean;
@@ -53,12 +53,6 @@ export const TRANSPORT_LABELS: Record<string, string> = {
 };
 
 export const COURIER_BOT_USERNAME = "tiyin_courier_bot";
-
-function getSiteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://tiyin.kz")
-    .trim()
-    .replace(/\/+$/, "");
-}
 
 export async function sendCourierBotMessage(
   chatId: string,
@@ -198,9 +192,10 @@ export async function rankCouriersForOrder(params: {
   const [couriersRes, activeDelivRes] = await Promise.all([
     admin
       .from("business_couriers")
-      .select("*")
+      .select("id,business_id,name,phone,transport_type,work_zone,work_schedule,payout_per_delivery,max_concurrent_orders,telegram_chat_id,courier_verified_at,is_active,is_online,last_lat,last_lng,last_location_at,completed_count,total_earned,created_at")
       .eq("business_id", params.businessId)
       .eq("is_active", true)
+      .not("courier_verified_at", "is", null)
       .order("created_at", { ascending: true }),
     admin
       .from("deliveries")
@@ -367,6 +362,7 @@ export async function assignOwnCourierToOrder(params: {
     .from("deliveries")
     .select("*")
     .eq("order_id", params.orderId)
+    .eq("business_id", params.businessId)
     .not("status", "in", "(cancelled,failed)")
     .maybeSingle();
 
@@ -456,11 +452,15 @@ export async function assignOwnCourierToOrder(params: {
     },
   });
 
-  if (courier.telegram_chat_id) {
-    const siteUrl = getSiteUrl();
-    const courierCabinetUrl = `${siteUrl}/courier?invite=${encodeURIComponent(
-      courier.invite_token
-    )}`;
+  const { data: notificationRecipient } = await admin.from("business_couriers")
+    .select("telegram_chat_id")
+    .eq("id", courier.id)
+    .eq("business_id", params.businessId)
+    .eq("is_active", true)
+    .not("courier_verified_at", "is", null)
+    .maybeSingle();
+  if (notificationRecipient?.telegram_chat_id) {
+    const courierCabinetUrlForProfile = courierCabinetUrl(courier.id);
     const fmt = (n: number) => new Intl.NumberFormat("ru-RU").format(n);
     const payLine =
       ranked.order.payment_status === "paid"
@@ -488,16 +488,16 @@ export async function assignOwnCourierToOrder(params: {
         },
       ],
     ];
-    if (siteUrl.startsWith("https://")) {
+    if (courierCabinetUrlForProfile.startsWith("https://")) {
       inlineKeyboard.push([
         {
           text: "🗺 Открыть карту и навигатор",
-          web_app: { url: courierCabinetUrl },
+          web_app: { url: courierCabinetUrlForProfile },
         },
       ]);
     }
 
-    await sendCourierBotMessage(courier.telegram_chat_id, msg, {
+    await sendCourierBotMessage(notificationRecipient.telegram_chat_id, msg, {
       inline_keyboard: inlineKeyboard,
     });
   }
@@ -517,7 +517,7 @@ const courierTransitions: Record<CourierAction, { from: string[]; to: string }> 
 export async function advanceOwnCourierDeliveryStatus(params: {
   deliveryId: string;
   action: CourierAction;
-  actor: { courierId: string; businessId: string } | { telegramUserId: string };
+  actor: { courierId: string; businessId: string; authVersion: string } | { telegramUserId: string };
   lat?: number | null;
   lng?: number | null;
 }) {
@@ -541,9 +541,12 @@ export async function advanceOwnCourierDeliveryStatus(params: {
     .select("id, completed_count, total_earned")
     .eq("id", delivery.courier_id)
     .eq("business_id", delivery.business_id)
-    .eq("is_active", true);
+    .eq("is_active", true)
+    .not("courier_verified_at", "is", null);
   if ("telegramUserId" in actor) {
     courierQuery = courierQuery.eq("telegram_chat_id", actor.telegramUserId);
+  } else {
+    courierQuery = courierQuery.eq("courier_auth_version", actor.authVersion);
   }
   const { data: courier, error: courierError } = await courierQuery.maybeSingle();
   if (courierError) throw courierError;

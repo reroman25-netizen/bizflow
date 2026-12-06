@@ -5,15 +5,9 @@ import {
   sendCourierBotMessage,
 } from "@/lib/courierDispatch";
 
-import { getCourierBotToken, privateTelegramActor, verifyCourierWebhook } from "@/lib/courierTelegramAuth";
+import { courierCabinetUrl, courierConfirmationCode, courierHash, getCourierBotToken, privateTelegramActor, verifyCourierWebhook } from "@/lib/courierTelegramAuth";
 
 export const dynamic = "force-dynamic";
-
-function getSiteUrl(): string {
-  return (process.env.NEXT_PUBLIC_SITE_URL || "https://tiyin.kz")
-    .trim()
-    .replace(/\/+$/, "");
-}
 
 async function answerCourierCallback(
   callbackQueryId: string,
@@ -46,7 +40,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
     const admin = getSupabaseAdmin();
-    const siteUrl = getSiteUrl();
 
     // 1. Обработка текстовых сообщений и /start в @tiyin_courier_bot
     const msg = update?.message;
@@ -54,112 +47,45 @@ export async function POST(req: NextRequest) {
     const msgText = String(msg?.text || "").trim();
 
     if (msg && msgChatId) {
-      // Bind only through the business-issued invitation.
       if (msgText.startsWith("/start courier_")) {
-        const inviteToken = msgText.slice("/start courier_".length).trim();
-        if (inviteToken) {
-          const { data: candidate, error: lookupError } = await admin
-            .from("business_couriers")
-            .select("id, business_id, telegram_chat_id")
-            .eq("invite_token", inviteToken)
-            .eq("is_active", true)
-            .maybeSingle();
-          if (lookupError) throw lookupError;
-
-          let courier;
-          if (candidate && (!candidate.telegram_chat_id || candidate.telegram_chat_id === msgChatId)) {
-            const bind = admin.from("business_couriers")
-              .update({ telegram_chat_id: msgChatId })
-              .eq("id", candidate.id)
-              .eq("business_id", candidate.business_id)
-              .eq("invite_token", inviteToken)
-              .eq("is_active", true);
-            const guarded = candidate.telegram_chat_id == null
-              ? bind.is("telegram_chat_id", null)
-              : bind.eq("telegram_chat_id", candidate.telegram_chat_id);
-            const { data, error } = await guarded.select("id, name, invite_token, business_id").maybeSingle();
-            if (error) throw error;
-            courier = data;
-          }
-          if (courier) {
-            const { data: biz } = await admin
-              .from("businesses")
-              .select("name, city")
-              .eq("id", courier.business_id)
-              .maybeSingle();
-
-            const cabinetUrl = `${siteUrl}/courier?invite=${encodeURIComponent(
-              courier.invite_token
-            )}`;
-
-            await sendCourierBotMessage(
-              msgChatId,
-              `✅ <b>Привет, ${courier.name}!</b>
-Вы подключены как курьер к магазину <b>${
-                biz?.name || "TIYIN OS"
-              }</b>${biz?.city ? ` (${biz.city})` : ""}.
-
-Новые заказы будут приходить прямо в этот чат. Нажмите кнопку ниже, чтобы открыть карту и начать смену:`,
-              siteUrl.startsWith("https://")
-                ? {
-                    inline_keyboard: [
-                      [
-                        {
-                          text: "🗺 Открыть кабинет курьера",
-                          web_app: { url: cabinetUrl },
-                        },
-                      ],
-                    ],
-                  }
-                : undefined
-            );
+        const invitation = msgText.slice("/start courier_".length).trim();
+        if (/^[A-Za-z0-9_-]{32}$/.test(invitation)) {
+          const code = courierConfirmationCode(invitation, msgChatId);
+          const { data: claim, error } = await admin.rpc("claim_courier_invite", {
+            p_invite_hash: courierHash(invitation),
+            p_telegram_id: msgChatId,
+            p_confirmation_hash: courierHash(code),
+          }).maybeSingle();
+          if (error) throw error;
+          if (claim) {
+            const sent = await sendCourierBotMessage(msgChatId,
+              `Передайте владельцу магазина код <code>${code}</code> по знакомому каналу связи. Кабинет откроется после подтверждения владельцем.`);
+            if (!sent) return NextResponse.json({ ok: false }, { status: 503 });
             return NextResponse.json({ ok: true });
           }
         }
+        await sendCourierBotMessage(msgChatId, "Приглашение недоступно. Попросите владельца магазина проверить его или выдать новое.");
+        return NextResponse.json({ ok: true });
       }
 
-      // 1c. Обычный /start или любое сообщение в @tiyin_courier_bot
-      if (msgText.startsWith("/start") || msgText.length > 0) {
-        const { data: existingCourier } = await admin
-          .from("business_couriers")
-          .select("id, name, invite_token, business_id")
+      if (msgText) {
+        const { data: profiles, error } = await admin.from("business_couriers")
+          .select("id, name, businesses(name)")
           .eq("telegram_chat_id", msgChatId)
           .eq("is_active", true)
+          .not("courier_verified_at", "is", null)
           .order("created_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (existingCourier) {
-          const cabinetUrl = `${siteUrl}/courier?invite=${encodeURIComponent(
-            existingCourier.invite_token
-          )}`;
-          await sendCourierBotMessage(
-            msgChatId,
-            `🛵 <b>Кабинет курьера · ${existingCourier.name}</b>
-Нажмите кнопку ниже, чтобы открыть карту маршрутов, тумблер смены и ваши заказы:`,
-            siteUrl.startsWith("https://")
-              ? {
-                  inline_keyboard: [
-                    [
-                      {
-                        text: "🗺 Открыть кабинет курьера",
-                        web_app: { url: cabinetUrl },
-                      },
-                    ],
-                  ],
-                }
-              : undefined
-          );
-          return NextResponse.json({ ok: true });
+          .limit(20);
+        if (error) throw error;
+        if (profiles?.length) {
+          const buttons = profiles.map(profile => {
+            const business = profile.businesses as unknown as { name?: string } | null;
+            return [{ text: business?.name || profile.name, web_app: { url: courierCabinetUrl(profile.id) } }];
+          });
+          await sendCourierBotMessage(msgChatId, "Выберите кабинет курьера.", { inline_keyboard: buttons });
+        } else {
+          await sendCourierBotMessage(msgChatId, "Попросите владельца магазина выдать персональное приглашение или подтвердить привязку.");
         }
-
-        await sendCourierBotMessage(
-          msgChatId,
-          `🛵 <b>TIYIN Курьер</b>
-
-Попросите владельца магазина выдать персональную ссылку-приглашение.`,
-          { remove_keyboard: true }
-        );
         return NextResponse.json({ ok: true });
       }
     }
@@ -200,15 +126,6 @@ export async function POST(req: NextRequest) {
           // Обновляем кнопку под сообщением в боте на следующий шаг
           const token = getCourierBotToken();
           if (token && cbChatId && cbMsgId && updated?.courier_id) {
-            const { data: cRow } = await admin
-              .from("business_couriers")
-              .select("invite_token")
-              .eq("id", updated.courier_id)
-              .eq("business_id", updated.business_id)
-              .eq("is_active", true)
-              .eq("telegram_chat_id", cbChatId)
-              .maybeSingle();
-
             const nextRows: Record<string, unknown>[][] = [];
             if (act === "accept") {
               nextRows.push([
@@ -226,17 +143,10 @@ export async function POST(req: NextRequest) {
               ]);
             }
 
-            if (siteUrl.startsWith("https://")) {
-              const cabUrl = cRow?.invite_token
-                ? `${siteUrl}/courier?invite=${encodeURIComponent(cRow.invite_token)}`
-                : `${siteUrl}/courier`;
-              nextRows.push([
-                {
-                  text: "🗺 Открыть карту и навигатор",
-                  web_app: { url: cabUrl },
-                },
-              ]);
-            }
+            nextRows.push([{
+              text: "🗺 Открыть карту и навигатор",
+              web_app: { url: courierCabinetUrl(updated.courier_id) },
+            }]);
 
             await fetch(
               `https://api.telegram.org/bot${token}/editMessageReplyMarkup`,
