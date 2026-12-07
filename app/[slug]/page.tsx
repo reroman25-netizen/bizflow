@@ -247,28 +247,6 @@ function getOrCreateChatSessionId(businessId: string): string {
   return generated;
 }
 
-function getSavedOrderCodes(businessId: string): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(`tiyin_my_orders_${businessId}`);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x) => typeof x === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveOrderCodeLocally(businessId: string, orderCode: string) {
-  if (typeof window === "undefined" || !orderCode) return;
-  try {
-    const existing = getSavedOrderCodes(businessId);
-    const next = [orderCode, ...existing.filter((c) => c !== orderCode)].slice(0, 30);
-    window.localStorage.setItem(`tiyin_my_orders_${businessId}`, JSON.stringify(next));
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function getProductPhotos(p: Product): string[] {
   const list: string[] = [];
@@ -361,6 +339,8 @@ export default function BusinessStorefrontPage() {
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
   const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const checkoutRequest = useRef<string | null>(null);
+  const bookingRequest = useRef<string | null>(null);
   const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
 
   const [myOrders, setMyOrders] = useState<ClientOrderRecord[]>([]);
@@ -381,11 +361,7 @@ export default function BusinessStorefrontPage() {
   const [uploadingReceipt, setUploadingReceipt] = useState(false);
   const [receiptError, setReceiptError] = useState("");
   const [receiptUploadedUrl, setReceiptUploadedUrl] = useState("");
-  const [paymentReturnModal, setPaymentReturnModal] = useState<{
-    status: "success" | "failed";
-    orderCode: string;
-    provider: string;
-  } | null>(null);
+  const [paymentReturnModal, setPaymentReturnModal] = useState(false);
   const [addedToast, setAddedToast] = useState("");
 
   const [paymentMethod, setPaymentMethod] = useState("Оплата при получении / Уточнить");
@@ -424,17 +400,14 @@ export default function BusinessStorefrontPage() {
   ]);
 
   const loadMyOrders = useCallback(async (businessId: string) => {
-    const codes = getSavedOrderCodes(businessId);
-    if (codes.length === 0) {
-      setMyOrders([]);
-      return;
-    }
     setLoadingMyOrders(true);
     try {
+      const { data } = await getSupabaseClient().auth.getSession();
+      const token = data.session?.access_token;
       const res = await fetch("/api/orders/client-history", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ businessId, orderCodes: codes }),
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({ businessId, slug }),
       });
       if (res.ok) {
         const json = await res.json();
@@ -447,7 +420,7 @@ export default function BusinessStorefrontPage() {
     } finally {
       setLoadingMyOrders(false);
     }
-  }, []);
+  }, [slug]);
 
   const fetchClientCashback = useCallback(
     async (businessId: string, phoneOverride?: string) => {
@@ -497,19 +470,8 @@ export default function BusinessStorefrontPage() {
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       const pStatus = sp.get("payment");
-      const pOrder = sp.get("order") || "";
-      const pProvider = sp.get("provider") || "";
       if (pStatus === "success" || pStatus === "failed") {
-        setPaymentReturnModal({
-          status: pStatus,
-          orderCode: pOrder,
-          provider:
-            pProvider === "halyk"
-              ? "Halyk ePay"
-              : pProvider === "freedom"
-              ? "Freedom Pay"
-              : "Онлайн-оплата",
-        });
+        setPaymentReturnModal(true);
         window.history.replaceState({}, "", window.location.pathname);
       }
     }
@@ -995,12 +957,22 @@ export default function BusinessStorefrontPage() {
       .join(" | ");
 
     try {
-      const res = await fetch("/api/orders", {
+      const session = await fetch("/api/orders/access", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start", slug, businessId: business.id }),
+      });
+      if (!session.ok) throw Error("Не удалось открыть сессию заказа");
+      checkoutRequest.current ??= crypto.randomUUID();
+      const { data: auth } = await getSupabaseClient().auth.getSession();
+      const token = auth.session?.access_token;
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           businessId: business.id,
-          userId,
+          slug,
+          requestId: checkoutRequest.current,
           clientName: clientName.trim(),
           clientPhone: clientPhone.trim(),
           comment: fullComment,
@@ -1015,13 +987,13 @@ export default function BusinessStorefrontPage() {
       });
       const json = await res.json();
       if (res.ok) {
+        checkoutRequest.current = null;
         if (typeof window !== "undefined" && clientPhone.trim().replace(/\D/g, "").length >= 10) {
           window.localStorage.setItem("tiyin_client_phone", clientPhone.trim());
         }
         setUseBonusInCart(false);
         fetchClientCashback(business.id, clientPhone.trim());
         if (json.orderCode) {
-          saveOrderCodeLocally(business.id, json.orderCode);
           loadMyOrders(business.id);
         }
 
@@ -1095,12 +1067,22 @@ export default function BusinessStorefrontPage() {
       .join(" | ");
 
     try {
-      const res = await fetch("/api/orders", {
+      const session = await fetch("/api/orders/access", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start", slug, businessId: business.id }),
+      });
+      if (!session.ok) throw Error("Не удалось открыть сессию заказа");
+      bookingRequest.current ??= crypto.randomUUID();
+      const { data: auth } = await getSupabaseClient().auth.getSession();
+      const token = auth.session?.access_token;
+      const res = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({
           businessId: business.id,
-          userId,
+          slug,
+          requestId: bookingRequest.current,
           clientName: clientName.trim(),
           clientPhone: clientPhone.trim(),
           comment: fullComment,
@@ -1113,8 +1095,8 @@ export default function BusinessStorefrontPage() {
       });
       const json = await res.json();
       if (res.ok) {
+        bookingRequest.current = null;
         if (json.orderCode) {
-          saveOrderCodeLocally(business.id, json.orderCode);
           loadMyOrders(business.id);
         }
 
@@ -1237,11 +1219,18 @@ export default function BusinessStorefrontPage() {
     setChatLoading(true);
 
     try {
+      const session = await fetch("/api/orders/access", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "start", slug, businessId: business.id }),
+      });
+      if (!session.ok) throw Error("Чат недоступен");
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           businessId: business.id,
+          slug,
+          requestId: crypto.randomUUID(),
           sessionId: chatSessionId,
           clientName: clientName.trim() || undefined,
           message: text,
@@ -1253,7 +1242,6 @@ export default function BusinessStorefrontPage() {
         { role: "assistant", text: json.reply || "Готов помочь!" },
       ]);
       if (json.orderCreated?.orderCode) {
-        saveOrderCodeLocally(business.id, json.orderCreated.orderCode);
         loadMyOrders(business.id);
         setChatOrderBanner(
           `Заказ ${json.orderCreated.orderCode} на ${formatKZT(
@@ -1280,9 +1268,7 @@ export default function BusinessStorefrontPage() {
       res.deliveryMethod === "Доставка курьером" &&
       typeof window !== "undefined" &&
       (res.orderId || res.orderCode)
-        ? ` Отследить доставку: ${window.location.origin}/track/${encodeURIComponent(
-            res.orderId || res.orderCode
-          )}`
+        ? ` Открыть отслеживание: ${window.location.origin}/track/${encodeURIComponent(res.orderId || "recover")}?shop=${encodeURIComponent(slug)}`
         : "";
     const text =
       res.paymentMethod === "Kaspi Pay"
@@ -2209,7 +2195,7 @@ export default function BusinessStorefrontPage() {
                           </div>
                           <button
                             type="button"
-                            onClick={() => setActiveTrackCode(ord.order_code || ord.id)}
+                            onClick={() => setActiveTrackCode(ord.id)}
                             style={{ backgroundColor: brandColor }}
                             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-white text-[11px] font-semibold shrink-0 hover:opacity-95 transition"
                           >
@@ -3826,7 +3812,8 @@ export default function BusinessStorefrontPage() {
             {orderResult.deliveryMethod === "Доставка курьером" &&
               (orderResult.orderId || orderResult.orderCode) && (
                 <LiveTrackingEmbed
-                  trackCode={orderResult.orderCode || orderResult.orderId}
+                  trackCode={orderResult.orderId}
+                  shop={slug}
                   fallbackAddress={orderResult.deliveryAddress}
                   brandColor={brandColor}
                   onOpenFullTracking={(c) => setActiveTrackCode(c)}
@@ -3953,58 +3940,19 @@ export default function BusinessStorefrontPage() {
       {/* BANK PAYMENT RETURN STATUS MODAL */}
       {paymentReturnModal && (
         <div
-          onClick={() => setPaymentReturnModal(null)}
+          onClick={() => setPaymentReturnModal(false)}
           className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className="bg-white w-full max-w-md max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl p-6 space-y-4 shadow-2xl text-center"
           >
-            {paymentReturnModal.status === "success" ? (
-              <>
-                <span className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-8 h-8" />
-                </span>
-                <div className="space-y-1">
-                  <h2 className="text-xl font-bold text-neutral-950">
-                    Оплата прошла успешно!
-                  </h2>
-                  <p className="text-sm text-slate-500">
-                    {paymentReturnModal.orderCode
-                      ? `Заказ ${paymentReturnModal.orderCode} оплачен через ${paymentReturnModal.provider} и уже передан в работу компании «${business.name}».`
-                      : `Ваш заказ оплачен через ${paymentReturnModal.provider} и передан в работу.`}
-                  </p>
-                </div>
-
-                {paymentReturnModal.orderCode && (
-                  <LiveTrackingEmbed
-                    trackCode={paymentReturnModal.orderCode}
-                    brandColor={brandColor}
-                    onOpenFullTracking={(c) => setActiveTrackCode(c)}
-                  />
-                )}
-              </>
-            ) : (
-              <>
-                <span className="w-14 h-14 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mx-auto">
-                  <X className="w-8 h-8" />
-                </span>
-                <div className="space-y-1">
-                  <h2 className="text-xl font-bold text-neutral-950">
-                    Оплата не завершена
-                  </h2>
-                  <p className="text-sm text-slate-500">
-                    {paymentReturnModal.orderCode
-                      ? `Платёж по заказу ${paymentReturnModal.orderCode} был отменён или отклонён банком. Вы можете попробовать снова или выбрать другой способ оплаты.`
-                      : "Платёж был отменён. Вы можете попробовать снова."}
-                  </p>
-                </div>
-              </>
-            )}
+            <h2 className="text-xl font-bold text-neutral-950">Вы вернулись из платёжной системы</h2>
+            <p className="text-sm text-slate-500">Актуальный статус оплаты доступен в разделе «Мои заказы» этой витрины.</p>
 
             <button
               type="button"
-              onClick={() => setPaymentReturnModal(null)}
+              onClick={() => setPaymentReturnModal(false)}
               style={{ backgroundColor: brandColor }}
               className="w-full py-3.5 rounded-2xl text-white text-sm font-semibold transition"
             >
@@ -4224,6 +4172,7 @@ export default function BusinessStorefrontPage() {
       {activeTrackCode && (
         <LiveTrackingView
           code={activeTrackCode}
+          shop={slug}
           onClose={() => setActiveTrackCode(null)}
         />
       )}

@@ -8,6 +8,8 @@ import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { calculateCashbackBreakdown, findOrMergeClientByPhone, getEffectiveBonusBalance, normalizeKzPhoneForCashback, redeemClientBonusForOrder } from "@/lib/cashback";
 import { assignOwnCourierToOrder } from "@/lib/courierDispatch";
 
+import { accessOrders, accessJson, activeSession, hashAccess, resolveOrderBusiness, sameOrigin, uuid, verifiedOrderBuyer } from "@/lib/orderAccess";
+
 export const dynamic = "force-dynamic";
 
 function isValidKzPhone(raw: string): boolean {
@@ -24,11 +26,13 @@ function detectProvider(paymentMethod: string): string {
 }
 
 export async function POST(req: NextRequest) {
+  if (!sameOrigin(req)) return accessJson({ ok: false }, 403);
   try {
     const body = await req.json();
     const {
       businessId,
-      userId,
+      slug,
+      requestId,
       clientName,
       clientPhone,
       comment,
@@ -66,7 +70,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const business = await resolveOrderBusiness(slug, businessId);
+    if (!business || typeof requestId !== "string" || !uuid.test(requestId)) return accessJson({ ok: false }, 400);
+    const [session, buyer] = await Promise.all([activeSession(req, business.id), verifiedOrderBuyer(req)]);
+    if (!session) return accessJson({ error: "Сессия оформления истекла" }, 403);
+    const fingerprint = hashAccess(JSON.stringify(body));
     const admin = getSupabaseAdmin();
+    const { data: previous, error: previousError } = await admin.from("order_checkout_requests")
+      .select("order_id,fingerprint").eq("business_id", businessId).eq("session_hash", session)
+      .eq("request_id", requestId).maybeSingle();
+    if (previousError) throw previousError;
+    if (previous) {
+      if (previous.fingerprint !== fingerprint) return accessJson({ error: "Запрос оформления уже использован" }, 409);
+      return replayOrder(req, previous.order_id, businessId);
+    }
 
     const productIds = items.map((i: { productId: string }) => i.productId);
     const [prodRes, bizRes, chanRes] = await Promise.all([
@@ -134,6 +151,7 @@ export async function POST(req: NextRequest) {
       businessId,
       rawPhone: normalizedPhone,
       createIfMissing: false,
+      readOnly: true,
     });
 
     const expireDays =
@@ -167,38 +185,12 @@ export async function POST(req: NextRequest) {
 
     const totalPrice = cbCalc.payableAmount;
 
-    let clientId: string | null = null;
-    if (existingClient) {
-      clientId = existingClient.id;
-      await admin
-        .from("clients")
-        .update({
-          name: String(clientName).trim() || existingClient.name,
-          phone: normalizedPhone,
-          orders_count: (existingClient.orders_count || 0) + 1,
-          total_spent: (existingClient.total_spent || 0) + totalPrice,
-          last_order_at: new Date().toISOString(),
-        })
-        .eq("id", existingClient.id);
-    } else {
-      const createdCli = await findOrMergeClientByPhone({
-        businessId,
-        rawPhone: normalizedPhone,
-        createIfMissing: true,
-        clientName: String(clientName).trim(),
-        initialSpent: totalPrice,
-        userId: userId || null,
-      });
-      clientId = createdCli?.id || null;
-    }
-
-    const { data: createdOrder, error: orderErr } = await admin
-      .from("orders")
-      .insert({
+    const clientId = existingClient?.id ?? null;
+    const { data: createdOrder, error: orderErr } = await admin.rpc("create_order_with_access", {
+      p_business: businessId, p_session: session, p_request: requestId, p_fingerprint: fingerprint, p_buyer: buyer,
+      p_order: {
         order_code: orderCode,
-        business_id: businessId,
         client_id: clientId,
-        user_id: userId || null,
         client_name: String(clientName).trim(),
         client_phone: normalizedPhone,
         comment: String(comment || "").trim(),
@@ -206,28 +198,28 @@ export async function POST(req: NextRequest) {
         total_price: totalPrice,
         bonus_spent: cbCalc.bonusSpent,
         bonus_earned: cbCalc.bonusEarned,
-        status: "new",
         source: orderSource,
         payment_method: finalPayment,
         payment_provider: paymentProvider,
-        payment_status: "unpaid",
         delivery_method: finalDelivery,
         delivery_fee: deliveryFee,
         delivery_address: cleanDeliveryAddress,
         terms_accepted_at: termsAccepted ? new Date().toISOString() : null,
-      })
-      .select("id")
-      .single();
+      },
+    }).single<{ id: string; created: boolean; client_id: string | null }>();
 
-    if (orderErr) {
-      return NextResponse.json({ error: orderErr.message }, { status: 500 });
+    if (orderErr || !createdOrder) {
+      return orderErr?.message === "Checkout request conflict"
+        ? accessJson({ error: "Запрос оформления уже использован" }, 409)
+        : accessJson({ error: "Не удалось создать заказ" }, 500);
     }
+    if (!createdOrder.created) return replayOrder(req, createdOrder.id, businessId);
 
     let actualBonusSpent = 0;
-    if (clientId && cbCalc.bonusSpent > 0 && createdOrder?.id) {
+    if (createdOrder.client_id && cbCalc.bonusSpent > 0 && createdOrder.id) {
       actualBonusSpent = await redeemClientBonusForOrder({
         businessId,
-        clientId,
+        clientId: createdOrder.client_id,
         orderId: createdOrder.id,
         orderCode,
         requestedBonusSpent: cbCalc.bonusSpent,
@@ -299,19 +291,37 @@ export async function POST(req: NextRequest) {
       }).catch(() => {});
     }
 
-    return NextResponse.json({
+    return accessJson({
       ok: true,
       orderId: createdOrder?.id || "",
       orderCode,
-      totalPrice,
+      totalPrice: Math.max(0, rawTotalBeforeBonus - actualBonusSpent),
       deliveryFee,
       requiresOnlinePayment,
       paymentProvider,
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка сервера" },
+      { error: "Ошибка сервера" },
       { status: 500 }
     );
   }
+}
+
+async function replayOrder(req: NextRequest, id: string, business: string) {
+  if (!(await accessOrders(req, business, "track", id)).length) return accessJson({ ok: false }, 404);
+  const admin = getSupabaseAdmin();
+  const [orderResult, businessResult] = await Promise.all([
+    admin.from("orders").select("id,order_code,total_price,delivery_fee,payment_provider")
+      .eq("business_id", business).eq("id", id).single(),
+    admin.from("businesses").select("halyk_api_enabled,freedom_api_enabled").eq("id", business).single(),
+  ]);
+  if (orderResult.error || businessResult.error) return accessJson({ ok: false }, 500);
+  const order = orderResult.data;
+  return accessJson({
+    ok: true, orderId: order.id, orderCode: order.order_code,
+    totalPrice: order.total_price, deliveryFee: order.delivery_fee, paymentProvider: order.payment_provider,
+    requiresOnlinePayment: (order.payment_provider === "halyk" && !!businessResult.data.halyk_api_enabled)
+      || (order.payment_provider === "freedom" && !!businessResult.data.freedom_api_enabled),
+  });
 }

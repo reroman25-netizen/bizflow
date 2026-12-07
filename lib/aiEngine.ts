@@ -1,8 +1,10 @@
+import { hashAccess } from "./orderAccess";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { notifyOwnerHandoff, notifyOwnerNewOrder } from "@/lib/telegramNotify";
 import { ChannelType } from "@/lib/types";
 
 interface AiEngineInput {
+  orderAccess?: { session: string; requestId: string };
   businessId: string;
   channel: ChannelType;
   externalUserId: string;
@@ -338,7 +340,7 @@ ${catalogText}
         let clientId: string | null = null;
         if (existingClient) {
           clientId = existingClient.id;
-          await admin
+          if (!input.orderAccess) await admin
             .from("clients")
             .update({
               name: clientName,
@@ -354,8 +356,8 @@ ${catalogText}
               business_id: input.businessId,
               name: clientName,
               phone: clientPhone,
-              orders_count: 1,
-              total_spent: totalPrice,
+              orders_count: input.orderAccess ? 0 : 1,
+              total_spent: input.orderAccess ? 0 : totalPrice,
               last_order_at: new Date().toISOString(),
             })
             .select("id")
@@ -363,7 +365,7 @@ ${catalogText}
           clientId = newClient?.id || null;
         }
 
-        await admin.from("orders").insert({
+        const draft = {
           order_code: orderCode,
           business_id: input.businessId,
           client_id: clientId,
@@ -376,7 +378,33 @@ ${catalogText}
           source: input.channel,
           payment_method: biz.kaspi_pay_link ? "Kaspi Pay" : "Согласуем с менеджером",
           delivery_method: "Уточняется в чате",
-        });
+          bonus_spent: 0,
+          bonus_earned: 0,
+          delivery_address: "",
+          delivery_fee: 0,
+          payment_provider: biz.kaspi_pay_link ? "kaspi" : "cash",
+        };
+        const stored = input.orderAccess
+          ? await admin.rpc("create_order_with_access", {
+              p_business: input.businessId,
+              p_session: input.orderAccess.session,
+              p_request: input.orderAccess.requestId,
+              p_fingerprint: hashAccess(cleanMsg),
+              p_order: draft,
+            }).single<{ id: string; created: boolean }>()
+          : await admin.from("orders").insert(draft).select("id").single();
+        if (stored.error || !stored.data) throw Error("Could not save chat order");
+        const orderId = stored.data.id;
+        if ("created" in stored.data && !stored.data.created) {
+          const { data: previous, error } = await admin.from("orders").select("order_code,total_price")
+            .eq("business_id", input.businessId).eq("id", orderId).single();
+          if (error) throw error;
+          return {
+            reply: `Ваш заказ ${previous.order_code} уже оформлен.`,
+            conversationId: conv?.id,
+            orderCreated: { orderCode: previous.order_code, totalPrice: previous.total_price },
+          };
+        }
 
         if (conv?.id) {
           await admin
@@ -394,6 +422,7 @@ ${catalogText}
           await notifyOwnerNewOrder({
             chatId: channels.owner_telegram_chat_id,
             businessName: biz.name,
+            orderId,
             orderCode,
             source: input.channel,
             clientName,

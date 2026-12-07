@@ -714,7 +714,7 @@ export default function InvoicePaymentPage() {
 
           {paymentCallbackStatus === "failed" && !isPaid && (
             <div className="p-3 rounded-[14px] bg-[#FF3B30]/10 text-[#FF3B30] text-xs font-medium">
-              Оплата не была завершена. Вы можете попробовать ещё раз или выбрать другой способ.
+              Проверьте статус счёта перед повторной попыткой оплаты.
             </div>
           )}
 
@@ -746,6 +746,7 @@ export default function InvoicePaymentPage() {
               {hasDeliveryTracking && trackingLookupCode && (
                 <LiveTrackingEmbed
                   trackCode={trackingLookupCode}
+                  shop={business?.slug || ""}
                   fallbackAddress={resolvedDeliveryAddress}
                   brandColor={business.brandColor || "#0071E3"}
                   onOpenFullTracking={(c) => setActiveTrackCode(c)}
@@ -796,6 +797,7 @@ export default function InvoicePaymentPage() {
               {hasDeliveryTracking && trackingLookupCode && (
                 <LiveTrackingEmbed
                   trackCode={trackingLookupCode}
+                  shop={business?.slug || ""}
                   fallbackAddress={resolvedDeliveryAddress}
                   brandColor={business.brandColor || "#0071E3"}
                   onOpenFullTracking={(c) => setActiveTrackCode(c)}
@@ -1086,6 +1088,7 @@ export default function InvoicePaymentPage() {
       {activeTrackCode && (
         <LiveTrackingView
           code={activeTrackCode}
+          shop={business?.slug || ""}
           onClose={() => setActiveTrackCode(null)}
         />
       )}

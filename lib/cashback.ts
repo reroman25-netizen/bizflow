@@ -48,6 +48,7 @@ export async function findOrMergeClientByPhone(params: {
   createIfMissing?: boolean;
   clientName?: string;
   initialSpent?: number;
+  readOnly?: boolean;
   userId?: string | null;
 }): Promise<UnifiedClientRecord | null> {
   const { businessId, rawPhone } = params;
@@ -98,6 +99,7 @@ export async function findOrMergeClientByPhone(params: {
     });
 
     const primary = matchedRows[0];
+    if (params.readOnly) return primary;
 
     if (matchedRows.length > 1) {
       let totalOrders = 0;

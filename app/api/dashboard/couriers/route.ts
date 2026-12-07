@@ -162,6 +162,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       businessName: business.name || "TIYIN OS",
+      businessSlug: business.slug,
       hasYandexApi: Boolean(business.delivery_api_enabled),
       settings: {
         city: business.city || "Алматы",

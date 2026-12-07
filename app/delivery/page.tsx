@@ -269,6 +269,7 @@ function DispatcherCityMap(props: {
 export default function TiyinDeliveryAppPage() {
   const [loading, setLoading] = useState(true);
   const [accessToken, setAccessToken] = useState("");
+  const [businessSlug, setBusinessSlug] = useState("");
   const [businessName, setBusinessName] = useState("TIYIN Доставка");
   const [hasYandexApi, setHasYandexApi] = useState(false);
 
@@ -345,6 +346,7 @@ export default function TiyinDeliveryAppPage() {
       });
       const json = await res.json();
       if (res.ok && json.ok) {
+        setBusinessSlug(json.businessSlug || "");
         if (json.businessName) setBusinessName(json.businessName);
         setHasYandexApi(Boolean(json.hasYandexApi));
         setCouriers(Array.isArray(json.couriers) ? json.couriers : []);
@@ -980,7 +982,7 @@ export default function TiyinDeliveryAppPage() {
                 </h2>
                 {activeDeliveries.map((d) => {
                   const trackCode = d.order_id || d.id;
-                  const trackPath = `/track/${encodeURIComponent(trackCode)}`;
+                  const trackPath = `/track/${encodeURIComponent(trackCode)}?shop=${encodeURIComponent(businessSlug)}`;
                   const fullTrackUrl = `${originUrl}${trackPath}`;
                   const clientWaDigits = (d.order?.client_phone || "").replace(/\D/g, "");
                   const clientWaText = encodeURIComponent(
@@ -1631,6 +1633,7 @@ export default function TiyinDeliveryAppPage() {
       {activeTrackCode && (
         <LiveTrackingView
           code={activeTrackCode}
+          shop={businessSlug}
           onClose={() => setActiveTrackCode(null)}
         />
       )}

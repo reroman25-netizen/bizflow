@@ -1,5 +1,6 @@
 "use client";
 
+import { OrderRecoveryControls } from "@/components/OrderRecoveryControls";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -821,29 +822,6 @@ export default function DashboardPage() {
       }
     };
 
-    const channel = supabase
-      .channel(`orders-live-${business.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-          filter: `business_id=eq.${business.id}`,
-        },
-        async () => {
-          const { data } = await supabase
-            .from("orders")
-            .select("*")
-            .eq("business_id", business.id)
-            .order("created_at", { ascending: false });
-          if (Array.isArray(data)) {
-            processIncomingOrders(data as Order[]);
-          }
-        }
-      )
-      .subscribe();
-
     const intervalId = window.setInterval(async () => {
       if (document.visibilityState !== "visible") return;
       const { data } = await supabase
@@ -858,7 +836,6 @@ export default function DashboardPage() {
 
     return () => {
       window.clearInterval(intervalId);
-      supabase.removeChannel(channel);
     };
   }, [business?.id, playOrderChime, fireSystemBannerNotification]);
 
@@ -3070,6 +3047,7 @@ export default function DashboardPage() {
                                   Комментарий: {ord.comment}
                                 </div>
                               )}
+                              {accessToken && <OrderRecoveryControls orderId={ord.id} accessToken={accessToken} />}
                               {ord.source === "invoice" && (
                                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
                                   <button

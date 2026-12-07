@@ -37,11 +37,13 @@ function cleanPhoneWa(phone: string): string {
 
 export function LiveTrackingEmbed({
   trackCode,
+  shop,
   fallbackAddress,
   brandColor = "#0071E3",
   onOpenFullTracking,
 }: {
   trackCode: string;
+  shop: string;
   fallbackAddress?: string;
   brandColor?: string;
   onOpenFullTracking?: (code: string) => void;
@@ -51,7 +53,7 @@ export function LiveTrackingEmbed({
   const fetchLive = useCallback(async () => {
     if (!trackCode) return;
     try {
-      const res = await fetch(`/api/track/${encodeURIComponent(trackCode)}`, {
+      const res = await fetch(`/api/track/${encodeURIComponent(trackCode)}?shop=${encodeURIComponent(shop)}`, {
         cache: "no-store",
       });
       const json = await res.json();
@@ -61,7 +63,7 @@ export function LiveTrackingEmbed({
     } catch {
       // ignore transient errors
     }
-  }, [trackCode]);
+  }, [trackCode, shop]);
 
   useEffect(() => {
     fetchLive();
@@ -81,7 +83,7 @@ export function LiveTrackingEmbed({
     info?.statusSubtitle || "Как только курьер примет заказ, здесь появится его маршрут";
   const eta = info?.etaMinutes;
   const address = info?.client?.address || fallbackAddress || "";
-  const trackHref = `/track/${encodeURIComponent(trackCode)}`;
+  const trackHref = `/track/${encodeURIComponent(trackCode)}?shop=${encodeURIComponent(shop)}`;
 
   return (
     <div className="rounded-2xl bg-[#111115] text-white p-4 space-y-3.5 text-left shadow-lg border border-white/10">

@@ -1,5 +1,7 @@
 "use client";
 
+import { getSupabaseClient } from "@/lib/supabaseClient";
+import "leaflet/dist/leaflet.css";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 interface TrackingData {
@@ -23,8 +25,8 @@ interface TrackingData {
     phone: string;
     logoUrl: string | null;
     address: string;
-    lat: number;
-    lng: number;
+    lat: number | null;
+    lng: number | null;
   };
   client: {
     address: string;
@@ -44,27 +46,6 @@ interface TrackingData {
     total: number;
     items: Array<{ name: string; qty: number; price: number }>;
   };
-}
-
-interface LeafletLike {
-  map: (el: HTMLElement, opts?: Record<string, unknown>) => LeafletMapLike;
-  tileLayer: (url: string, opts?: Record<string, unknown>) => { addTo: (m: LeafletMapLike) => unknown };
-  divIcon: (opts: Record<string, unknown>) => unknown;
-  marker: (coords: [number, number], opts?: Record<string, unknown>) => { addTo: (m: LeafletMapLike) => unknown };
-  polyline: (coords: [number, number][], opts?: Record<string, unknown>) => { addTo: (m: LeafletMapLike) => unknown };
-  latLngBounds: (coords: [number, number][]) => unknown;
-}
-
-interface LeafletMapLike {
-  remove: () => void;
-  fitBounds: (bounds: unknown, opts?: Record<string, unknown>) => void;
-  setView: (coords: [number, number], zoom: number) => void;
-}
-
-declare global {
-  interface Window {
-    L?: LeafletLike;
-  }
 }
 
 const STEPS = [
@@ -100,9 +81,11 @@ function formatTenge(amount: number): string {
 
 export function LiveTrackingView({
   code,
+  shop,
   onClose,
 }: {
   code: string;
+  shop: string;
   onClose?: () => void;
 }) {
   const [data, setData] = useState<TrackingData | null>(null);
@@ -119,12 +102,15 @@ export function LiveTrackingView({
   const [submittingRating, setSubmittingRating] = useState(false);
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const mapInstanceRef = useRef<LeafletMapLike | null>(null);
+  const mapInstanceRef = useRef<import("leaflet").Map | null>(null);
+  const leaflet = useRef<typeof import("leaflet") | null>(null);
 
   const fetchTracking = useCallback(async () => {
     if (!code) return;
     try {
-      const res = await fetch(`/api/track/${encodeURIComponent(code)}`, { cache: "no-store" });
+      const { data: auth } = await getSupabaseClient().auth.getSession();
+      const headers = auth.session ? { Authorization: `Bearer ${auth.session.access_token}` } : undefined;
+      const res = await fetch(`/api/track/${encodeURIComponent(code)}?shop=${encodeURIComponent(shop)}`, { cache: "no-store", headers });
       const json = await res.json();
       if (!res.ok || !json?.ok) {
         setError(json?.error || "Заказ не найден");
@@ -142,7 +128,7 @@ export function LiveTrackingView({
     } finally {
       setLoading(false);
     }
-  }, [code]);
+  }, [code, shop]);
 
   useEffect(() => {
     setLoading(true);
@@ -158,37 +144,19 @@ export function LiveTrackingView({
   }, [data, fetchTracking]);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (window.L) {
-      setLeafletReady(true);
-      return;
-    }
-
-    if (!document.getElementById("tiyin-leaflet-css")) {
-      const link = document.createElement("link");
-      link.id = "tiyin-leaflet-css";
-      link.rel = "stylesheet";
-      link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-      document.head.appendChild(link);
-    }
-
-    const existingScript = document.getElementById("tiyin-leaflet-js") as HTMLScriptElement | null;
-    if (existingScript) {
-      existingScript.addEventListener("load", () => setLeafletReady(true));
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.id = "tiyin-leaflet-js";
-    script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-    script.async = true;
-    script.onload = () => setLeafletReady(true);
-    document.body.appendChild(script);
+    let mounted = true;
+    import("leaflet").then(module => {
+      if (mounted) {
+        leaflet.current = module;
+        setLeafletReady(true);
+      }
+    }).catch(() => {});
+    return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
-    if (!leafletReady || !window.L || !mapContainerRef.current || !data) return;
-    const L = window.L;
+    if (!leafletReady || !leaflet.current || !mapContainerRef.current || !data) return;
+    const L = leaflet.current;
 
     if (mapInstanceRef.current) {
       mapInstanceRef.current.remove();
@@ -203,12 +171,14 @@ export function LiveTrackingView({
 
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
+      referrerPolicy: "no-referrer",
       className: theme === "dark" ? "tiyin-osm-dark-tiles" : "",
     }).addTo(map);
 
     const points: [number, number][] = [];
-    const storePos: [number, number] = [data.store.lat, data.store.lng];
-    points.push(storePos);
+    const storePos: [number, number] | null = data.store.lat != null && data.store.lng != null
+      ? [data.store.lat, data.store.lng] : null;
+    if (storePos) points.push(storePos);
 
     const storeIcon = L.divIcon({
       className: "",
@@ -216,7 +186,7 @@ export function LiveTrackingView({
       iconSize: [36, 36],
       iconAnchor: [18, 18],
     });
-    L.marker(storePos, { icon: storeIcon }).addTo(map);
+    if (storePos) L.marker(storePos, { icon: storeIcon }).addTo(map);
 
     let clientPos: [number, number] | null = null;
     if (data.client.lat && data.client.lng) {
@@ -246,9 +216,9 @@ export function LiveTrackingView({
     }
 
     const routeCoords: [number, number][] = [];
-    if (courierPos && clientPos) {
+    if (storePos && courierPos && clientPos) {
       routeCoords.push(storePos, courierPos, clientPos);
-    } else if (clientPos) {
+    } else if (storePos && clientPos) {
       routeCoords.push(storePos, clientPos);
     }
     if (routeCoords.length >= 2) {
@@ -263,7 +233,7 @@ export function LiveTrackingView({
     if (points.length >= 2) {
       map.fitBounds(L.latLngBounds(points), { padding: [55, 55], maxZoom: 15 });
     } else {
-      map.setView(storePos, 14);
+      map.setView(points[0] ?? [48, 67], points.length ? 14 : 4);
     }
 
     return () => {
@@ -278,12 +248,17 @@ export function LiveTrackingView({
     if (!selectedRating || !code || submittingRating) return;
     setSubmittingRating(true);
     try {
-      await fetch(`/api/track/${encodeURIComponent(code)}`, {
+      const { data: auth } = await getSupabaseClient().auth.getSession();
+      const token = auth.session?.access_token;
+      const result = await fetch(`/api/track/${encodeURIComponent(code)}?shop=${encodeURIComponent(shop)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify({ rating: selectedRating, comment: reviewComment }),
       });
-      setRatingSubmitted(true);
+      if (result.ok) setRatingSubmitted(true);
+      else setError("Не удалось сохранить оценку");
+    } catch {
+      setError("Не удалось сохранить оценку");
     } finally {
       setSubmittingRating(false);
     }
