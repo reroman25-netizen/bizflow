@@ -608,7 +608,7 @@ export async function handleTelegramConfirmPaymentCallback(params: {
       }
     }
 
-    const cbRes = await awardCashbackForPaidOrder(order.id);
+    const cbRes = await awardCashbackForPaidOrder(order.id, order.business_id);
     const totalBonusGranted = cbRes.awarded + cbRes.welcomeAwarded;
     await answerCallback(
       totalBonusGranted > 0

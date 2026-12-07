@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { calculateCashbackBreakdown, findOrMergeClientByPhone, getEffectiveBonusBalance, redeemClientBonusForOrder } from "@/lib/cashback";
+import { findOrMergeClientByPhone, getEffectiveBonusBalance } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
 
@@ -156,6 +156,7 @@ export async function GET(
           .from("clients")
           .select("id, phone, bonus_balance, bonus_expires_at")
           .eq("id", invoice.client_id)
+          .eq("business_id", invoice.business_id)
           .maybeSingle();
         if (cById?.phone) {
           clientRow =
@@ -372,206 +373,38 @@ export async function POST(
     const rawTotalBeforeBonus = baseAmount + deliveryFee;
     const formattedPhone = rawPhone ? normalizeKzPhone(rawPhone) : "";
     let clientId: string | null = invoice.client_id || null;
-    let clientRecord: {
-      id: string;
-      orders_count?: number | null;
-      total_spent?: number | null;
-      bonus_balance?: number | null;
-      bonus_expires_at?: string | null;
-    } | null = null;
-
     if (formattedPhone) {
-      const unifiedCli = await findOrMergeClientByPhone({
-        businessId: invoice.business_id,
-        rawPhone: formattedPhone,
-        createIfMissing: true,
-        clientName: "Клиент (по счёту)",
-        initialSpent: rawTotalBeforeBonus,
+      const unified = await findOrMergeClientByPhone({
+        businessId: invoice.business_id, rawPhone: formattedPhone, createIfMissing: true,
+        clientName: "Клиент (по счёту)", initialSpent: rawTotalBeforeBonus,
       });
-      if (unifiedCli) {
-        clientId = unifiedCli.id;
-        clientRecord = unifiedCli;
-      }
-    } else if (clientId) {
-      const { data: existingById } = await admin
-        .from("clients")
-        .select("*")
-        .eq("id", clientId)
-        .maybeSingle();
-      clientRecord = existingById || null;
+      clientId = unified?.id || clientId;
     }
-
-    const invoiceCashbackAllowed =
-      typeof invoice.cashback_enabled === "boolean"
-        ? invoice.cashback_enabled
-        : biz.invoice_cashback_enabled !== false;
-    const isInvoiceCashbackEnabled =
-      Boolean(biz.cashback_enabled) && invoiceCashbackAllowed;
-
-    const expireDays =
-      biz.cashback_expire_days && Number(biz.cashback_expire_days) > 0
-        ? Number(biz.cashback_expire_days)
-        : null;
-
-    const alreadySpentOnInvoice = Math.max(0, Math.round(Number(invoice.bonus_spent || 0)));
-    const clientAvailBonus = clientRecord
-      ? getEffectiveBonusBalance({
-          bonusBalance: clientRecord.bonus_balance,
-          bonusExpiresAt: clientRecord.bonus_expires_at,
-          expireDays,
-        })
-      : 0;
-
-    const cbCalc = calculateCashbackBreakdown({
-      orderSubtotalBeforeBonus: rawTotalBeforeBonus,
-      clientAvailableBalance: alreadySpentOnInvoice > 0 ? 0 : clientAvailBonus,
-      cashbackEnabled: isInvoiceCashbackEnabled,
-      cashbackPercent: Number(biz.cashback_percent ?? 5),
-      maxRedeemPercent: Number(biz.cashback_max_redeem_percent ?? 50),
-      useBonus: alreadySpentOnInvoice > 0 ? false : useBonus,
+    const label = provider === "kaspi" ? "Kaspi Pay" : provider === "halyk" ? "Halyk ePay" : "Freedom Pay";
+    const { data: prepared, error: prepareError } = await admin.rpc("prepare_invoice_bonus_order", {
+      p_business: invoice.business_id, p_invoice: invoice.id, p_client: clientId, p_use_bonus: useBonus,
+      p_order: {
+        client_name: "Счёт на оплату", client_phone: formattedPhone || invoice.client_phone || "Не указан",
+        comment: String(invoice.comment || "").trim(), payment_method: label, payment_provider: provider,
+        delivery_method: finalDeliveryMethod, delivery_fee: deliveryFee, delivery_address: cleanAddress,
+      },
     });
-
-    const appliedBonusSpent =
-      alreadySpentOnInvoice > 0 ? alreadySpentOnInvoice : cbCalc.bonusSpent;
-    const totalPrice = Math.max(0, rawTotalBeforeBonus - appliedBonusSpent);
-    const expectedBonusEarned = isInvoiceCashbackEnabled
-      ? Math.floor((totalPrice * Math.min(100, Math.max(0, Number(biz.cashback_percent ?? 5)))) / 100)
-      : 0;
-
-    if (clientRecord && !invoice.client_id && formattedPhone) {
-      await admin
-        .from("clients")
-        .update({
-          orders_count: (clientRecord.orders_count || 0) + 1,
-          total_spent: (clientRecord.total_spent || 0) + totalPrice,
-          last_order_at: new Date().toISOString(),
-        })
-        .eq("id", clientRecord.id);
+    if (prepareError) {
+      const paid = prepareError.message === "Счёт уже оплачен";
+      return NextResponse.json({ error: paid ? prepareError.message : "Не удалось подготовить платёж" }, { status: paid ? 409 : 500 });
     }
-
-    const paymentMethodLabel =
-      provider === "kaspi"
-        ? "Kaspi Pay"
-        : provider === "halyk"
-        ? "Halyk ePay"
-        : "Freedom Pay";
-
-    const phoneForOrder = formattedPhone || invoice.client_phone || "Не указан";
-    const cleanInvoiceComment = String(invoice.comment || "").trim();
-
-    const { data: existingOrder } = await admin
-      .from("orders")
-      .select("id, notified_at")
-      .eq("business_id", invoice.business_id)
-      .eq("order_code", invoice.code)
-      .maybeSingle();
-
-    let orderId = existingOrder?.id || "";
-
-    if (existingOrder) {
-      await admin
-        .from("orders")
-        .update({
-          client_id: clientId,
-          client_name: "Счёт на оплату",
-          client_phone: phoneForOrder,
-          comment: cleanInvoiceComment,
-          total_price: totalPrice,
-          bonus_spent: appliedBonusSpent,
-          bonus_earned: expectedBonusEarned,
-          payment_method: paymentMethodLabel,
-          payment_provider: provider,
-          delivery_method: finalDeliveryMethod,
-          delivery_fee: deliveryFee,
-          delivery_address: cleanAddress,
-        })
-        .eq("id", existingOrder.id);
-    } else {
-      const { data: createdOrder, error: orderErr } = await admin
-        .from("orders")
-        .insert({
-          order_code: invoice.code,
-          business_id: invoice.business_id,
-          client_id: clientId,
-          client_name: "Счёт на оплату",
-          client_phone: phoneForOrder,
-          comment: cleanInvoiceComment,
-          items: [
-            {
-              name: invoice.title,
-              price: baseAmount,
-              quantity: 1,
-            },
-          ],
-          total_price: totalPrice,
-          bonus_spent: appliedBonusSpent,
-          bonus_earned: expectedBonusEarned,
-          status: "new",
-          source: "invoice",
-          payment_method: paymentMethodLabel,
-          payment_provider: provider,
-          payment_status: "unpaid",
-          delivery_method: finalDeliveryMethod,
-          delivery_fee: deliveryFee,
-          delivery_address: cleanAddress,
-        })
-        .select("id")
-        .single();
-
-      if (orderErr || !createdOrder) {
-        return NextResponse.json(
-          { error: orderErr?.message || "Не удалось подготовить платёж" },
-          { status: 500 }
-        );
-      }
-      orderId = createdOrder.id;
-    }
-
-    if (alreadySpentOnInvoice === 0 && appliedBonusSpent > 0 && clientId) {
-      const actualDeducted = await redeemClientBonusForOrder({
-        businessId: invoice.business_id,
-        clientId,
-        orderId,
-        orderCode: invoice.code,
-        requestedBonusSpent: appliedBonusSpent,
-        expireDays,
-      });
-      if (actualDeducted !== appliedBonusSpent) {
-        const adjTotal = Math.max(0, rawTotalBeforeBonus - actualDeducted);
-        await admin
-          .from("orders")
-          .update({ bonus_spent: actualDeducted, total_price: adjTotal })
-          .eq("id", orderId);
-      }
-    }
-
-    await admin
-      .from("business_invoices")
-      .update({
-        order_id: orderId,
-        client_id: clientId,
-        client_phone: formattedPhone || invoice.client_phone || "",
-        payment_provider: provider,
-        delivery_method: finalDeliveryMethod,
-        delivery_fee: deliveryFee,
-        delivery_address: cleanAddress,
-        bonus_spent: appliedBonusSpent,
-        bonus_earned: expectedBonusEarned,
-      })
-      .eq("id", invoice.id);
-
     // Вариант А: для Kaspi Pay не шлём раннее уведомление без чека —
     // единая карточка с фото/PDF чека и кнопкой «Подтвердить оплату» уйдёт в /api/orders/receipt
 
     return NextResponse.json({
       ok: true,
       provider,
-      orderId,
+      orderId: prepared.orderId,
       orderCode: invoice.code,
       businessId: invoice.business_id,
-      totalPrice,
-      bonusSpent: appliedBonusSpent,
-      bonusEarned: expectedBonusEarned,
+      totalPrice: prepared.totalPrice,
+      bonusSpent: prepared.bonusSpent,
+      bonusEarned: prepared.bonusEarned,
       kaspiPayLink: provider === "kaspi" ? biz.kaspi_pay_link.trim() : "",
     });
   } catch (err) {

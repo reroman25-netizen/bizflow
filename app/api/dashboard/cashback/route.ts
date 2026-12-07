@@ -139,13 +139,13 @@ export async function POST(req: NextRequest) {
 
     if (action === "award_order") {
       const orderId = String(body?.orderId || "").trim();
-      const res = await awardCashbackForPaidOrder(orderId);
+      const res = await awardCashbackForPaidOrder(orderId, business.id);
       return NextResponse.json({ ok: true, ...res });
     }
 
     if (action === "refund_order") {
       const orderId = String(body?.orderId || "").trim();
-      const refunded = await refundBonusForCancelledOrder(orderId);
+      const refunded = await refundBonusForCancelledOrder(orderId, business.id);
       return NextResponse.json({ ok: true, refunded });
     }
 
@@ -154,9 +154,14 @@ export async function POST(req: NextRequest) {
     const amount = Math.round(Number(body?.amount || 0));
     const note = String(body?.note || "").trim();
 
+    const requestId = String(body?.requestId || "");
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) {
+      return NextResponse.json({ error: "Требуется ключ операции" }, { status: 400 });
+    }
     const adjRes = await adjustClientBonusManually({
       businessId: business.id,
       clientId,
+      requestId,
       mode,
       amount,
       note,

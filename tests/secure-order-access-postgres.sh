@@ -19,7 +19,8 @@ CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS
 GRANT USAGE ON SCHEMA auth TO authenticated, anon;
 CREATE TABLE auth.users(id uuid PRIMARY KEY);
 CREATE TABLE public.businesses(id uuid PRIMARY KEY, owner_id uuid, cashback_enabled boolean DEFAULT false,
-  cashback_expire_days int, cashback_max_redeem_percent int DEFAULT 100, cashback_percent int DEFAULT 5);
+  cashback_expire_days int, cashback_max_redeem_percent int DEFAULT 100, cashback_percent int DEFAULT 5,
+  cashback_welcome_bonus int DEFAULT 0, invoice_cashback_enabled boolean DEFAULT true);
 CREATE TABLE public.clients (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), business_id uuid REFERENCES public.businesses,
   name text, phone text, orders_count int, total_spent int, last_order_at timestamptz,
@@ -30,7 +31,8 @@ CREATE TABLE public.orders (
   client_id uuid REFERENCES public.clients, user_id uuid, order_code text NOT NULL, client_name text, client_phone text,
   comment text, items jsonb, total_price int, bonus_spent int, bonus_earned int, status text, source text,
   payment_method text, payment_provider text, payment_status text, delivery_method text, delivery_fee int,
-  delivery_address text, terms_accepted_at timestamptz
+  delivery_address text, terms_accepted_at timestamptz, created_at timestamptz DEFAULT now(),
+  cashback_awarded_at timestamptz,cashback_refunded_at timestamptz
 );
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Owner read orders" ON public.orders FOR SELECT USING (
@@ -40,6 +42,13 @@ CREATE POLICY "Owner read orders" ON public.orders FOR SELECT USING (
 CREATE POLICY "Owner update order status" ON public.orders FOR UPDATE USING (
   EXISTS (SELECT 1 FROM public.businesses b WHERE b.id = orders.business_id AND b.owner_id = auth.uid())
 );
+CREATE TABLE public.business_invoices (
+  id uuid PRIMARY KEY, business_id uuid REFERENCES public.businesses, client_id uuid REFERENCES public.clients,
+  order_id uuid REFERENCES public.orders, code text, title text, amount int, cashback_enabled boolean,
+  payment_status text, client_phone text, payment_provider text, delivery_method text, delivery_fee int,
+  delivery_address text, bonus_spent int DEFAULT 0, bonus_earned int DEFAULT 0
+);
+GRANT SELECT,INSERT,UPDATE ON public.business_invoices TO service_role;
 CREATE TABLE public.business_couriers (
   id uuid PRIMARY KEY, business_id uuid REFERENCES public.businesses, is_active boolean,
   courier_verified_at timestamptz
@@ -72,6 +81,7 @@ INSERT INTO public.businesses (id, owner_id) VALUES
 SQL
 sql < supabase/secure_order_access.sql
 sql < supabase/secure_order_outbox.sql
+sql < supabase/secure_bonus_ledger.sql
 # A residual inherited column grant must roll back the entire restriction step.
 sql -c 'CREATE ROLE inherited_checkout; GRANT inherited_checkout TO authenticated; GRANT UPDATE(client_phone) ON public.orders TO inherited_checkout'
 if refusal="$(sql < supabase/secure_order_access_orders_rls.sql 2>&1)"; then
@@ -241,3 +251,54 @@ IFS='|' read -r notification notification_token _ kind <<< "$(claim)"
 [[ "$kind" == courier_telegram && "$(advance "$a" "$notification" "$notification_token" send)" == t ]]
 [[ "$(advance "$a" "$notification" "$notification_token" ok)" == t ]]
 echo 'Atomic cashback and Outbox PostgreSQL 15.8 checks passed.'
+
+client_a="$(sql -c "SELECT id FROM public.clients WHERE business_id='$a'")"
+client_b="$(sql -c "SELECT id FROM public.clients WHERE business_id='$b'")"
+invoice=00000000-0000-0000-0000-000000000301
+manual=00000000-0000-0000-0000-000000000302
+r4=00000000-0000-0000-0000-000000000303
+sql -c "UPDATE public.clients SET bonus_balance=60 WHERE id='$client_a';
+INSERT INTO public.business_invoices(id,business_id,client_id,code,title,amount,payment_status)
+VALUES ('$invoice','$a','$client_a','INV-T','Synthetic invoice',100,'unpaid');"
+prepare() {
+  sql -c "SET ROLE service_role; SELECT public.prepare_invoice_bonus_order('$a','$invoice','$client_a',true,
+    '{\"client_name\":\"Invoice\",\"client_phone\":\"+77000000000\",\"delivery_fee\":0,\"payment_provider\":\"kaspi\"}')"
+}
+prepare > "$tmp/one" & first=$!
+checkout_bonus "$a" d "$r4" FIN-CROSS > "$tmp/two" & second=$!
+wait "$first"; wait "$second"
+[[ "$(sql -c "SELECT sum(bonus_spent),sum(total_price) FROM public.orders WHERE order_code IN ('INV-T','FIN-CROSS')")" == '60|140' ]]
+[[ "$(prepare)" == "$(cat "$tmp/one")" ]]
+invoice_order="$(sql -c "SELECT order_id FROM public.business_invoices WHERE id='$invoice'")"
+[[ "$(sql -c "SELECT coalesce(-sum(amount),0) FROM public.cashback_transactions WHERE order_id IN ('$invoice_order',(SELECT id FROM public.orders WHERE order_code='FIN-CROSS'))")" == 60 ]]
+! sql -c "SET ROLE service_role; UPDATE public.clients SET bonus_balance=999 WHERE id='$client_a'" >/dev/null 2>&1
+! sql -c "SET ROLE service_role; UPDATE public.cashback_transactions SET amount=999" >/dev/null 2>&1
+! sql -c "SET ROLE service_role; SELECT public.adjust_client_bonus('$a','$client_b','$manual','add',10,'test')" >/dev/null 2>&1
+manual_add() { sql -c "SET ROLE service_role; SELECT public.adjust_client_bonus('$a','$client_a','$manual','add',10,'test')"; }
+manual_add > "$tmp/one" & first=$!
+manual_add > "$tmp/two" & second=$!
+wait "$first"; wait "$second"
+[[ "$(cat "$tmp/one")" == 10 && "$(cat "$tmp/two")" == 10 ]]
+! sql -c "SET ROLE service_role; SELECT public.adjust_client_bonus('$a','$client_a','$manual','add',11,'test')" >/dev/null 2>&1
+sql -c "UPDATE public.businesses SET cashback_welcome_bonus=7 WHERE id='$a';
+UPDATE public.orders SET payment_status='paid' WHERE id='$invoice_order';
+UPDATE public.orders SET status='cancelled' WHERE order_code='FIN-CROSS';"
+settle() { sql -c "SET ROLE service_role; SELECT public.settle_order_bonus('$1','$2','$3')"; }
+settle "$a" "$invoice_order" award > "$tmp/one" & first=$!
+settle "$a" "$invoice_order" award > "$tmp/two" & second=$!
+wait "$first"; wait "$second"
+[[ "$(sql -c "SELECT count(*) FROM public.cashback_transactions WHERE order_id='$invoice_order' AND type IN ('earn','welcome')")" == 2 ]]
+cancelled="$(sql -c "SELECT id FROM public.orders WHERE order_code='FIN-CROSS'")"
+[[ "$(settle "$b" "$cancelled" refund)" == *'"refunded": 0'* ]]
+settle "$a" "$cancelled" refund >/dev/null
+[[ "$(settle "$a" "$cancelled" refund)" == *'"refunded": 0'* ]]
+before_merge="$(sql -c "SELECT bonus_balance FROM public.clients WHERE id='$client_a'")"
+sql -c "INSERT INTO public.clients(business_id,name,phone,bonus_balance) VALUES ('$a','Duplicate','8 700 000 00 00',3)"
+sql -c "SET ROLE service_role; SELECT (public.merge_bonus_clients('$a','+77000000000')).id" >/dev/null
+[[ "$(sql -c "SELECT count(*),sum(bonus_balance) FROM public.clients WHERE business_id='$a'")" == "1|$((before_merge+3))" ]]
+! sql -c "SET ROLE service_role; SELECT public.prepare_invoice_bonus_order('$b','$invoice','$client_b',true,'{}')" >/dev/null 2>&1
+! sql -c "SET ROLE authenticated; SELECT public.adjust_client_bonus('$a','$client_a','$manual','add',10,'test')" >/dev/null 2>&1
+sql -c 'GRANT TRUNCATE ON public.cashback_transactions TO service_role'
+if rejected="$(sql -c "SET ROLE service_role; TRUNCATE public.cashback_transactions" 2>&1)"; then exit 1; fi
+[[ "$rejected" == *"Use transactional bonus functions"* ]]
+echo 'Transactional bonus ledger: mixed invoice/checkout concurrency, manual idempotency, awards, refunds, merge and write guards passed.'

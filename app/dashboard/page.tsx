@@ -1488,11 +1488,16 @@ export default function DashboardPage() {
     }
   };
 
+  const manualBonusRequest = useRef<{ fingerprint: string; id: string } | null>(null);
   const handleSubmitManualBonus = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accessToken || !bonusModalClient) return;
     const amt = Math.round(Number(bonusModalAmount || 0));
     if (amt <= 0) return;
+    const fingerprint = JSON.stringify([bonusModalClient.id, bonusModalMode, amt, bonusModalNote.trim()]);
+    if (manualBonusRequest.current?.fingerprint !== fingerprint) {
+      manualBonusRequest.current = { fingerprint, id: crypto.randomUUID() };
+    }
     setBonusModalSaving(true);
     try {
       const res = await fetch("/api/dashboard/cashback", {
@@ -1503,6 +1508,7 @@ export default function DashboardPage() {
         },
         body: JSON.stringify({
           action: "adjust_client",
+          requestId: manualBonusRequest.current.id,
           clientId: bonusModalClient.id,
           mode: bonusModalMode,
           amount: amt,
@@ -1513,6 +1519,7 @@ export default function DashboardPage() {
       if (!res.ok || !json.ok) {
         setUploadError(json.error || "Не удалось изменить бонусы");
       } else {
+        manualBonusRequest.current = null;
         const nextBal = Number(json.balanceAfter ?? 0);
         setBonusModalClient((prev) =>
           prev ? { ...prev, bonus_balance: nextBal } : prev
