@@ -306,7 +306,7 @@ function buildOrderAndReceiptInlineKeyboard(params: {
   return inlineRows.length > 0 ? { inline_keyboard: inlineRows } : undefined;
 }
 
-export async function notifyOwnerNewOrder(params: {
+export interface NewOrderNotification {
   chatId?: string;
   chatIds?: string[];
   businessName: string;
@@ -326,15 +326,9 @@ export async function notifyOwnerNewOrder(params: {
   bonusEarned?: number;
   items: { name: string; quantity: number; price: number }[];
   totalPrice: number;
-}) {
-  const targets =
-    params.chatIds && params.chatIds.length > 0
-      ? params.chatIds
-      : params.chatId
-      ? [params.chatId]
-      : [];
-  if (targets.length === 0) return;
+}
 
+export function renderOwnerNewOrder(params: NewOrderNotification) {
   const fmt = (n: number) => new Intl.NumberFormat("ru-RU").format(Math.round(n));
   const sourceName = CHANNEL_LABELS[params.source] || params.source;
   const { cleanAddress, cleanComment } = extractCleanDeliveryAddress(
@@ -394,6 +388,14 @@ export async function notifyOwnerNewOrder(params: {
     hasYandexDelivery: params.hasYandexDelivery,
   });
 
+  return { text, markup };
+}
+
+export async function notifyOwnerNewOrder(params: NewOrderNotification) {
+  const targets = params.chatIds?.length ? params.chatIds : params.chatId ? [params.chatId] : [];
+  if (!targets.length) return;
+  const { text, markup } = renderOwnerNewOrder(params);
+  const fmt = (n: number) => new Intl.NumberFormat("ru-RU").format(Math.round(n));
   const pushBizId = await resolveBusinessIdForPush({
     orderId: params.orderId,
     orderCode: params.orderCode,

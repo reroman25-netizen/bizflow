@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import {
-  notifyOwnerNewOrder,
-  resolveOrderRecipientChatIds,
-} from "@/lib/telegramNotify";
+import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { calculateCashbackBreakdown, findOrMergeClientByPhone, getEffectiveBonusBalance, normalizeKzPhoneForCashback, redeemClientBonusForOrder } from "@/lib/cashback";
-import { assignOwnCourierToOrder } from "@/lib/courierDispatch";
+import { findOrMergeClientByPhone, normalizeKzPhoneForCashback } from "@/lib/cashback";
 
 import { accessOrders, accessJson, activeSession, hashAccess, resolveOrderBusiness, sameOrigin, uuid, verifiedOrderBuyer } from "@/lib/orderAccess";
 
@@ -82,7 +78,7 @@ export async function POST(req: NextRequest) {
     if (previousError) throw previousError;
     if (previous) {
       if (previous.fingerprint !== fingerprint) return accessJson({ error: "Запрос оформления уже использован" }, 409);
-      return replayOrder(req, previous.order_id, businessId);
+      return await replayOrder(req, previous.order_id, businessId, session, requestId);
     }
 
     const productIds = items.map((i: { productId: string }) => i.productId);
@@ -154,50 +150,31 @@ export async function POST(req: NextRequest) {
       readOnly: true,
     });
 
-    const expireDays =
-      bizRes.data?.cashback_expire_days && Number(bizRes.data.cashback_expire_days) > 0
-        ? Number(bizRes.data.cashback_expire_days)
-        : null;
+    const requested = Number(requestedBonusSpent || 0);
+    const wantsBonus = Boolean(useBonus) || requested > 0;
+    const requiresOnlinePayment =
+      (paymentProvider === "halyk" && Boolean(bizRes.data?.halyk_api_enabled)) ||
+      (paymentProvider === "freedom" && Boolean(bizRes.data?.freedom_api_enabled));
+    const recipients = !requiresOnlinePayment && paymentProvider !== "kaspi"
+      ? resolveOrderRecipientChatIds(chanRes.data?.owner_telegram_chat_id, chanRes.data?.telegram_order_recipients)
+      : [];
 
-    const clientAvailBonus = existingClient
-      ? getEffectiveBonusBalance({
-          bonusBalance: existingClient.bonus_balance,
-          bonusExpiresAt: existingClient.bonus_expires_at,
-          expireDays,
-        })
-      : 0;
-
-    const wantsBonus =
-      Boolean(useBonus) || Number(requestedBonusSpent || 0) > 0;
-
-    const cbCalc = calculateCashbackBreakdown({
-      orderSubtotalBeforeBonus: rawTotalBeforeBonus,
-      clientAvailableBalance: clientAvailBonus,
-      cashbackEnabled: Boolean(bizRes.data?.cashback_enabled),
-      cashbackPercent: Number(bizRes.data?.cashback_percent ?? 5),
-      maxRedeemPercent: Number(bizRes.data?.cashback_max_redeem_percent ?? 50),
-      useBonus: wantsBonus,
-      requestedBonusAmount:
-        Number(requestedBonusSpent || 0) > 0
-          ? Number(requestedBonusSpent)
-          : undefined,
-    });
-
-    const totalPrice = cbCalc.payableAmount;
-
-    const clientId = existingClient?.id ?? null;
     const { data: createdOrder, error: orderErr } = await admin.rpc("create_order_with_access", {
       p_business: businessId, p_session: session, p_request: requestId, p_fingerprint: fingerprint, p_buyer: buyer,
       p_order: {
         order_code: orderCode,
-        client_id: clientId,
+        client_id: existingClient?.id ?? null,
         client_name: String(clientName).trim(),
         client_phone: normalizedPhone,
         comment: String(comment || "").trim(),
         items: verifiedItems,
-        total_price: totalPrice,
-        bonus_spent: cbCalc.bonusSpent,
-        bonus_earned: cbCalc.bonusEarned,
+        total_price: Math.max(0, Math.round(rawTotalBeforeBonus)),
+        checkout_use_bonus: wantsBonus,
+        checkout_requested_bonus: Number.isFinite(requested) ? requested : 0,
+        checkout_telegram_recipients: recipients,
+        checkout_requires_online: requiresOnlinePayment,
+        checkout_auto_assign: finalDelivery === "Доставка курьером" &&
+          bizRes.data?.courier_dispatch_mode === "auto",
         source: orderSource,
         payment_method: finalPayment,
         payment_provider: paymentProvider,
@@ -213,93 +190,7 @@ export async function POST(req: NextRequest) {
         ? accessJson({ error: "Запрос оформления уже использован" }, 409)
         : accessJson({ error: "Не удалось создать заказ" }, 500);
     }
-    if (!createdOrder.created) return replayOrder(req, createdOrder.id, businessId);
-
-    let actualBonusSpent = 0;
-    if (createdOrder.client_id && cbCalc.bonusSpent > 0 && createdOrder.id) {
-      actualBonusSpent = await redeemClientBonusForOrder({
-        businessId,
-        clientId: createdOrder.client_id,
-        orderId: createdOrder.id,
-        orderCode,
-        requestedBonusSpent: cbCalc.bonusSpent,
-        expireDays,
-      });
-      if (actualBonusSpent !== cbCalc.bonusSpent) {
-        const correctedTotal = Math.max(0, rawTotalBeforeBonus - actualBonusSpent);
-        await admin
-          .from("orders")
-          .update({
-            bonus_spent: actualBonusSpent,
-            total_price: correctedTotal,
-          })
-          .eq("id", createdOrder.id);
-      }
-    }
-
-    const requiresOnlinePayment =
-      (paymentProvider === "halyk" && Boolean(bizRes.data?.halyk_api_enabled)) ||
-      (paymentProvider === "freedom" && Boolean(bizRes.data?.freedom_api_enabled));
-
-    // Вариант А: для Kaspi Pay отправим единое уведомление с фото чека и кнопкой подтверждения в /api/orders/receipt,
-    // а для Halyk ePay / Freedom Pay — мгновенно после подтверждения от банка (вебхука).
-    if (!requiresOnlinePayment && paymentProvider !== "kaspi") {
-      const recipientChatIds = resolveOrderRecipientChatIds(
-        chanRes.data?.owner_telegram_chat_id,
-        chanRes.data?.telegram_order_recipients
-      );
-
-      if (recipientChatIds.length > 0) {
-        await notifyOwnerNewOrder({
-          chatIds: recipientChatIds,
-          businessName: bizRes.data?.name || "TIYIN Space",
-          orderId: createdOrder?.id || "",
-          orderCode,
-          source: orderSource,
-          clientName: String(clientName).trim(),
-          clientPhone: normalizedPhone,
-          paymentMethod: finalPayment,
-          deliveryMethod: finalDelivery,
-          deliveryFee,
-          deliveryAddress: cleanDeliveryAddress,
-          hasYandexDelivery: Boolean(bizRes.data?.delivery_api_enabled),
-          comment: String(comment || "").trim(),
-          bonusSpent: actualBonusSpent,
-          bonusEarned: cbCalc.bonusEarned,
-          items: verifiedItems,
-          totalPrice: Math.max(0, rawTotalBeforeBonus - actualBonusSpent),
-        });
-      }
-
-      if (createdOrder?.id) {
-        await admin
-          .from("orders")
-          .update({ notified_at: new Date().toISOString() })
-          .eq("id", createdOrder.id);
-      }
-    }
-
-    if (
-      createdOrder?.id &&
-      finalDelivery === "Доставка курьером" &&
-      bizRes.data?.courier_dispatch_mode === "auto"
-    ) {
-      await assignOwnCourierToOrder({
-        businessId,
-        orderId: createdOrder.id,
-        autoPick: true,
-      }).catch(() => {});
-    }
-
-    return accessJson({
-      ok: true,
-      orderId: createdOrder?.id || "",
-      orderCode,
-      totalPrice: Math.max(0, rawTotalBeforeBonus - actualBonusSpent),
-      deliveryFee,
-      requiresOnlinePayment,
-      paymentProvider,
-    });
+    return await replayOrder(req, createdOrder.id, businessId, session, requestId);
   } catch {
     return NextResponse.json(
       { error: "Ошибка сервера" },
@@ -308,9 +199,15 @@ export async function POST(req: NextRequest) {
   }
 }
 
-async function replayOrder(req: NextRequest, id: string, business: string) {
+async function replayOrder(req: NextRequest, id: string, business: string, session: string, requestId: string) {
   if (!(await accessOrders(req, business, "track", id)).length) return accessJson({ ok: false }, 404);
   const admin = getSupabaseAdmin();
+  const { data: checkout, error: checkoutError } = await admin.from("order_checkout_requests")
+    .select("checkout_response").eq("business_id", business).eq("session_hash", session)
+    .eq("order_id", id).eq("request_id", requestId).single();
+  if (checkoutError) return accessJson({ ok: false }, 500);
+  if (checkout.checkout_response) return accessJson(checkout.checkout_response);
+  // Checkouts created before the outbox migration have no stored response snapshot.
   const [orderResult, businessResult] = await Promise.all([
     admin.from("orders").select("id,order_code,total_price,delivery_fee,payment_provider")
       .eq("business_id", business).eq("id", id).single(),

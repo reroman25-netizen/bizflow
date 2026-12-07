@@ -184,7 +184,8 @@ export async function sendSingleWebPush(
     p256dh: string;
     auth: string;
   },
-  payload: WebPushPayload
+  payload: WebPushPayload,
+  signal?: AbortSignal
 ): Promise<{ ok: boolean; status: number }> {
   try {
     const vapid = await getOrCreateVapidKeys();
@@ -207,6 +208,7 @@ export async function sendSingleWebPush(
       },
       body: new Uint8Array(bodyBuffer),
       cache: "no-store",
+      signal,
     });
 
     if (res.status === 404 || res.status === 410) {
@@ -225,7 +227,8 @@ export async function sendSingleWebPush(
 
 export async function sendPushToBusiness(
   businessId: string,
-  payload: WebPushPayload
+  payload: WebPushPayload,
+  signal?: AbortSignal
 ): Promise<{ sentCount: number; total: number }> {
   if (!businessId) return { sentCount: 0, total: 0 };
 
@@ -249,7 +252,8 @@ export async function sendPushToBusiness(
             p256dh: sub.p256dh,
             auth: sub.auth,
           },
-          payload
+          payload,
+          signal
         )
       )
     );

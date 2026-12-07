@@ -84,7 +84,8 @@ export function estimateTripMinutes(
 
 export async function geocodeAddressInCity(
   rawAddress: string,
-  cityName?: string | null
+  cityName?: string | null,
+  signal?: AbortSignal
 ): Promise<{ lat: number; lng: number; fullname: string } | null> {
   const cleanAddr = String(rawAddress || "").trim();
   if (!cleanAddr) return null;
@@ -119,6 +120,7 @@ export async function geocodeAddressInCity(
           "User-Agent": "TIYIN-OS-Delivery/1.0 (https://tiyin.kz)",
         },
         cache: "no-store",
+        signal,
       }
     );
     if (!res.ok) return null;
@@ -160,7 +162,8 @@ export async function geocodeAddressInCity(
       lng: cityPreset.lng,
       fullname: hasCityPrefix ? cleanAddr : `${cityLabel}, ${cleanAddr}`,
     };
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error;
     return {
       lat: cityPreset.lat,
       lng: cityPreset.lng,

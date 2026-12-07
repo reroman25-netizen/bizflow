@@ -349,7 +349,7 @@ ${catalogText}
               last_order_at: new Date().toISOString(),
             })
             .eq("id", existingClient.id);
-        } else {
+        } else if (!input.orderAccess) {
           const { data: newClient } = await admin
             .from("clients")
             .insert({
@@ -390,7 +390,8 @@ ${catalogText}
               p_session: input.orderAccess.session,
               p_request: input.orderAccess.requestId,
               p_fingerprint: hashAccess(cleanMsg),
-              p_order: draft,
+              p_order: { ...draft, checkout_telegram_recipients: channels?.owner_telegram_chat_id
+                ? [String(channels.owner_telegram_chat_id)] : [] },
             }).single<{ id: string; created: boolean }>()
           : await admin.from("orders").insert(draft).select("id").single();
         if (stored.error || !stored.data) throw Error("Could not save chat order");
@@ -418,7 +419,7 @@ ${catalogText}
             .eq("id", conv.id);
         }
 
-        if (channels?.owner_telegram_chat_id) {
+        if (!input.orderAccess && channels?.owner_telegram_chat_id) {
           await notifyOwnerNewOrder({
             chatId: channels.owner_telegram_chat_id,
             businessName: biz.name,

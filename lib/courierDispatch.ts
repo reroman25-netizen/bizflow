@@ -87,6 +87,7 @@ export async function sendCourierBotMessage(
 export async function resolveOrderAndStoreGeo(params: {
   businessId: string;
   orderId: string;
+  signal?: AbortSignal;
 }) {
   const admin = getSupabaseAdmin();
   const [bizRes, ordRes] = await Promise.all([
@@ -125,7 +126,7 @@ export async function resolveOrderAndStoreGeo(params: {
     business.delivery_pickup_lng != null ? Number(business.delivery_pickup_lng) : null;
 
   if (pickupLat == null || pickupLng == null) {
-    const geoA = await geocodeAddressInCity(rawPickup, cityName);
+    const geoA = await geocodeAddressInCity(rawPickup, cityName, params.signal);
     pickupLat = geoA ? geoA.lat : cityPreset.lat;
     pickupLng = geoA ? geoA.lng : cityPreset.lng;
     await admin
@@ -147,7 +148,7 @@ export async function resolveOrderAndStoreGeo(params: {
     rawDropoff = `${cityName}, адрес уточнить по телефону`;
   }
 
-  const geoB = await geocodeAddressInCity(rawDropoff, cityName);
+  const geoB = await geocodeAddressInCity(rawDropoff, cityName, params.signal);
   const dropoffLat = geoB ? geoB.lat : pickupLat;
   const dropoffLng = geoB ? geoB.lng : pickupLng;
   const dropoffAddress = geoB?.fullname || `${cityName}, ${rawDropoff}`;
@@ -185,6 +186,7 @@ export async function resolveOrderAndStoreGeo(params: {
 export async function rankCouriersForOrder(params: {
   businessId: string;
   orderId: string;
+  signal?: AbortSignal;
 }) {
   const admin = getSupabaseAdmin();
   const geoCtx = await resolveOrderAndStoreGeo(params);
@@ -361,6 +363,7 @@ export async function assignOwnCourierToOrder(params: {
   autoPick?: boolean;
   reassignDeliveryId?: string;
   confirmHandoff?: boolean;
+  outbox?: { id: string; claimToken: string };
 }) {
   const admin = getSupabaseAdmin();
 
@@ -397,6 +400,7 @@ export async function assignOwnCourierToOrder(params: {
   const ranked = await rankCouriersForOrder({
     businessId: params.businessId,
     orderId: params.orderId,
+    signal: params.outbox ? AbortSignal.timeout(15000) : undefined,
   });
 
   let selectedCandidate: RankedCourierCandidate | undefined;
@@ -447,6 +451,32 @@ export async function assignOwnCourierToOrder(params: {
     status,
   };
 
+  const draft = {
+    ...assignment,
+    order_id: ranked.order.id,
+    business_id: ranked.business.id,
+    provider: "own_courier",
+    provider_price: 0,
+    pickup_address: ranked.pickup.address,
+    pickup_lat: ranked.pickup.lat,
+    pickup_lng: ranked.pickup.lng,
+    dropoff_address: ranked.dropoff.address,
+    dropoff_lat: ranked.dropoff.lat,
+    dropoff_lng: ranked.dropoff.lng,
+    distance_km: ranked.tripDistanceKm,
+    eta_minutes: eta,
+  };
+
+  if (params.outbox) {
+    const { error } = await admin.rpc("save_outbox_courier_assignment", {
+      p_business: params.businessId, p_job: params.outbox.id, p_token: params.outbox.claimToken,
+      p_delivery: draft,
+      p_event: { courierId: courier.id, courierName: courier.name, payout, distanceKm: ranked.tripDistanceKm },
+    });
+    if (error) throw error;
+    return { delivery: null, alreadyExisted: false };
+  }
+
   const save = previous
     ? admin.from("deliveries").update({
         ...assignment,
@@ -455,21 +485,7 @@ export async function assignOwnCourierToOrder(params: {
         .eq("id", previous.id).eq("business_id", params.businessId).eq("order_id", params.orderId)
         .eq("provider", "own_courier").eq("status", previous.status)
         .filter("courier_id", previous.courier_id === null ? "is" : "eq", previous.courier_id)
-    : admin.from("deliveries").insert({
-        ...assignment,
-        order_id: ranked.order.id,
-        business_id: ranked.business.id,
-        provider: "own_courier",
-        provider_price: 0,
-        pickup_address: ranked.pickup.address,
-        pickup_lat: ranked.pickup.lat,
-        pickup_lng: ranked.pickup.lng,
-        dropoff_address: ranked.dropoff.address,
-        dropoff_lat: ranked.dropoff.lat,
-        dropoff_lng: ranked.dropoff.lng,
-        distance_km: ranked.tripDistanceKm,
-        eta_minutes: eta,
-      });
+    : admin.from("deliveries").insert(draft);
   const { data: created, error: insErr } = await save.select("*").maybeSingle();
 
   if (insErr) throw insErr;
