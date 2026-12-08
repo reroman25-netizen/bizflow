@@ -1,6 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
-export function getSupabaseAdmin(): SupabaseClient {
+export function getSupabaseAdmin(fetcher?: typeof fetch): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
@@ -11,6 +11,7 @@ export function getSupabaseAdmin(): SupabaseClient {
   }
 
   return createClient(url, serviceKey, {
+    ...(fetcher ? { global: { fetch: fetcher } } : {}),
     auth: {
       autoRefreshToken: false,
       persistSession: false,

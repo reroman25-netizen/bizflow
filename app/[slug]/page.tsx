@@ -59,6 +59,7 @@ import {
 import { formatKZT, formatDate, cleanPhoneForWa, cleanTelegramHandle } from "@/lib/format";
 import { BrandLogo } from "@/components/BrandLogo";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
+import { storefrontPhoneKey } from "@/lib/storefrontPwa";
 import { LiveTrackingEmbed } from "@/components/LiveTrackingEmbed";
 import { LiveTrackingView } from "@/components/LiveTrackingView";
 import { CATEGORY_PRESETS, CategoryPreset } from "@/lib/categoryPresets";
@@ -306,7 +307,10 @@ function StorefrontSkeleton() {
 export default function BusinessStorefrontPage() {
   const params = useParams();
   const slug = String(params?.slug || "");
+  return <BusinessStorefront key={slug} slug={slug} />;
+}
 
+function BusinessStorefront({ slug }: { slug: string }) {
   const [loading, setLoading] = useState(true);
   const [business, setBusiness] = useState<Business | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -427,7 +431,7 @@ export default function BusinessStorefrontPage() {
       if (!businessId) return;
       const storedPhone =
         typeof window !== "undefined"
-          ? window.localStorage.getItem("tiyin_client_phone") || ""
+          ? window.localStorage.getItem(storefrontPhoneKey(businessId)) || ""
           : "";
       const targetPhone = (phoneOverride ?? storedPhone).trim();
       setBonusLoading(true);
@@ -450,7 +454,7 @@ export default function BusinessStorefrontPage() {
           if (targetPhone && targetPhone.replace(/\D/g, "").length >= 10) {
             setBonusCheckedPhone(targetPhone);
             if (typeof window !== "undefined") {
-              window.localStorage.setItem("tiyin_client_phone", targetPhone);
+              window.localStorage.setItem(storefrontPhoneKey(businessId), targetPhone);
             }
             setClientPhone((prev) =>
               prev.replace(/\D/g, "").length >= 10 ? prev : targetPhone
@@ -989,7 +993,7 @@ export default function BusinessStorefrontPage() {
       if (res.ok) {
         checkoutRequest.current = null;
         if (typeof window !== "undefined" && clientPhone.trim().replace(/\D/g, "").length >= 10) {
-          window.localStorage.setItem("tiyin_client_phone", clientPhone.trim());
+          window.localStorage.setItem(storefrontPhoneKey(business.id), clientPhone.trim());
         }
         setUseBonusInCart(false);
         fetchClientCashback(business.id, clientPhone.trim());
@@ -2711,6 +2715,8 @@ export default function BusinessStorefrontPage() {
                     Приложение на телефон
                   </div>
                   <PwaInstallButton
+                    slug={slug}
+                    businessId={business.id}
                     businessName={business.pwa_short_name || business.name}
                     logoUrl={business.logo_url}
                     pwaEnabled={true}

@@ -48,6 +48,8 @@ self.addEventListener("push", (event) => {
         .matchAll({ type: "window", includeUncontrolled: true })
         .then((clientList) => {
           for (const client of clientList) {
+            const path = new URL(client.url).pathname;
+            if (path !== "/dashboard" && !path.startsWith("/dashboard/")) continue;
             client.postMessage({
               type: "TIYIN_PUSH_RECEIVED",
               payload: data,

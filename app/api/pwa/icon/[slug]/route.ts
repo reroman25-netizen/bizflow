@@ -1,114 +1,88 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ImageResponse } from "next/og";
-import { createClient } from "@supabase/supabase-js";
-import React from "react";
+import { createElement } from "react";
+import { getStorefrontPwa, type StorefrontPwa } from "@/lib/storefrontPwaServer";
 
 export const dynamic = "force-dynamic";
 
-function getInitials(text: string): string {
-  const clean = text.trim();
-  if (!clean) return "TS";
-  const words = clean.split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    return (words[0][0] + words[1][0]).toUpperCase();
+const noCache = { "Cache-Control": "no-store, max-age=0" };
+const maxLogoBytes = 5 * 1024 * 1024;
+const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
+
+async function loadLogo(store: StorefrontPwa) {
+  if (!store.logoUrl) return null;
+
+  try {
+    const url = new URL(store.logoUrl);
+    const origin = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL || "");
+    const prefix = `/storage/v1/object/public/tiyin-media/${store.id}/logos/`;
+    // Only the public logo object written by the existing dashboard upload.
+    if (url.origin !== origin.origin || url.username || url.password ||
+        !url.pathname.startsWith(prefix) ||
+        !/^[a-zA-Z0-9_.-]+$/.test(url.pathname.slice(prefix.length))) return null;
+    const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000) });
+    const type = response.headers.get("content-type")?.split(";")[0].toLowerCase() || "";
+    if (!response.ok || !imageTypes.has(type) || !response.body ||
+        Number(response.headers.get("content-length")) > maxLogoBytes) {
+      await response.body?.cancel();
+      return null;
+    }
+
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > maxLogoBytes) {
+          await reader.cancel();
+          return null;
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return `data:${type};base64,${Buffer.concat(chunks).toString("base64")}`;
+  } catch {
+    return null;
   }
-  return clean.slice(0, 2).toUpperCase();
 }
 
-export async function GET(
-  req: NextRequest,
-  context: { params: Promise<{ slug: string }> | { slug: string } }
-) {
-  const { slug } = await Promise.resolve(context.params);
-  const sizeParam = Number(req.nextUrl.searchParams.get("size") || "512");
-  const size = Number.isFinite(sizeParam)
-    ? Math.max(64, Math.min(512, Math.round(sizeParam)))
-    : 512;
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  let businessName = "TIYIN";
-  let logoUrl = "";
-
-  if (supabaseUrl && supabaseKey && slug) {
-    const supabase = createClient(supabaseUrl, supabaseKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const { data } = await supabase
-      .from("businesses")
-      .select("name, pwa_short_name, logo_url")
-      .eq("slug", slug)
-      .maybeSingle();
-
-    if (data) {
-      businessName = (data.pwa_short_name || data.name || "TIYIN").trim();
-      logoUrl = (data.logo_url || "").trim();
-    }
-  }
-
-  // Если у бизнеса загружен свой логотип — отдаём его с нашего домена (для стабильной работы iOS и Android)
-  if (logoUrl) {
-    try {
-      const imgRes = await fetch(logoUrl, { cache: "no-store" });
-      if (imgRes.ok) {
-        const contentType = (imgRes.headers.get("content-type") || "").toLowerCase();
-        const arrayBuffer = await imgRes.arrayBuffer();
-
-        if (
-          contentType.includes("image/png") ||
-          contentType.includes("image/jpeg") ||
-          contentType.includes("image/jpg")
-        ) {
-          return new NextResponse(arrayBuffer, {
-            status: 200,
-            headers: {
-              "Content-Type": contentType.includes("png")
-                ? "image/png"
-                : "image/jpeg",
-              "Cache-Control": "public, max-age=3600, s-maxage=3600",
-            },
-          });
-        }
-      }
-    } catch {
-      // Если внешний файл недоступен — сгенерируем аккуратную иконку с инициалами бизнеса
-    }
-  }
-
-  // Запасной вариант: стильная квадратная PNG-иконка с инициалами самого бизнеса
-  const initials = getInitials(businessName);
-  const fontSize = Math.round(size * 0.42);
-
+function renderIcon(store: StorefrontPwa, size: number, logo: string | null) {
+  const initials = Array.from(store.shortName).slice(0, 2).join("").toUpperCase();
   return new ImageResponse(
-    React.createElement(
-      "div",
-      {
-        style: {
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          background: "linear-gradient(135deg, #18181b 0%, #09090b 100%)",
-          color: "#ffffff",
-          fontSize: `${fontSize}px`,
-          fontWeight: 800,
-          letterSpacing: "-0.04em",
-          fontFamily: "sans-serif",
-        },
+    createElement("div", {
+      style: {
+        display: "flex", alignItems: "center", justifyContent: "center",
+        width: "100%", height: "100%", background: store.themeColor, color: "#fff",
+        fontSize: Math.round(size * 0.42), fontWeight: 800, overflow: "hidden",
       },
-      initials
-    ),
-    {
-      width: size,
-      height: size,
-      headers: {
-        "Cache-Control": "public, max-age=3600, s-maxage=3600",
-      },
-    }
+    }, logo ? createElement("img", { src: logo, width: size, height: size,
+      alt: "", style: { objectFit: "contain" } }) : initials),
+    { width: size, height: size, headers: noCache },
   );
+}
+
+export async function GET(req: NextRequest, { params }: { params: { slug: string } }) {
+  try {
+    const store = await getStorefrontPwa(params.slug);
+    if (!store) return new NextResponse(null, { status: 404, headers: noCache });
+    const requested = Number(req.nextUrl.searchParams.get("size"));
+    const size = requested === 180 || requested === 192 ? requested : 512;
+    const logo = await loadLogo(store);
+    if (logo) {
+      try {
+        const image = await renderIcon(store, size, logo).arrayBuffer();
+        return new NextResponse(image, { headers: { ...noCache, "Content-Type": "image/png" } });
+      } catch {
+        // A corrupt or unsupported logo must not prevent installation.
+      }
+    }
+    return renderIcon(store, size, null);
+  } catch {
+    return new NextResponse(null, { status: 503, headers: noCache });
+  }
 }

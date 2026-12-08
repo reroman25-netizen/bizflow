@@ -1,7 +1,8 @@
 import type { MetadataRoute } from "next";
+import { NextResponse } from "next/server";
 
-export default function manifest(): MetadataRoute.Manifest {
-  return {
+export function GET() {
+  const manifest: MetadataRoute.Manifest = {
     name: "TIYIN OS — Бизнес-кабинет",
     short_name: "TIYIN OS",
     description:
@@ -25,4 +26,5 @@ export default function manifest(): MetadataRoute.Manifest {
       },
     ],
   };
+  return NextResponse.json(manifest, { headers: { "Content-Type": "application/manifest+json" } });
 }

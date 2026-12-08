@@ -48,48 +48,11 @@ export function StorePwaInstall({
   const fullName = (businessName || displayTitle).trim();
   const initials = displayTitle.slice(0, 2).toUpperCase();
 
-  // Привязываем <link rel="manifest">, <link rel="apple-touch-icon">, <title> и <meta name="apple-mobile-web-app-title">
-  // строго к текущему магазину ({slug})
   useEffect(() => {
     setMounted(true);
-    if (typeof window === "undefined" || !slug) return;
+    if (!slug) return;
 
     const cleanSlug = slug.trim();
-    const manifestHref = `/api/store-pwa/${encodeURIComponent(cleanSlug)}/manifest`;
-    const iconHref = `/api/store-pwa/${encodeURIComponent(cleanSlug)}/icon`;
-
-    document.title = fullName;
-
-    let manifestEl = document.querySelector(
-      'link[rel="manifest"]'
-    ) as HTMLLinkElement | null;
-    if (!manifestEl) {
-      manifestEl = document.createElement("link");
-      manifestEl.rel = "manifest";
-      document.head.appendChild(manifestEl);
-    }
-    manifestEl.href = manifestHref;
-
-    let appleIconEl = document.querySelector(
-      'link[rel="apple-touch-icon"]'
-    ) as HTMLLinkElement | null;
-    if (!appleIconEl) {
-      appleIconEl = document.createElement("link");
-      appleIconEl.rel = "apple-touch-icon";
-      document.head.appendChild(appleIconEl);
-    }
-    appleIconEl.href = iconHref;
-
-    let appleTitleEl = document.querySelector(
-      'meta[name="apple-mobile-web-app-title"]'
-    ) as HTMLMetaElement | null;
-    if (!appleTitleEl) {
-      appleTitleEl = document.createElement("meta");
-      appleTitleEl.name = "apple-mobile-web-app-title";
-      document.head.appendChild(appleTitleEl);
-    }
-    appleTitleEl.content = displayTitle;
-
     const isStandalone =
       window.matchMedia("(display-mode: standalone)").matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone ===
@@ -136,7 +99,7 @@ export function StorePwaInstall({
       window.removeEventListener("beforeinstallprompt", onBeforeInstall);
       window.removeEventListener("appinstalled", onAppInstalled);
     };
-  }, [slug, fullName, displayTitle]);
+  }, [slug]);
 
   if (!mounted || enabled === false || installed) {
     return null;

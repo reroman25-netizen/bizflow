@@ -1,29 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { storefrontPwaPaths } from "@/lib/storefrontPwa";
+import { useStorefrontInstallPrompt } from "./StorefrontPwaWorker";
 import { Download, Share, PlusSquare, ExternalLink, X, Smartphone } from "lucide-react";
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
-}
-
 interface PwaInstallButtonProps {
+  slug: string;
+  businessId: string;
   businessName: string;
   logoUrl?: string | null;
   pwaEnabled?: boolean;
   className?: string;
 }
 
-type PlatformMode = "android_prompt" | "ios_safari" | "in_app" | "fallback";
+type PlatformMode = "ios_safari" | "in_app" | "fallback";
 
 export function PwaInstallButton({
+  slug,
+  businessId,
   businessName,
   logoUrl,
   pwaEnabled = true,
   className = "",
 }: PwaInstallButtonProps) {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const prompt = useStorefrontInstallPrompt();
+  const [usedPrompt, setUsedPrompt] = useState<typeof prompt>(null);
   const [isStandalone, setIsStandalone] = useState(true);
   const [mode, setMode] = useState<PlatformMode>("fallback");
   const [isIos, setIsIos] = useState(false);
@@ -32,10 +34,6 @@ export function PwaInstallButton({
 
   useEffect(() => {
     if (!pwaEnabled || typeof window === "undefined") return;
-
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
 
     const standalone =
       window.matchMedia("(display-mode: standalone)").matches ||
@@ -60,44 +58,33 @@ export function PwaInstallButton({
       setMode("fallback");
     }
 
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e as BeforeInstallPromptEvent);
-      setMode("android_prompt");
-    };
-
     const handleAppInstalled = () => {
       setIsStandalone(true);
-      setDeferredPrompt(null);
       setModalOpen(false);
     };
-
-    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
     window.addEventListener("appinstalled", handleAppInstalled);
 
-    return () => {
-      window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
-      window.removeEventListener("appinstalled", handleAppInstalled);
-    };
+    return () => window.removeEventListener("appinstalled", handleAppInstalled);
   }, [pwaEnabled]);
 
   if (!pwaEnabled || isStandalone) return null;
 
+  const { launchPath, startUrl } = storefrontPwaPaths(slug, businessId);
+
   const handleClick = async () => {
-    if (mode === "android_prompt" && deferredPrompt) {
+    if (prompt && prompt !== usedPrompt && mode !== "in_app" && mode !== "ios_safari") {
       setInstalling(true);
+      setUsedPrompt(prompt);
       try {
-        await deferredPrompt.prompt();
-        const choice = await deferredPrompt.userChoice;
-        if (choice.outcome === "accepted") {
-          setDeferredPrompt(null);
-        }
+        await prompt.prompt();
+        await prompt.userChoice;
+        return;
+      } catch {
+        // The browser can revoke a previously issued install prompt.
       } finally {
         setInstalling(false);
       }
-      return;
     }
-
     setModalOpen(true);
   };
 
@@ -216,6 +203,11 @@ export function PwaInstallButton({
                   <p>
                     Откройте меню браузера (<b>⋮</b> в правом верхнем углу) и выберите{" "}
                     <b>«Установить приложение»</b> или <b>«Добавить на главный экран»</b>.
+                    {window.location.pathname !== launchPath && (
+                      <> Если пункта установки нет, <a className="underline"
+                        href={startUrl} target="_blank" rel="noopener">
+                        откройте страницу установки</a>.</>
+                    )}
                   </p>
                 </div>
               )}

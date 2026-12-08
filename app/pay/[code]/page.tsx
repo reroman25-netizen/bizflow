@@ -1,5 +1,6 @@
 "use client";
 
+import { storefrontPhoneKey } from "@/lib/storefrontPwa";
 import { useState, useEffect, useCallback } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import {
@@ -192,19 +193,9 @@ export default function InvoicePaymentPage() {
       return;
     }
     try {
-      const savedPhone =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem("tiyin_client_phone") || ""
-          : "";
-      const phoneQuery = savedPhone
-        ? `?phone=${encodeURIComponent(savedPhone)}`
-        : "";
-      const res = await fetch(
-        `/api/pay/${encodeURIComponent(rawCode)}${phoneQuery}`,
-        {
-          cache: "no-store",
-        }
-      );
+      const res = await fetch(`/api/pay/${encodeURIComponent(rawCode)}`, {
+        cache: "no-store",
+      });
       const json = await res.json();
       if (!res.ok || !json.ok) {
         setNotFoundError(json.error || "Счёт не найден или удалён");
@@ -218,6 +209,14 @@ export default function InvoicePaymentPage() {
           setCashbackInfo(json.cashback);
         }
         setMethods(json.availableMethods || { kaspi: false, halyk: false, freedom: false });
+        let savedPhone = "";
+        if (json.business?.id) {
+          try {
+            savedPhone = window.localStorage.getItem(storefrontPhoneKey(json.business.id)) || "";
+          } catch {
+            // Payment can proceed without local storage.
+          }
+        }
         const resolvedPhone = json.invoice?.clientPhone || savedPhone;
         if (resolvedPhone) {
           setClientPhone((prev) => prev || resolvedPhone);
@@ -333,7 +332,7 @@ export default function InvoicePaymentPage() {
     const timer = window.setTimeout(async () => {
       try {
         if (typeof window !== "undefined") {
-          window.localStorage.setItem("tiyin_client_phone", clientPhone.trim());
+          window.localStorage.setItem(storefrontPhoneKey(business.id), clientPhone.trim());
         }
         const res = await fetch(
           `/api/storefront/cashback?businessId=${encodeURIComponent(
