@@ -1130,36 +1130,42 @@ export default function DashboardPage() {
     setUploadError("");
     setUploadingLogo(true);
 
-    const [res, autoColor] = await Promise.all([
-      uploadBusinessMedia({
-        businessId: business.id,
-        folder: "logos",
-        file,
-      }),
-      extractDominantColorFromFile(file),
-    ]);
+    const input = e.currentTarget;
+    try {
+      const [res, autoColor] = await Promise.all([
+        uploadBusinessMedia({ businessId: business.id, folder: "logos", file }),
+        extractDominantColorFromFile(file).catch(() => null),
+      ]);
+      if (res.error || !res.url) {
+        setUploadError(res.error || "Ошибка загрузки логотипа.");
+        return;
+      }
 
-    setUploadingLogo(false);
-    e.target.value = "";
+      const nextColor = autoColor || business.brand_color || "#111827";
+      const supabase = getSupabaseClient();
+      const { data, error } = await supabase
+        .from("businesses")
+        .update({ logo_url: res.url, brand_color: nextColor })
+        .eq("id", business.id)
+        .select("id")
+        .maybeSingle();
+      if (error || !data) {
+        setUploadError("Файл загружен, но сохранить логотип в настройках бизнеса не удалось.");
+        return;
+      }
 
-    if (res.error || !res.url) {
-      setUploadError(res.error || "Ошибка загрузки логотипа.");
-      return;
+      setBusiness({ ...business, logo_url: res.url, brand_color: nextColor });
+      showNotice(
+        autoColor
+          ? "Логотип обновлён и цвет бренда подобран автоматически!"
+          : "Логотип приложения обновлён!"
+      );
+    } catch {
+      setUploadError("Не удалось обновить логотип приложения. Попробуйте ещё раз.");
+    } finally {
+      setUploadingLogo(false);
+      input.value = "";
     }
-
-    const nextColor = autoColor || business.brand_color || "#111827";
-    const updated = { ...business, logo_url: res.url, brand_color: nextColor };
-    setBusiness(updated);
-    const supabase = getSupabaseClient();
-    await supabase
-      .from("businesses")
-      .update({ logo_url: res.url, brand_color: nextColor })
-      .eq("id", business.id);
-    showNotice(
-      autoColor
-        ? "Логотип обновлён и цвет бренда подобран автоматически!"
-        : "Логотип приложения обновлён!"
-    );
   };
 
   const handleSaveBrandColor = async (hexColor: string) => {

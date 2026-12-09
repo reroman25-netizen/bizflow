@@ -23,7 +23,7 @@ export const getStorefrontPwa = cache(async (slug: string) => {
   const logoUrl = data.logo_url?.trim() || "";
   const color = data.brand_color?.trim() || "";
   const themeColor = /^#[0-9a-f]{6}$/i.test(color) ? color : "#111827";
-  const version = createHash("sha256").update(JSON.stringify([data.id, name, logoUrl, themeColor]))
+  const version = createHash("sha256").update(JSON.stringify([2, data.id, name, logoUrl, themeColor]))
     .digest("hex").slice(0, 16);
 
   return {
