@@ -1,11 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Onest } from "next/font/google";
+import localFont from "next/font/local";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
 import "./globals.css";
 
-const onest = Onest({
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500", "600", "700", "800"],
+const onest = localFont({
+  src: "./fonts/onest/Onest-Variable.ttf",
+  weight: "400 800",
+  style: "normal",
   variable: "--font-onest",
   display: "swap",
 });
