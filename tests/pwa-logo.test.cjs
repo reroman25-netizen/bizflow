@@ -154,3 +154,24 @@ test("Apple and manifest PNGs render a historical WebP and an uploaded logo with
     else process.env.NEXT_PUBLIC_SUPABASE_URL = storageBefore;
   }
 });
+
+test("logo and product uploads accept 20 MiB; covers accept 30 MiB", async () => {
+  const { businessMediaLimits } = require("../lib/businessMediaLimits.ts");
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  storageStatus = 200;
+  for (const [folder, mib] of [["logos", 20], ["products", 20], ["covers", 30]]) {
+    const limit = mib * 1024 * 1024;
+    assert.equal(businessMediaLimits[folder], limit);
+    const bytes = Buffer.alloc(limit);
+    signature.copy(bytes);
+    let count = requests.length;
+    const file = new File([bytes], "photo.png", { type: "image/png" });
+    assert.ok((await uploadBusinessMedia({ businessId, folder, file })).url);
+    assert.equal(requests.length, ++count);
+    const large = new File([file, "x"], "large.png", { type: "image/png" });
+    assert.match((await uploadBusinessMedia({ businessId, folder, file: large })).error,
+      new RegExp(mib + " МиБ"));
+    assert.equal(requests.length, count);
+    requests.pop();
+  }
+});

@@ -1,4 +1,6 @@
-export const maxPwaLogoBytes = 5 * 1024 * 1024;
+import { businessMediaLimits } from "./businessMediaLimits";
+
+export const maxPwaLogoBytes = businessMediaLimits.logos;
 
 export function pwaLogoFormat(bytes: Uint8Array) {
   if ([137, 80, 78, 71, 13, 10, 26, 10].every((byte, index) => bytes[index] === byte)) {

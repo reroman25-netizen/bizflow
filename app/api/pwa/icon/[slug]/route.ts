@@ -19,7 +19,7 @@ async function loadLogo(store: StorefrontPwa) {
     if (!path) return null;
     // Resolve historical object URLs against our Storage origin. Never fetch a saved host.
     const url = new URL(path, process.env.NEXT_PUBLIC_SUPABASE_URL);
-    const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(3000) });
+    const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(10000) });
     const type = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "";
     if (!response.ok || !response.body ||
         !["image/png", "image/jpeg", "image/jpg", "image/webp", "application/octet-stream", ""].includes(type) ||
