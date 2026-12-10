@@ -26,7 +26,7 @@ export async function connectAccess(request: NextRequest, input: { mode?: unknow
       throw new ConnectError(403,"Доступен только подтверждённому оператору TIYIN.");
     }
     const { data: business, error } = await operator.admin.from("businesses")
-      .select("id,name,slug,city,category").eq("id", input.businessId).maybeSingle();
+      .select("id,name,slug").eq("id", input.businessId).maybeSingle();
     if (error) throw error;
     if (!business) throw new ConnectError(404, "Бизнес не найден.");
     return { admin: operator.admin, business, actor: "operator" as const, subject: "", userId: operator.user.id };

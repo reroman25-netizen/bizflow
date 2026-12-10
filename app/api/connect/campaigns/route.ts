@@ -16,6 +16,8 @@ function fail(error: unknown) {
   const code = error && typeof error === "object" && "message" in error ? error.message : "";
   if (code === "connect_campaign_rate_limit") return accessJson({error:"Достигнут дневной лимит рассылок."},429);
   if (code === "connect_campaign_audience_limit") return accessJson({error:"Для отправки должно быть от 1 до 5000 получателей."},400);
+  if (code === "connect_draft_missing") return accessJson({error:"Черновик не найден."},404);
+  if (code === "connect_draft_conflict") return accessJson({error:"Черновик изменён или уже опубликован. Откройте его снова."},409);
   return accessJson({error:"Рассылки временно недоступны."},503);
 }
 
@@ -37,12 +39,12 @@ export async function GET(req:NextRequest) {
       if (!consent?.opted_in) return accessJson({subscribed:false,campaigns:[]});
       const deliveries = checked(await admin.from("connect_campaign_deliveries")
         .select("campaign_id,delivered_at,read_at, connect_campaigns!inner(id,title,body,reference,available_at,cancelled_at)")
-        .eq("business_id",business.id).eq("user_id",userId)
+        .eq("business_id",business.id).eq("user_id",userId).is("revoked_at",null)
         .is("connect_campaigns.cancelled_at",null).lte("connect_campaigns.available_at",new Date().toISOString()).limit(30));
       const undelivered = (deliveries ?? []).filter(row => !row.delivered_at).map(row => row.campaign_id);
       if (undelivered.length) checked(await admin.from("connect_campaign_deliveries")
         .update({delivered_at:new Date().toISOString()}).eq("business_id",business.id).eq("user_id",userId)
-        .in("campaign_id",undelivered).is("delivered_at",null).select("campaign_id"));
+        .in("campaign_id",undelivered).is("revoked_at",null).is("delivered_at",null).select("campaign_id"));
       return accessJson({subscribed:true,campaigns:deliveries});
     }
     const campaigns = checked(await admin.rpc("connect_campaign_overview",{p_business:business.id}));
@@ -68,8 +70,7 @@ export async function POST(req:NextRequest) {
       const existing=checked(await admin.from("clients").select("id").eq("business_id",business.id)
         .eq("user_id",userId).limit(1).maybeSingle());
       if (body.optedIn && !existing) throw new ConnectError(403,"Подписка доступна покупателям этого бизнеса.");
-      checked(await admin.from("connect_marketing_consents").upsert({business_id:business.id,user_id:userId,
-        opted_in:body.optedIn,updated_at:new Date().toISOString()},{onConflict:"business_id,user_id"}).select("opted_in"));
+      checked(await admin.rpc("connect_set_consent",{p_business:business.id,p_user:userId,p_opted_in:body.optedIn}));
       return accessJson({ok:true});
     }
     if (actor==="customer" && userId && body.action==="push") {
@@ -90,12 +91,12 @@ export async function POST(req:NextRequest) {
         .eq("business_id",business.id).eq("user_id",userId).maybeSingle());
       if (!consent?.opted_in) throw new ConnectError(403,"Подписка не активна.");
       const row=checked(await admin.from("connect_campaign_deliveries").select("campaign_id,connect_campaigns!inner(id)")
-        .eq("user_id",userId).eq("business_id",business.id).eq("campaign_id",body.id)
+        .eq("user_id",userId).eq("business_id",business.id).eq("campaign_id",body.id).is("revoked_at",null)
         .is("connect_campaigns.cancelled_at",null).lte("connect_campaigns.available_at",new Date().toISOString()).maybeSingle());
       if (!row) throw new ConnectError(404,"Уведомление не найдено.");
       const field=body.event==="click"?"clicked_at":"read_at";
       checked(await admin.from("connect_campaign_deliveries").update({[field]:new Date().toISOString()})
-        .eq("business_id",business.id).eq("user_id",userId).eq("campaign_id",body.id).is(field,null).select("campaign_id"));
+        .eq("business_id",business.id).eq("user_id",userId).eq("campaign_id",body.id).is("revoked_at",null).is(field,null).select("campaign_id"));
       return accessJson({ok:true});
     }
     if (actor!=="business") throw new ConnectError(403,"Нет доступа к управлению рассылками.");
@@ -109,6 +110,11 @@ export async function POST(req:NextRequest) {
     if (body.action!=="create" || !title || title.length>120 || !text || text.length>4000
       || !Number.isInteger(body.segment) || body.segment<0 || body.segment>5
       || typeof body.operationId!=="string" || !uuid.test(body.operationId)) throw new ConnectError(400,"Проверьте поля рассылки.");
+    if (typeof body.draft !== "boolean"
+      || (body.draftId != null && (typeof body.draftId !== "string" || !uuid.test(body.draftId)))
+      || (body.revision != null && (typeof body.revision !== "string" || !uuid.test(body.revision)))) {
+      throw new ConnectError(400,"Проверьте номер версии черновика.");
+    }
     let reference: { id?:string;name:string;image_url?:string;category?:string;kind?:string } | null=null;
     const category=typeof body.category==="string"?body.category.trim():"";
     if(category.length>120 || (category && body.product)) throw new ConnectError(400,"Выберите товар или категорию.");
@@ -136,10 +142,13 @@ export async function POST(req:NextRequest) {
       }
       reference={name:reference?.name ?? "Фото рассылки",...reference,image_url:image.toString(),kind:reference?.id || reference?.category ? undefined : "image"};
     }
-    const time=body.draft ? null : body.availableAt ? Date.parse(body.availableAt) : Date.now();
-    if (time!==null && !Number.isFinite(time)) throw new ConnectError(400,"Проверьте дату отправки.");
+    const planned=body.availableAt ? Date.parse(body.availableAt) : null;
+    if (planned!==null && !Number.isFinite(planned)) throw new ConnectError(400,"Проверьте дату отправки.");
     const id=checked(await admin.rpc("connect_create_campaign",{p_business:business.id,p_operation:body.operationId,p_title:title,
-      p_body:text,p_segment:body.segment,p_product:reference?.id ?? null,p_category:category||null,p_reference:reference,p_available:time===null?null:new Date(time).toISOString()}));
+      p_body:text,p_segment:body.segment,p_product:reference?.id ?? null,p_category:category||null,p_reference:reference,
+      p_available:body.draft ? null : new Date(planned ?? Date.now()).toISOString(),
+      p_draft_id:body.draftId ?? null,p_revision:body.revision ?? null,
+      p_planned:planned===null ? null : new Date(planned).toISOString()}));
     return accessJson({id},201);
   } catch(error) {return fail(error);}
 }

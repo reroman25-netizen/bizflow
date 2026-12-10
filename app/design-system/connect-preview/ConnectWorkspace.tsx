@@ -28,7 +28,12 @@ const segments = ["Все подписчики", "Новые покупател�
 const filterHints = ["Отдельное согласие на рекламу", "Первый заказ за 30 дней", "Два заказа и более", "Последний заказ более 90 дней назад", "Товары и категории из заказов", "Положительный бонусный баланс"];
 const tabs = [{ id: "dialogs", title: "Диалоги", icon: MessageCircle }, { id: "campaigns", title: "Рассылки", icon: Megaphone }, { id: "audience", title: "Аудитория", icon: Users }] as const;
 const settings = ["TIYIN Connect", "Рассылки", "Уведомления", "Быстрые ответы", "TIYIN AI", "WhatsApp Business", "Instagram Direct"];
-const initialCampaigns: {id?:string;title:string;text:string;audience:string;status:string;stats:string}[] = [
+type CampaignReference = {id?:string;name?:string;image_url?:string;category?:string};
+type Campaign = {
+  id?:string; title:string; text:string; audience:string; status:string; stats:string;
+  segment?:number; reference?:CampaignReference; plannedAt?:string; revision?:string;
+};
+const initialCampaigns: Campaign[] = [
   { title: "Новая коллекция «Туман»", text: "Новые чашки уже на витрине.", audience: segments[0], status: "Отправлена", stats: "96 отправлено · 90 доставлено · 61 прочтение · 14 переходов" },
   { title: "Весенние подарки", text: "Подборка для постоянных покупателей.", audience: segments[2], status: "Черновик", stats: "" },
 ];
@@ -77,6 +82,8 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
   const [setting, setSetting] = useState(settings[0]);
   const [push, setPush] = useState(true);
   const [subscribed, setSubscribed] = useState(true);
+  const [consentBusy,setConsentBusy] = useState(false);
+  const consentVersion=useRef(0);
   const [passport, setPassport] = useState(false);
   const [passportDetails,setPassportDetails]=useState<{city?:string;category?:string}>({});
   const [businessName,setBusinessName] = useState(live ? "" : "Tamyr Studio");
@@ -86,6 +93,8 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
   const [catalog,setCatalog] = useState<{id:string;name:string}[]>([]);
   const [categories,setCategories] = useState<string[]>([]);
   const [campaignImage,setCampaignImage] = useState<File>();
+  const [savedCampaignImage,setSavedCampaignImage] = useState("");
+  const [editingDraft,setEditingDraft] = useState<Campaign>();
   const uploadedCampaign=useRef<{file:File;url:string}>();
   const [campaignProduct,setCampaignProduct] = useState("");
   const [stats,setStats] = useState<Record<string,number>>({});
@@ -104,7 +113,7 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
   const openingThread=useRef<Promise<{id:string}>>();
   const draftOperation = useRef("");
   const draftFile = useRef<{ file: File; id: string }>();
-  const campaignOperation = useRef("");
+  const campaignOperation = useRef<{key:string;id:string}>();
   const [replyId,setReplyId] = useState<number>();
   const sequence = useRef(5);
   const selected = threads.find(item => item.id === active) ?? searchThreads?.find(item=>item.id===active) ?? threads[0] ?? {id:"",name:"Диалог не выбран",initials:"·",snippet:"",time:"",tone:"gray",unread:0};
@@ -172,17 +181,21 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
           if (!disposed) setActive(opened.id);
         }
         if (view === "campaigns" || view === "audience" || view === "buyer") {
+          const requestedConsentVersion=consentVersion.current;
           const campaignData = await api("/campaigns");
           if (disposed) return;
           if (liveMode==="buyer") {
-            setSubscribed(Boolean(campaignData.subscribed));
-            setNotices(campaignData.campaigns ?? []);
+            if (requestedConsentVersion===consentVersion.current) {
+              setSubscribed(Boolean(campaignData.subscribed));
+              setNotices(campaignData.campaigns ?? []);
+            }
           } else {
             setCatalog(campaignData.products ?? []);
             setCategories(campaignData.categories ?? []);
             setStats(campaignData.segments ?? {});
-            setCampaigns((campaignData.campaigns ?? []).map((item:{id:string;title:string;body:string;segment:number;available_at:string|null;cancelled_at:string|null;counts:number[]}) => ({
+            setCampaigns((campaignData.campaigns ?? []).map((item:{id:string;title:string;body:string;segment:number;reference?:CampaignReference;planned_at?:string;edit_operation?:string;available_at:string|null;cancelled_at:string|null;counts:number[]}) => ({
               id:item.id,title:item.title,text:item.body,audience:segments[item.segment],
+              segment:item.segment,reference:item.reference,plannedAt:item.planned_at,revision:item.edit_operation,
               status:item.cancelled_at?"Отменена":!item.available_at?"Черновик":Date.parse(item.available_at)>Date.now()?"Запланирована":"Опубликована",
               stats:item.counts.length ? `Аудитория: ${item.counts[0]} · Доставлено: ${item.counts[1]} · Прочитано: ${item.counts[2]} · Переходы: ${item.counts[3]}` : "",
             })));
@@ -191,7 +204,6 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
         const snapshot = await api("");
         if (disposed) return;
         setBusinessName(snapshot.business.name);
-        setPassportDetails({city:snapshot.business.city,category:snapshot.business.category});
         setRegistered(snapshot.registered);
         setQuickReplies(snapshot.quickReplies ?? []);
         setThreads(snapshot.threads.map((thread:{ id:string; scope:string; name:string; snippet:string; unread:number;updatedAt:string }) => ({
@@ -302,6 +314,37 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
     setAttachment("");
   }
 
+  function startCampaign(item?:Campaign) {
+    setEditingDraft(item);
+    setCampaignTitle(item?.title ?? "");
+    setCampaignText(item?.text ?? "");
+    setSegment(item?.segment ?? (item ? Math.max(0,segments.indexOf(item.audience)) : segment));
+    const ref=item?.reference;
+    setCampaignProduct(ref?.id ?? (ref?.category ? "category:"+ref.category : ""));
+    setCampaignMedia("");
+    setCampaignImage(undefined);
+    setSavedCampaignImage(ref?.image_url ?? "");
+    uploadedCampaign.current=undefined;
+    campaignOperation.current=undefined;
+    const date=item?.plannedAt ? new Date(item.plannedAt) : null;
+    setWhen(date ? new Date(date.valueOf()-date.getTimezoneOffset()*60000).toISOString().slice(0,16) : "");
+    setCampaignPreview(false);
+    setComposer(true);
+  }
+
+  async function togglePassport() {
+    if (passport) {
+      setPassport(false);
+      setPassportDetails({});
+      return;
+    }
+    try {
+      const result=await api("",{query:{passport:"true"}});
+      setPassportDetails(result.passport);
+      setPassport(true);
+    } catch(error) { report(error); }
+  }
+
   async function addCampaign(status: string) {
     if (!campaignTitle.trim() || !campaignText.trim()) return;
     if (live) {
@@ -314,13 +357,16 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
           if(image.error||!image.url||image.mediaType!=="image")throw Error(image.error||"Выберите фотографию.");
           uploadedCampaign.current={file:campaignImage,url:image.url};
         }
-        campaignOperation.current ||= crypto.randomUUID();
-        await api("/campaigns",{body:{action:"create",title:campaignTitle,body:campaignText,segment,
+        const fields={action:"create",title:campaignTitle,body:campaignText,segment,
+          draftId:editingDraft?.id,revision:editingDraft?.revision,
           product:campaignProduct.startsWith("category:") ? undefined : campaignProduct||undefined,
           category:campaignProduct.startsWith("category:") ? campaignProduct.slice(9) : undefined,
-          imageUrl:campaignImage?uploadedCampaign.current?.url:undefined,
-          draft:status==="Черновик",availableAt:when ? new Date(when).toISOString():undefined,operationId:campaignOperation.current}});
-        campaignOperation.current="";
+          imageUrl:campaignImage ? uploadedCampaign.current?.url : savedCampaignImage || undefined,
+          draft:status==="Черновик",availableAt:when ? new Date(when).toISOString():undefined};
+        const key=JSON.stringify(fields);
+        if(campaignOperation.current?.key!==key)campaignOperation.current={key,id:crypto.randomUUID()};
+        await api("/campaigns",{body:{...fields,operationId:campaignOperation.current.id}});
+        campaignOperation.current=undefined;
         setToast("Рассылка сохранена");
         setComposer(false);
         setCampaignPreview(false);
@@ -329,7 +375,7 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
       finally{setBusy(false);}
       return;
     }
-    setCampaigns(items => [{ title: campaignTitle, text: campaignText, audience: segments[segment], status, stats: when && status === "Запланирована" ? when.replace("T", " · ") : "" }, ...items]);
+    setCampaigns(items => [{ title: campaignTitle, text: campaignText, audience: segments[segment], status, stats: when && status === "Запланирована" ? when.replace("T", " · ") : "" }, ...items.filter(item=>item!==editingDraft)]);
     setToast(status === "Черновик" ? "Черновик сохранён" : "Действие записано в демо; рассылка не отправлена");
     setComposer(false);
     setCampaignPreview(false);
@@ -487,11 +533,12 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
         </div>{chat}
       </div>}
       {view === "campaigns" && <section className={styles.panel}>
-        <div className={styles.sectionHeader}><div><h2>Рассылки</h2><p>Внутри витрины и через Web Push по согласию.</p></div><button className="tb-primary" onClick={() => { setComposer(!composer); setCampaignPreview(false); }}>{composer ? "Закрыть" : "Создать рассылку"}</button></div>
+        <div className={styles.sectionHeader}><div><h2>Рассылки</h2><p>Внутри витрины и через Web Push по согласию.</p></div><button className="tb-primary" disabled={busy} onClick={() => { if(composer)setComposer(false);else startCampaign(); }}>{composer ? "Закрыть" : "Создать рассылку"}</button></div>
         {composer && <form className={styles.campaignForm} onSubmit={event => { event.preventDefault(); setCampaignPreview(true); }}>
-          {!campaignPreview ? <><label>Заголовок<input required value={campaignTitle} onChange={event => setCampaignTitle(event.target.value)} /></label><label>Текст<textarea required value={campaignText} onChange={event => setCampaignText(event.target.value)} /></label><label>Аудитория<select value={segment} onChange={event => setSegment(Number(event.target.value))}>{segments.map((name, index) => <option key={name} value={index}>{name}</option>)}</select></label>{live ? <label>Товар или категория<select value={campaignProduct} required={segment===4} onChange={event=>setCampaignProduct(event.target.value)}><option value="">Без вложения</option>{categories.map(name=><option value={"category:"+name} key={name}>Категория · {name}</option>)}{catalog.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label> : <label>Вложение<select value={campaignMedia} onChange={event => setCampaignMedia(event.target.value)}><option value="">Без вложения</option><option>Фото коллекции</option><option>Товар «Чашка Туман»</option><option>Категория «Керамика»</option><option>Акция выходного дня</option></select></label>}{live && <label>Фото рассылки<input type="file" accept="image/*" onChange={event=>setCampaignImage(event.target.files?.[0])} /></label>}<label>Время отправки<input type="datetime-local" value={when} onChange={event => setWhen(event.target.value)} /></label><button className="tb-primary" type="submit">Предпросмотр</button></> : <><div className={styles.draftCard}><strong>{campaignTitle}</strong><p>{campaignText}</p>{campaignImage && <p>{campaignImage.name}</p>}{campaignMedia && <p><Image size={16} /> {campaignMedia}</p>}<small>{segments[segment]}{when && " · " + when.replace("T", " ")}</small></div><div className={styles.actions}><button type="button" onClick={() => setCampaignPreview(false)}>Редактировать</button><button type="button" onClick={() => addCampaign("Черновик")}>Сохранить черновик</button><button className="tb-primary" type="button" onClick={() => addCampaign(when ? "Запланирована" : "В очереди")}>{when ? "Запланировать" : live ? "Опубликовать" : "Отправить в демо"}</button></div></>}
+          {!campaignPreview ? <><label>Заголовок<input required value={campaignTitle} onChange={event => setCampaignTitle(event.target.value)} /></label><label>Текст<textarea required value={campaignText} onChange={event => setCampaignText(event.target.value)} /></label><label>Аудитория<select value={segment} onChange={event => setSegment(Number(event.target.value))}>{segments.map((name, index) => <option key={name} value={index}>{name}</option>)}</select></label>{live ? <label>Товар или категория<select value={campaignProduct} required={segment===4} onChange={event=>setCampaignProduct(event.target.value)}><option value="">Без вложения</option>{categories.map(name=><option value={"category:"+name} key={name}>Категория · {name}</option>)}{catalog.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}</select></label> : <label>Вложение<select value={campaignMedia} onChange={event => setCampaignMedia(event.target.value)}><option value="">Без вложения</option><option>Фото коллекции</option><option>Товар «Чашка Туман»</option><option>Категория «Керамика»</option><option>Акция выходного дня</option></select></label>}{live && <label>Фото рассылки<input type="file" accept="image/*" onChange={event=>setCampaignImage(event.target.files?.[0])} /></label>}{live && savedCampaignImage && !campaignImage && <div className={styles.actions}><span>Фото сохранено</span><button type="button" onClick={()=>setSavedCampaignImage("")}>Убрать фото</button></div>}<label>Время отправки<input type="datetime-local" value={when} onChange={event => setWhen(event.target.value)} /></label><button className="tb-primary" type="submit">Предпросмотр</button></> : <><div className={styles.draftCard}><strong>{campaignTitle}</strong><p>{campaignText}</p>{campaignImage && <p>{campaignImage.name}</p>}{!campaignImage && savedCampaignImage && <p>Сохранённое фото</p>}{campaignMedia && <p><Image size={16} /> {campaignMedia}</p>}<small>{segments[segment]}{when && " · " + when.replace("T", " ")}</small></div><div className={styles.actions}><button type="button" disabled={busy} onClick={() => setCampaignPreview(false)}>Редактировать</button><button type="button" disabled={busy} onClick={() => addCampaign("Черновик")}>Сохранить черновик</button><button className="tb-primary" type="button" disabled={busy} onClick={() => addCampaign(when ? "Запланирована" : "В очереди")}>{when ? "Запланировать" : live ? "Опубликовать" : "Отправить в демо"}</button></div></>}
         </form>}
-        {campaigns.map((item, index) => <article className={styles.dataRow} key={item.title + item.status + index}><span className="tb-icon"><Megaphone size={18} /></span><div className="tb-grow"><strong>{item.title}</strong><p>{item.audience}{item.stats && " · " + item.stats}</p></div><span className={styles.pill}>{item.status}</span>
+        {campaigns.map((item, index) => <article className={styles.dataRow} key={item.id ?? item.title + item.status + index}><span className="tb-icon"><Megaphone size={18} /></span><div className="tb-grow"><strong>{item.title}</strong><p>{item.audience}{item.stats && " · " + item.stats}</p></div><span className={styles.pill}>{item.status}</span>
+          {item.status==="Черновик" && <button type="button" className={styles.link} disabled={busy} onClick={()=>startCampaign(item)}>Редактировать</button>}
           {live && item.id && item.status==="Запланирована" && <button className={styles.link} onClick={async()=>{
             try{await api("/campaigns",{body:{action:"cancel",id:item.id}});setToast("Рассылка отменена");}catch(error){report(error);}
           }}>Отменить</button>}
@@ -499,7 +546,7 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
       </section>}
       {view === "audience" && <section className={styles.panel}><div className={styles.sectionHeader}><div><h2>Аудитория</h2><p>Сегменты из клиентской базы.</p></div><span className={styles.pill}>{live ? stats[0] ?? 0 : 128} подписчиков</span></div>
         {segments.map((name, index) => <button className={styles.dataRow} key={name} aria-pressed={segment === index} onClick={() => setSegment(index)}><span className="tb-icon"><Users size={19} /></span><span className="tb-grow"><strong>{name}</strong><span className={styles.caption}>{filterHints[index]}</span></span><span>{live ? stats[index] ?? (index === 4 ? "По товару" : 0) : [128, 24, 46, 18, 34, 29][index]}</span>{segment === index ? <Check size={17} /> : <ChevronRight size={17} />}</button>)}
-        <div className={styles.actions}><span className="tb-muted">{live ? "Аудитория с действующим согласием" : "154 зарегистрированы · 128 дали согласие · 96 доступны через Push"}</span><button className="tb-primary" onClick={() => { navigate("campaigns"); setComposer(true); setCampaignPreview(false); }}>Создать рассылку</button></div>
+        <div className={styles.actions}><span className="tb-muted">{live ? "Аудитория с действующим согласием" : "154 зарегистрированы · 128 дали согласие · 96 доступны через Push"}</span><button className="tb-primary" onClick={() => { navigate("campaigns"); startCampaign(); }}>Создать рассылку</button></div>
       </section>}
       {view === "settings" && <section className={styles.panel}><div className={styles.sectionHeader}><div><h2>Настройки связи</h2><p>Каналы, уведомления и быстрые ответы.</p></div></div>
         {settings.map((name, index) => <button key={name} className={styles.dataRow} aria-pressed={setting === name} onClick={() => setSetting(name)}><span className="tb-icon">{index === 2 ? <Bell size={18} /> : index === 4 ? <Bot size={18} /> : <MessageCircle size={18} />}</span><span className="tb-grow"><strong>{name}</strong></span><span className="tb-muted">{index >= 5 ? "Планируется" : ""}</span><ChevronRight size={16} /></button>)}
@@ -521,13 +568,20 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
         <section className={styles.panel}><h2>{businessName}</h2>
           {view==="operator" ? <>
             <p>Business ID · {liveId}</p>
-            <button type="button" className="tb-primary" aria-expanded={passport} onClick={()=>setPassport(!passport)}>Технический паспорт</button>
+            <button type="button" className="tb-primary" aria-expanded={passport} onClick={()=>void togglePassport()}>Технический паспорт</button>
             {passport && <dl className={styles.settingDetail}><dt>Город</dt><dd>{passportDetails.city || "—"}</dd><dt>Категория</dt><dd>{passportDetails.category || "—"}</dd></dl>}
           </> : <>
             {live.product && <button className="tb-primary" onClick={()=>setAttachment(live.product!.name)}>Спросить о товаре</button>}
-            {registered && <button className={styles.link} onClick={async()=>{
-              try{await api("/campaigns",{body:{action:"consent",optedIn:!subscribed}});setSubscribed(!subscribed);}
-              catch(error){report(error);}
+            {registered && <button className={styles.link} disabled={consentBusy} onClick={async()=>{
+              const optedIn=!subscribed;
+              setConsentBusy(true);
+              try {
+                await api("/campaigns",{body:{action:"consent",optedIn}});
+                consentVersion.current++;
+                setNotices([]);
+                setSubscribed(optedIn);
+              } catch(error) { report(error); }
+              finally { setConsentBusy(false); }
             }}>{subscribed?"Отписаться от рекламы":"Согласиться на рекламные рассылки"}</button>}
             {subscribed && <button className={styles.link} onClick={() => void enableBuyerPush()}>Подключить Web Push</button>}
             {subscribed && notices.map(item=><article className={styles.dataRow} key={item.campaign_id}>

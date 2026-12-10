@@ -84,6 +84,7 @@ async function run(){
         const keys=Object.keys(args);
         const result=await db.query(`select * from ${ident(name)}(${keys.map((k,i)=>ident(k)+" => $"+(i+1)).join(",")})`,keys.map(k=>args[k]));
         if(req.headers.prefer?.includes("count=exact"))res.setHeader("Content-Range",`0-${Math.max(0,result.rows.length-1)}/${result.rows.length}`);
+        if(name==="connect_set_consent")return send(null);
         return send(result.rows.length===1&&Object.keys(result.rows[0]).length===1&&name!=="connect_campaign_recipients"?Object.values(result.rows[0])[0]:result.rows);
       }
       const data=["POST","PATCH"].includes(req.method)?JSON.parse((await read()).toString()):{};

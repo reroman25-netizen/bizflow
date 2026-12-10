@@ -66,6 +66,13 @@ async function listThreads(ctx: ConnectAccess, search?:string) {
   });
 }
 
+async function auditSupport(ctx: ConnectAccess, event: "case_list" | "case_read" | "attachment_read" | "passport_read", thread?: string) {
+  if (ctx.actor !== "operator") return;
+  check(await ctx.admin.from("connect_support_audit").insert({
+    business_id:ctx.business.id,operator_id:ctx.userId,thread_id:thread ?? null,event,
+  }));
+}
+
 async function loadMessages(ctx: ConnectAccess, id: string, before?: string | null) {
   await requireConnectThread(ctx,id);
   let query = ctx.admin.from("connect_messages").select("id,sender,body,reply_to,reference,created_at")
@@ -82,6 +89,7 @@ async function loadMessages(ctx: ConnectAccess, id: string, before?: string | nu
   const files = ids.length ? await ctx.admin.from("connect_attachments").select("id,filename,content_type,message_id")
     .eq("business_id",ctx.business.id).eq("thread_id",id).in("message_id",ids) : {data:[],error:null};
   check(files);
+  await auditSupport(ctx,"case_read",id);
   return { messages:rows.map(row => ({ ...row, attachment:files.data?.find(file => file.message_id === row.id) })),
     peerReceived:Math.max(0,...(states.data ?? []).map(row => row.received_through ?? 0)),
     peerRead:Math.max(0,...(states.data ?? []).map(row => row.read_through ?? 0)),
@@ -129,6 +137,13 @@ export async function GET(req: NextRequest) {
     const ctx = await connectAccess(req,Object.fromEntries(params));
     const thread = params.get("thread");
     const attachment = params.get("attachment");
+    if (params.get("passport")==="true") {
+      if (ctx.actor!=="operator") throw new ConnectError(403,"Паспорт доступен операторам поддержки.");
+      const result=await ctx.admin.from("businesses").select("city,category").eq("id",ctx.business.id).single();
+      check(result);
+      await auditSupport(ctx,"passport_read");
+      return accessJson({passport:result.data});
+    }
     if (attachment && thread && uuid.test(attachment)) {
       await requireConnectThread(ctx,thread);
       const result = await ctx.admin.from("connect_attachments").select("object_path,filename")
@@ -138,6 +153,7 @@ export async function GET(req: NextRequest) {
       const signed = await ctx.admin.storage.from("tiyin-connect-private")
         .createSignedUrl(result.data.object_path,60,{ download:result.data.filename });
       check(signed);
+      await auditSupport(ctx,"attachment_read",thread);
       return accessJson({ url:signed.data?.signedUrl });
     }
     if (thread && params.get("cards")==="true") {
@@ -159,9 +175,10 @@ export async function GET(req: NextRequest) {
     const quick = ctx.actor === "business" ? await ctx.admin.from("connect_quick_replies").select("id,body")
       .eq("business_id",ctx.business.id).order("id").limit(40) : {data:[],error:null};
     check(quick);
-    return accessJson({ threads:await listThreads(ctx), quickReplies:quick.data, business:{
-      id:ctx.business.id,name:ctx.business.name,city:ctx.business.city,category:"category" in ctx.business ? ctx.business.category : undefined,
-    }, actor:ctx.actor, registered:Boolean(ctx.userId) });
+    const threads=await listThreads(ctx);
+    await auditSupport(ctx,"case_list");
+    return accessJson({threads,quickReplies:quick.data,business:{id:ctx.business.id,name:ctx.business.name},
+      actor:ctx.actor,registered:Boolean(ctx.userId)});
   } catch (error) { return handleError(error); }
 }
 

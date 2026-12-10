@@ -86,6 +86,21 @@ CREATE TABLE public.connect_marketing_consents (
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (business_id,user_id)
 );
+CREATE TABLE public.connect_support_audit (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  business_id uuid NOT NULL REFERENCES public.businesses(id),
+  operator_id uuid NOT NULL REFERENCES auth.users(id),
+  thread_id uuid,
+  event text NOT NULL CHECK (event IN ('case_list','case_read','attachment_read','passport_read')),
+  accessed_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (business_id,thread_id) REFERENCES public.connect_threads(business_id,id),
+  CHECK ((thread_id IS NULL) = (event IN ('case_list','passport_read')))
+);
+CREATE INDEX connect_support_audit_business_time ON public.connect_support_audit(business_id,accessed_at);
+ALTER TABLE public.connect_support_audit ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.connect_support_audit FROM PUBLIC,anon,authenticated,service_role;
+GRANT SELECT,INSERT ON public.connect_support_audit TO service_role;
+
 CREATE TABLE public.connect_campaigns (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   business_id uuid NOT NULL REFERENCES public.businesses(id),
@@ -94,6 +109,9 @@ CREATE TABLE public.connect_campaigns (
   segment integer NOT NULL CHECK (segment BETWEEN 0 AND 5),
   reference jsonb,
   available_at timestamptz,
+  planned_at timestamptz,
+  published_at timestamptz,
+  edit_operation uuid,
   cancelled_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (business_id,id)
@@ -105,6 +123,8 @@ CREATE TABLE public.connect_campaign_deliveries (
   delivered_at timestamptz,
   read_at timestamptz,
   clicked_at timestamptz,
+  revoked_at timestamptz,
+  push_started_at timestamptz,
   push_attempts integer NOT NULL DEFAULT 0 CHECK (push_attempts BETWEEN 0 AND 3),
   push_available_at timestamptz NOT NULL DEFAULT now(),
   push_claim uuid,
@@ -123,7 +143,7 @@ CREATE TABLE public.connect_push_subscriptions (
   PRIMARY KEY (business_id,user_id)
 );
 CREATE INDEX connect_campaign_push_ready ON public.connect_campaign_deliveries(push_available_at)
-  WHERE push_sent_at IS NULL AND push_attempts<3;
+  WHERE revoked_at IS NULL AND push_started_at IS NULL AND push_attempts<3;
 
 DO $$
 DECLARE tbl text;
@@ -232,14 +252,15 @@ REVOKE ALL ON FUNCTION public.connect_mark_read(uuid,uuid,text,bigint,boolean) F
 GRANT EXECUTE ON FUNCTION public.connect_mark_read(uuid,uuid,text,bigint,boolean) TO service_role;
 
 CREATE FUNCTION public.connect_campaign_overview(p_business uuid)
-RETURNS TABLE(id uuid,title text,body text,segment integer,available_at timestamptz,cancelled_at timestamptz,counts bigint[])
+RETURNS TABLE(id uuid,title text,body text,segment integer,reference jsonb,planned_at timestamptz,edit_operation uuid,
+  available_at timestamptz,cancelled_at timestamptz,counts bigint[])
 LANGUAGE sql STABLE SET search_path = '' AS $$
-  SELECT c.id,c.title,c.body,c.segment,c.available_at,c.cancelled_at,
+  SELECT c.id,c.title,c.body,c.segment,c.reference,c.planned_at,c.edit_operation,c.available_at,c.cancelled_at,
     ARRAY[count(d.campaign_id),count(d.delivered_at),count(d.read_at),count(d.clicked_at)]
   FROM (
     SELECT * FROM public.connect_campaigns WHERE business_id=p_business ORDER BY created_at DESC LIMIT 30
   ) c LEFT JOIN public.connect_campaign_deliveries d ON (d.business_id,d.campaign_id)=(c.business_id,c.id)
-  GROUP BY c.id,c.title,c.body,c.segment,c.available_at,c.cancelled_at,c.created_at
+  GROUP BY c.id,c.title,c.body,c.segment,c.reference,c.planned_at,c.edit_operation,c.available_at,c.cancelled_at,c.created_at
   ORDER BY c.created_at DESC;
 $$;
 REVOKE ALL ON FUNCTION public.connect_campaign_overview(uuid) FROM PUBLIC,anon,authenticated;
@@ -272,35 +293,73 @@ RETURNS TABLE (user_id uuid) LANGUAGE sql STABLE SET search_path = '' AS $$
 $$;
 
 CREATE FUNCTION public.connect_create_campaign(p_business uuid,p_operation uuid,p_title text,p_body text,
-  p_segment integer,p_product uuid,p_category text,p_reference jsonb,p_available timestamptz)
+  p_segment integer,p_product uuid,p_category text,p_reference jsonb,p_available timestamptz,
+  p_draft_id uuid DEFAULT NULL,p_revision uuid DEFAULT NULL,p_planned timestamptz DEFAULT NULL)
 RETURNS uuid LANGUAGE plpgsql SET search_path = '' AS $$
-DECLARE n integer;
+DECLARE
+  n integer;
+  v_id uuid := coalesce(p_draft_id,p_operation);
+  previous public.connect_campaigns%ROWTYPE;
 BEGIN
+  -- The same lock serializes publishing and consent withdrawal for this business.
   PERFORM 1 FROM public.businesses WHERE id=p_business FOR UPDATE;
-  IF EXISTS (SELECT 1 FROM public.connect_campaigns WHERE business_id=p_business AND id=p_operation) THEN
-    RETURN p_operation;
+  SELECT * INTO previous FROM public.connect_campaigns WHERE business_id=p_business AND id=v_id;
+  IF p_draft_id IS NOT NULL THEN
+    IF NOT FOUND THEN RAISE EXCEPTION 'connect_draft_missing'; END IF;
+    IF previous.edit_operation=p_operation THEN RETURN v_id; END IF;
+    IF previous.available_at IS NOT NULL OR previous.cancelled_at IS NOT NULL
+      OR previous.edit_operation IS DISTINCT FROM p_revision THEN
+      RAISE EXCEPTION 'connect_draft_conflict';
+    END IF;
+  ELSIF FOUND THEN RETURN v_id;
   END IF;
   IF p_available IS NOT NULL AND (
-    SELECT count(*) FROM public.connect_campaigns WHERE business_id=p_business AND available_at IS NOT NULL
-      AND cancelled_at IS NULL AND created_at > now()-interval '24 hours'
+    SELECT count(*) FROM public.connect_campaigns
+    WHERE business_id=p_business AND published_at>now()-interval '24 hours'
   )>=3 THEN RAISE EXCEPTION 'connect_campaign_rate_limit'; END IF;
-  INSERT INTO public.connect_campaigns(id,business_id,title,body,segment,reference,available_at)
-    VALUES(p_operation,p_business,p_title,p_body,p_segment,p_reference,p_available);
+  IF p_draft_id IS NULL THEN
+    INSERT INTO public.connect_campaigns(id,business_id,title,body,segment,reference,available_at,planned_at,published_at)
+      VALUES(v_id,p_business,p_title,p_body,p_segment,p_reference,p_available,p_planned,
+        CASE WHEN p_available IS NOT NULL THEN now() END);
+  ELSE
+    UPDATE public.connect_campaigns SET title=p_title,body=p_body,segment=p_segment,reference=p_reference,
+      available_at=p_available,planned_at=p_planned,edit_operation=p_operation,
+      published_at=CASE WHEN p_available IS NOT NULL THEN now() END
+      WHERE business_id=p_business AND id=v_id;
+  END IF;
   IF p_available IS NOT NULL THEN
     INSERT INTO public.connect_campaign_deliveries(business_id,campaign_id,user_id)
-      SELECT p_business,p_operation,r.user_id FROM public.connect_campaign_recipients(p_business,p_segment,p_product,p_category) r
+      SELECT p_business,v_id,r.user_id FROM public.connect_campaign_recipients(p_business,p_segment,p_product,p_category) r
       LIMIT 5001;
     GET DIAGNOSTICS n = ROW_COUNT;
     IF n=0 OR n>5000 THEN RAISE EXCEPTION 'connect_campaign_audience_limit'; END IF;
   END IF;
-  RETURN p_operation;
+  RETURN v_id;
 END;
 $$;
+
+CREATE FUNCTION public.connect_set_consent(p_business uuid,p_user uuid,p_opted_in boolean)
+RETURNS void LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  PERFORM 1 FROM public.businesses WHERE id=p_business FOR UPDATE;
+  INSERT INTO public.connect_marketing_consents(business_id,user_id,opted_in)
+    VALUES(p_business,p_user,p_opted_in)
+    ON CONFLICT (business_id,user_id) DO UPDATE SET opted_in=excluded.opted_in,updated_at=now()
+    WHERE public.connect_marketing_consents.opted_in IS DISTINCT FROM excluded.opted_in;
+  IF NOT p_opted_in THEN
+    UPDATE public.connect_campaign_deliveries SET revoked_at=now()
+    WHERE business_id=p_business AND user_id=p_user AND revoked_at IS NULL;
+  END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.connect_set_consent(uuid,uuid,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.connect_set_consent(uuid,uuid,boolean) TO service_role;
+
 REVOKE ALL ON FUNCTION public.connect_campaign_recipients(uuid,integer,uuid,text) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.connect_create_campaign(uuid,uuid,text,text,integer,uuid,text,jsonb,timestamptz)
+REVOKE ALL ON FUNCTION public.connect_create_campaign(uuid,uuid,text,text,integer,uuid,text,jsonb,timestamptz,uuid,uuid,timestamptz)
   FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.connect_campaign_recipients(uuid,integer,uuid,text) TO service_role;
-GRANT EXECUTE ON FUNCTION public.connect_create_campaign(uuid,uuid,text,text,integer,uuid,text,jsonb,timestamptz) TO service_role;
+GRANT EXECUTE ON FUNCTION public.connect_create_campaign(uuid,uuid,text,text,integer,uuid,text,jsonb,timestamptz,uuid,uuid,timestamptz) TO service_role;
 
 CREATE FUNCTION public.connect_claim_chat_push(p_limit integer)
 RETURNS TABLE(business_id uuid,thread_id uuid) LANGUAGE sql SET search_path = '' AS $$
@@ -326,7 +385,7 @@ LANGUAGE sql SET search_path = '' AS $$
       JOIN public.connect_marketing_consents consent ON consent.business_id=d.business_id AND consent.user_id=d.user_id
       JOIN public.connect_push_subscriptions sub ON sub.business_id=d.business_id AND sub.user_id=d.user_id
     WHERE c.available_at<=now() AND c.cancelled_at IS NULL AND consent.opted_in
-      AND d.push_sent_at IS NULL AND d.push_attempts<3 AND d.push_available_at<=now()
+      AND d.revoked_at IS NULL AND d.push_started_at IS NULL AND d.push_attempts<3 AND d.push_available_at<=now()
     ORDER BY d.push_available_at
     FOR UPDATE OF d SKIP LOCKED LIMIT least(greatest(p_limit,1),20)
   )
@@ -338,6 +397,32 @@ $$;
 REVOKE ALL ON FUNCTION public.connect_claim_push(integer) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.connect_claim_push(integer) TO service_role;
 
+CREATE FUNCTION public.connect_begin_push(p_business uuid,p_campaign uuid,p_user uuid,p_claim uuid,p_endpoint text)
+RETURNS boolean LANGUAGE plpgsql SET search_path = '' AS $$
+BEGIN
+  PERFORM 1 FROM public.businesses WHERE id=p_business AND is_active FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  -- Commit the reservation before touching the provider. A lost response must not cause a duplicate.
+  UPDATE public.connect_campaign_deliveries d SET push_started_at=now()
+  FROM public.connect_campaigns c, public.connect_marketing_consents consent, public.connect_push_subscriptions sub
+  WHERE (d.business_id,d.campaign_id,d.user_id)=(p_business,p_campaign,p_user)
+    AND d.push_claim=p_claim AND d.push_available_at>now() AND d.push_started_at IS NULL AND d.revoked_at IS NULL
+    AND (c.business_id,c.id)=(p_business,p_campaign) AND c.available_at<=now() AND c.cancelled_at IS NULL
+    AND (consent.business_id,consent.user_id)=(p_business,p_user) AND consent.opted_in
+    AND (sub.business_id,sub.user_id,sub.endpoint)=(p_business,p_user,p_endpoint);
+  RETURN FOUND;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.connect_begin_push(uuid,uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.connect_begin_push(uuid,uuid,uuid,uuid,text) TO service_role;
+
+DO $$
+BEGIN
+  IF NOT (SELECT relrowsecurity FROM pg_catalog.pg_class WHERE oid='storage.objects'::regclass) THEN
+    RAISE EXCEPTION 'Connect requires RLS on storage.objects';
+  END IF;
+END;
+$$;
 INSERT INTO storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
 VALUES ('tiyin-connect-private','tiyin-connect-private',false,10485760,
  ARRAY['image/jpeg','image/png','image/webp','image/gif','image/avif','video/mp4','video/webm','video/quicktime','application/pdf','audio/ogg','audio/webm'])

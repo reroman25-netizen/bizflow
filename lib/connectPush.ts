@@ -25,13 +25,16 @@ export async function runConnectPushTick() {
   if (claims.error) throw claims.error;
   return Promise.allSettled((claims.data ?? []).map(async (claim:{business_id:string;campaign_id:string;user_id:string;push_claim:string})=>{
     const {business_id:business,campaign_id:campaign,user_id:user,push_claim:lease}=claim;
-    const [consent,record,subscription,store]=await Promise.all([
-      admin.from("connect_marketing_consents").select("opted_in").eq("business_id",business).eq("user_id",user).maybeSingle(),
-      admin.from("connect_campaigns").select("id").eq("business_id",business).eq("id",campaign).is("cancelled_at",null).maybeSingle(),
+    const [subscription,store]=await Promise.all([
       admin.from("connect_push_subscriptions").select("endpoint,p256dh,auth").eq("business_id",business).eq("user_id",user).maybeSingle(),
-      admin.from("businesses").select("slug,name").eq("id",business).eq("is_active",true).maybeSingle(),
+      admin.from("businesses").select("slug").eq("id",business).eq("is_active",true).maybeSingle(),
     ]);
-    if (!consent.data?.opted_in || !record.data || !subscription.data || !store.data || !connectPushEndpoint(subscription.data.endpoint)) return;
+    if (subscription.error || store.error) throw subscription.error ?? store.error;
+    if (!subscription.data || !store.data || !connectPushEndpoint(subscription.data.endpoint)) return;
+    const started=await admin.rpc("connect_begin_push",{p_business:business,p_campaign:campaign,p_user:user,
+      p_claim:lease,p_endpoint:subscription.data.endpoint});
+    if (started.error) throw started.error;
+    if (!started.data) return;
     const result=await sendSingleWebPush(subscription.data,{
       // No personal or campaign text on lock screens. The storefront verifies subscription when opened.
       title:"Новое сообщение от магазина",body:"Откройте витрину, чтобы посмотреть уведомление.",
