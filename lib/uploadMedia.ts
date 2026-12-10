@@ -3,7 +3,7 @@ import { getSupabaseClient } from "@/lib/supabaseClient";
 import { businessMediaLimits } from "@/lib/businessMediaLimits";
 import { pwaLogoFormat } from "@/lib/pwaLogo";
 
-const BUCKET_NAME = "tiyin-media";
+import { storePublicStorefrontMedia, storefrontImageBucket } from "@/lib/storefrontMedia";
 const rasterExtensions: Record<string, string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
@@ -36,22 +36,16 @@ export async function uploadBusinessMedia(params: {
   }
   const ext = logo?.extension || rasterExtensions[file.type];
   const contentType = logo?.type || (file.type === "image/jpg" ? "image/jpeg" : file.type);
-  const uniqueName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const path = `${businessId}/${folder}/${uniqueName}`;
-
-  const supabase = getSupabaseClient();
-  const { error: uploadErr } = await supabase.storage
-    .from(BUCKET_NAME)
-    .upload(path, logoBytes ?? (file.type === contentType ? file : file.slice(0, file.size, contentType)), {
-      cacheControl: "3600",
-      upsert: false,
-      contentType,
-    });
-
-  if (uploadErr) {
-    return { error: folder === "logos" ? `Ошибка загрузки логотипа в хранилище. ${uploadErr.message}` : uploadErr.message };
+  const result = await storePublicStorefrontMedia(getSupabaseClient(), {
+    businessId,
+    target: { bucket: storefrontImageBucket, folder },
+    body: logoBytes ?? (file.type === contentType ? file : file.slice(0, file.size, contentType)),
+    extension: ext,
+    contentType,
+  });
+  if (result.error) {
+    const message = result.error.message;
+    return { error: folder === "logos" ? `Ошибка загрузки логотипа в хранилище. ${message}` : message };
   }
-
-  const { data } = supabase.storage.from(BUCKET_NAME).getPublicUrl(path);
-  return { url: data.publicUrl };
+  return { url: result.url };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import {
   Plus,
@@ -236,8 +236,24 @@ export function VisualStorefrontEditor({
       ? products
       : products.filter((p) => (p.category || "").trim() === selectedCat);
 
+  const slideUpload = useRef<AbortController | null>(null);
+
+  useEffect(() => () => slideUpload.current?.abort(), [business.id]);
+
+  const stopSlideUpload = () => {
+    slideUpload.current?.abort();
+    slideUpload.current = null;
+    setUploadingSlide(false);
+  };
+
+  const closeSlideModal = () => {
+    stopSlideUpload();
+    setSlideModalOpen(false);
+  };
+
   // ================= SLIDE HANDLERS =================
   const openNewSlideModal = () => {
+    stopSlideUpload();
     setEditingSlide(null);
     setSlideMediaUrl("");
     setSlideMediaType("image");
@@ -249,6 +265,7 @@ export function VisualStorefrontEditor({
   };
 
   const openEditSlideModal = (slide: BusinessSlide) => {
+    stopSlideUpload();
     setEditingSlide(slide);
     setSlideMediaUrl(slide.media_url);
     setSlideMediaType(slide.media_type === "video" ? "video" : "image");
@@ -262,11 +279,16 @@ export function VisualStorefrontEditor({
   const handleSlideFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.currentTarget.value = "";
     onError("");
+    slideUpload.current?.abort();
+    const controller = new AbortController();
+    slideUpload.current = controller;
     setUploadingSlide(true);
-    const res = await uploadSlideMedia({ businessId: business.id, file });
+    const res = await uploadSlideMedia({ businessId: business.id, file, signal: controller.signal });
+    if (controller.signal.aborted) return;
+    slideUpload.current = null;
     setUploadingSlide(false);
-    e.target.value = "";
     if (res.error || !res.url) {
       onError(res.error || "Ошибка загрузки файла для слайда.");
       return;
@@ -277,6 +299,7 @@ export function VisualStorefrontEditor({
 
   const handleSaveSlide = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingSlide || uploadingSlide) return;
     if (!slideMediaUrl.trim()) {
       onError("Загрузите фото или короткое видео (10–15 сек) для слайда.");
       return;
@@ -296,6 +319,7 @@ export function VisualStorefrontEditor({
           link_category: slideLinkCat.trim(),
         })
         .eq("id", editingSlide.id)
+        .eq("business_id", business.id)
         .select()
         .single();
 
@@ -309,7 +333,7 @@ export function VisualStorefrontEditor({
           prev.map((s) => (s.id === editingSlide.id ? (data as BusinessSlide) : s))
         );
       }
-      setSlideModalOpen(false);
+      closeSlideModal();
       onNotice("Слайд обновлён!");
     } else {
       const { data, error } = await supabase
@@ -336,18 +360,21 @@ export function VisualStorefrontEditor({
       if (data) {
         setSlides((prev) => [...prev, data as BusinessSlide]);
       }
-      setSlideModalOpen(false);
+      closeSlideModal();
       onNotice("Слайд добавлен на витрину!");
     }
   };
 
   const handleDeleteSlide = async (id: string) => {
     const supabase = getSupabaseClient();
-    const { error } = await supabase.from("business_slides").delete().eq("id", id);
-    if (!error) {
+    const { data, error } = await supabase.from("business_slides")
+      .delete().eq("id", id).eq("business_id", business.id).select("id").single();
+    if (!error && data) {
       setSlides((prev) => prev.filter((s) => s.id !== id));
-      setSlideModalOpen(false);
+      closeSlideModal();
       onNotice("Слайд удалён.");
+    } else {
+      onError("Не удалось удалить слайд. Обновите редактор и повторите попытку.");
     }
   };
 
@@ -1302,7 +1329,7 @@ export function VisualStorefrontEditor({
       {/* ==================== MODAL 1: ADD / EDIT SLIDE ==================== */}
       {slideModalOpen && (
         <div
-          onClick={() => setSlideModalOpen(false)}
+          onClick={closeSlideModal}
           className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
@@ -1315,7 +1342,7 @@ export function VisualStorefrontEditor({
               </h2>
               <button
                 type="button"
-                onClick={() => setSlideModalOpen(false)}
+                onClick={closeSlideModal}
                 className="p-1.5 text-slate-400 hover:text-slate-700"
               >
                 <X className="w-5 h-5" />
@@ -1369,7 +1396,7 @@ export function VisualStorefrontEditor({
                     </span>
                     <input
                       type="file"
-                      accept="image/*,video/mp4,video/webm,video/quicktime"
+                      accept="image/*,video/mp4,video/webm,video/quicktime,video/3gpp,.heic,.heif,.mov,.m4v"
                       onChange={handleSlideFileChange}
                       disabled={uploadingSlide}
                       className="hidden"
@@ -1379,6 +1406,7 @@ export function VisualStorefrontEditor({
                     <button
                       type="button"
                       onClick={() => {
+                        stopSlideUpload();
                         setSlideMediaUrl("");
                         setSlideMediaType("image");
                       }}
@@ -1458,6 +1486,7 @@ export function VisualStorefrontEditor({
                 <button
                   type="button"
                   onClick={() => handleDeleteSlide(editingSlide.id)}
+                  disabled={savingSlide || uploadingSlide}
                   className="px-3.5 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-600 text-xs font-semibold inline-flex items-center gap-1.5"
                 >
                   <Trash2 className="w-4 h-4" />
