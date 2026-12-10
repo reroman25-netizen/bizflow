@@ -1,0 +1,40 @@
+import { notFound } from "next/navigation";
+import Dashboard from "@/app/dashboard/Dashboard";
+import type { BusinessPreviewData } from "@/app/dashboard/Dashboard";
+
+export default function BusinessPreview({ searchParams }: { searchParams: { state?: string } }) {
+  if (process.env.NODE_ENV !== "development") notFound();
+  const business = {
+    id: "demo-business", owner_id: "demo-owner", slug: "tamyr-demo", name: "Tamyr Studio",
+    city: "Алматы", category: "Керамика и декор", tagline: "Керамика ручной работы",
+    services_description: "", address: "пр. Абая, 44", working_hours: "10:00 – 19:00",
+    phone: "+7 000 000 00 00", whatsapp: "", telegram: "", is_active: true,
+    delivery_enabled: true, delivery_api_enabled: true, delivery_fixed_price: 1500,
+    delivery_pricing_mode: "fixed", delivery_free_from: 20000, plan_tier: "pro",
+    paid_until: "2099-01-01", kaspi_pay_link: "https://example.com/pay",
+  } satisfies BusinessPreviewData["business"];
+  const product = { id: "demo-product", business_id: business.id, name: "Чашка «Туман»", price: 6900, description: "", category: "Керамика", is_available: true };
+  const examples = [
+    { id: "demo-order-1", order_code: "DEMO-1048", status: "new", payment_status: "pending_review", total_price: 18500 },
+    { id: "demo-order-2", order_code: "DEMO-1047", status: "in_progress", payment_status: "paid", total_price: 24900 },
+    { id: "demo-order-3", order_code: "DEMO-1046", status: "done", payment_status: "paid", total_price: 9600 },
+  ] as const;
+  const receipt = "data:image/svg+xml," + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="white"/><g font-family="sans-serif" fill="#101114"><text x="24" y="40" font-size="16">Демонстрационный чек</text><text x="24" y="74" font-size="13">DEMO-1048 · Tamyr Studio</text><path d="M24 96H296" stroke="#eeeef0"/><text x="24" y="132" font-size="20">18 500 ₸</text></g></svg>',
+  );
+  const orders: BusinessPreviewData["orders"] = examples.map((order, index) => ({
+    ...order,
+    business_id: business.id, client_name: "Клиент " + (index + 1), client_phone: "+7 000 000 00 00",
+    comment: "", items: [{ productId: product.id, name: product.name, price: product.price, quantity: 1 }],
+    receipt_url: index === 0 ? receipt : undefined, payment_method: "kaspi", source: "web", created_at: new Date(Date.now() - index * 864e5).toISOString(),
+  }));
+  const traffic = {
+    links: [{ id: "demo-link", label: "Instagram", code: "demo-instagram", created_at: new Date().toISOString() }],
+    totalVisits: 54, directCount: 13, qrCount: 9, customCounts: { "demo-instagram": 32 },
+  };
+  const creating = searchParams.state === "create";
+  return <Dashboard key={creating ? "create" : "business"} preview={{ business: creating ? null : business, orders, traffic, products: [product], clients: orders.map(order => ({
+    id: order.id, business_id: business.id, name: order.client_name, phone: order.client_phone,
+    orders_count: 1, total_spent: order.total_price, last_order_at: order.created_at,
+  })) }} />;
+}

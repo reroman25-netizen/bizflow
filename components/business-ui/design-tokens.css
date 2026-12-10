@@ -1,0 +1,104 @@
+.tiyin-business{--ink:#101114;--bg:#F4F5F7;--surface:#fff;--muted:#626873;--accent:#168BFF;--line:#eeeef0;--r:16px;--gap:12px;font-family:Onest,system-ui,sans-serif;color:var(--ink);background:var(--bg);font-size:14px;line-height:1.45;box-sizing:border-box}.tiyin-business *{box-sizing:border-box}.tiyin-business :where(button,input):not(:where(.tb-native-editor *)){font-family:inherit}.tb-card{background:var(--surface);border-radius:var(--r);padding:12px;display:grid;gap:12px}.tb-row{display:flex;align-items:center;gap:10px}.tb-grow{flex:1;min-width:0}.tb-muted{color:var(--muted);font-size:12px}.tb-icon{width:36px;height:36px;border-radius:10px;background:#F1F2F4;display:grid;place-items:center;flex:none}.tb-icon svg,.tb-row>svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.tb-link{width:100%;border:0;background:none;color:inherit;text-align:left;cursor:pointer;padding:12px 0}.tb-link+.tb-link{border-top:1px solid var(--line)}.tb-primary{background:var(--ink);color:white;border:0;border-radius:12px;padding:12px 16px;cursor:pointer}.tb-hero{background:var(--ink);color:white;padding:16px;border-radius:20px;display:grid;gap:12px}.tb-hero .tb-muted{color:#b0b0b7}.tb-amount{font-size:28px;font-weight:650;letter-spacing:-.6px;font-variant-numeric:tabular-nums}.tb-metrics{display:flex;gap:12px;flex-wrap:wrap}.tb-metrics>span{display:flex;gap:5px;align-items:baseline}.tb-hero .tb-metrics>span{flex:1;display:grid;gap:2px}.tb-nav{display:flex;justify-content:space-around;background:white;padding:10px 4px max(10px,env(safe-area-inset-bottom));border-radius:16px;gap:4px}.tb-nav button{border:0;background:none;color:var(--muted);font-size:11px;display:grid;justify-items:center;gap:4px;cursor:pointer}.tb-nav button[aria-current=page]{color:var(--ink);font-weight:650}.tb-nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7}.tb-period{display:flex;background:#303137;border-radius:9px;padding:2px;gap:2px}.tb-period button{border:0;background:none;color:#ddd;font-size:11px;padding:5px 8px;border-radius:7px;cursor:pointer}.tb-period button[aria-pressed=true]{background:white;color:var(--ink)}.tb-stack{display:grid;gap:12px}.tb-grid{display:grid;gap:12px}.tb-title{font-size:22px;font-weight:650;margin:0}.tb-section{font-size:14px;font-weight:600;margin:4px 0 0}.tb-field{display:grid;gap:5px}.tb-field input{width:100%;border:1px solid #dadddf;border-radius:10px;padding:10px;background:white;color:var(--ink)}.tiyin-business :focus-visible:not(.tb-native-editor *){outline:2px solid var(--accent);outline-offset:3px}.tb-bar{height:4px;background:#eee;border-radius:8px;flex:1;overflow:hidden}.tb-bar i{display:block;background:#303137;height:100%;border-radius:8px}@media(min-width:800px){.tb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(prefers-reduced-motion:no-preference){.tb-link,.tb-primary{transition:opacity .15s}.tb-link:hover,.tb-primary:hover{opacity:.8}}
+
+.tiyin-business {
+  --tb-font: var(--font-onest), Onest, system-ui, sans-serif;
+  --tb-control-line: #dadddf;
+  --tb-icon-bg: #f1f2f4;
+  font-family: var(--tb-font);
+}
+.tiyin-business .tb-card { min-width: 0; }
+.tiyin-business .tb-link { min-height: 48px; }
+.tiyin-business .tb-chevron { width: 16px; color: var(--muted); flex: none; }
+.tiyin-business .tb-hero .tb-muted { color: #bcbcc5; }
+.tiyin-business .tb-summary-metrics { border-top: 1px solid #343438; padding-top: 12px; }
+.tiyin-business .tb-period { flex-wrap: wrap; justify-content: end; }
+.tiyin-business .tb-period button { min-height: 32px; }
+.tiyin-business .tb-menu { gap: 0; }
+.tiyin-business .tb-menu > .tb-link:first-child { padding-top: 0; }
+.tiyin-business .tb-menu > .tb-link:last-child { padding-bottom: 0; }
+.tiyin-business .tb-nav { border-radius: 0; }
+.tiyin-business .tb-nav button { min-height: 44px; min-width: 0; }
+.tiyin-business .tb-nav button svg { width: 20px; height: 20px; }
+.tiyin-business .tb-mobile-header { padding-top: env(safe-area-inset-top); min-height: calc(56px + env(safe-area-inset-top)); }
+.tiyin-business .tb-content { min-width: 0; }
+.tiyin-business .tb-content :where(h1):not(.tb-native-editor *) {
+  font-size: 22px;
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -.025em;
+  color: var(--ink);
+}
+.tiyin-business .tb-content :where(h2):not(.tb-native-editor *) { font-size: 14px; font-weight: 650; }
+.tiyin-business .tb-content :where(.text-slate-400,.text-slate-500,.text-slate-600,[class*="text-[#86868B]"]):not(.tb-native-editor *) { color: var(--muted); }
+.tiyin-business .tb-content :where(div,section,form)[class*="bg-white"][class*="rounded"]:not(.tb-native-editor *) {
+  border-radius: var(--r);
+  box-shadow: none;
+}
+.tiyin-business .tb-content :where(input:not([type="checkbox"],[type="radio"],[type="file"],[type="color"]),select,textarea):not(.tb-native-editor *) {
+  max-width: 100%; min-width: 0; border-color: var(--tb-control-line); border-radius: 10px;
+}
+.tiyin-business .tb-content :where(button[type="submit"]):not(.tb-native-editor *) { border-radius: 12px; }
+.tiyin-business aside nav svg, .tiyin-business .tb-link svg { stroke-width: 1.7; }
+.tiyin-business .tb-native-editor { font-size: 16px; line-height: 1.5; }
+.tiyin-business .tb-subpage[hidden] { display: none; }
+.tiyin-business .tb-preview-label { color: var(--muted); font-size: 12px; margin-bottom: 12px; }
+.tiyin-business .tb-setting-header { margin-bottom: 12px; }
+@media (max-width: 767px) {
+  .tiyin-business .tb-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .tiyin-business .tb-content { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tiyin-business .tiyin-press, .tiyin-business .tb-link, .tiyin-business .tb-primary {
+    transition: none;
+  }
+  .tiyin-business .tiyin-press:active { transform: none; }
+}
+.tiyin-business [hidden]:not(.tb-native-editor *) { display: none !important; }
+
+.tiyin-business.tb-page-center {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.tiyin-business .tb-panel,
+.tiyin-business .tb-table-panel {
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+}
+.tiyin-business .tb-panel { padding: 16px; }
+.tiyin-business .tb-panel.tb-flush { padding: 0; }
+.tiyin-business .tb-table-panel { max-width: 100%; overflow-x: auto; }
+.tiyin-business .tb-table thead { background: var(--tb-icon-bg); color: var(--muted); }
+.tiyin-business .tb-table th,
+.tiyin-business .tb-table td { padding: 12px; }
+.tiyin-business .tb-table tbody { font-variant-numeric: tabular-nums; }
+.tiyin-business .tb-hero :is(h1, h2, h3) { color: #fff; }
+.tiyin-business .tb-hero-inline { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.tiyin-business .tb-dialog {
+  max-height: calc(100dvh - 16px - env(safe-area-inset-top));
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 20px 20px 0 0;
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+  box-shadow: 0 12px 36px rgb(16 17 20 / .16);
+}
+.tiyin-business .tb-dialog :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  border-radius: 10px;
+  border-color: var(--tb-control-line);
+}
+.tiyin-business .tb-segments { padding: 4px; gap: 4px; background: var(--tb-icon-bg); border-radius: 12px; }
+.tiyin-business .tb-segments button { min-height: 40px; border-radius: 10px; box-shadow: none; }
+.tiyin-business .tb-segments button[aria-pressed="true"] { color: var(--ink); background: var(--surface); }
+.tiyin-business .tb-sidebar-nav button[aria-current="page"] { background: var(--ink); color: white; }
+.tiyin-business .tb-module-nav button { min-height: 44px; }
+.tiyin-business .tb-module-nav button[aria-current="page"] { background: var(--tb-icon-bg); }
+.tiyin-business .tb-order-tools :is(details, select) { border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+@media (min-width: 640px) {
+  .tiyin-business .tb-dialog { border-radius: 20px; max-height: 90dvh; }
+}

@@ -39,6 +39,7 @@ interface TiyinAiCenterProps {
   accessToken: string;
   business: Business;
   orders: Order[];
+  preview?: boolean;
 }
 
 type SubTab = "dialogs" | "settings" | "subscription";
@@ -64,9 +65,9 @@ const REQ_STATUS_LABEL: Record<string, { label: string; className: string }> = {
   rejected: { label: "Отклонена", className: "bg-slate-100 text-slate-500" },
 };
 
-export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterProps) {
+export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinAiCenterProps) {
   const [subTab, setSubTab] = useState<SubTab>("dialogs");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!preview);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
@@ -83,7 +84,11 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
     owner_telegram_chat_id: "",
   });
 
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>(() => preview ? [{
+    id: "demo-conversation", business_id: business.id, channel: "web", external_user_id: "demo-client",
+    client_name: "Клиент 1", client_phone: "", summary: "Уточнение по товару", tag: "consultation", ai_paused: false,
+    last_message_at: orders[0]?.created_at ?? "", created_at: orders[0]?.created_at ?? "",
+  }] : []);
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
@@ -100,6 +105,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
 
   const loadCenter = useCallback(
     async (silent = false) => {
+      if (preview) return;
       if (silent) setRefreshing(true);
       else setLoading(true);
 
@@ -125,7 +131,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
         setRefreshing(false);
       }
     },
-    [accessToken]
+    [accessToken, preview]
   );
 
   useEffect(() => {
@@ -155,13 +161,20 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
     [accessToken]
   );
 
+  const previewDate = preview ? orders[0]?.created_at ?? "" : "";
   useEffect(() => {
-    if (selectedConvId && accessToken) {
+    if (preview && selectedConvId) {
+      setMessages([{
+        id: "demo-message", conversation_id: selectedConvId, business_id: business.id,
+        sender: "client", content: "Здравствуйте! Чашка «Туман» в наличии?",
+        created_at: previewDate,
+      }]);
+    } else if (selectedConvId && accessToken) {
       loadMessages(selectedConvId);
     } else {
       setMessages([]);
     }
-  }, [selectedConvId, accessToken, loadMessages]);
+  }, [selectedConvId, accessToken, loadMessages, preview, business.id, previewDate]);
 
   const showToast = (msg: string) => {
     setNotice(msg);
@@ -169,6 +182,10 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
   };
 
   const handleTogglePause = async (conv: Conversation) => {
+    if (preview) {
+      setConversations(current => current.map(item => item.id === conv.id ? { ...item, ai_paused: !item.ai_paused } : item));
+      return;
+    }
     const nextPaused = !conv.ai_paused;
     const res = await fetch("/api/dashboard/ai-center", {
       method: "PATCH",
@@ -278,7 +295,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
   return (
     <div className="space-y-5">
       {/* Dark Hero Card */}
-      <div className="bg-neutral-950 text-white rounded-3xl p-5 sm:p-6 shadow-sm space-y-5">
+      <div className="tb-hero">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
@@ -376,9 +393,10 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
       )}
 
       {/* Segmented Tabs */}
-      <div className="grid grid-cols-3 gap-1.5 bg-slate-200/70 p-1.5 rounded-2xl">
+      <div className="tb-segments grid grid-cols-3" role="group" aria-label="Разделы TIYIN AI">
         <button
           type="button"
+          aria-pressed={subTab === "dialogs"}
           onClick={() => setSubTab("dialogs")}
           className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
             subTab === "dialogs"
@@ -392,6 +410,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
 
         <button
           type="button"
+          aria-pressed={subTab === "settings"}
           onClick={() => setSubTab("settings")}
           className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
             subTab === "settings"
@@ -405,6 +424,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
 
         <button
           type="button"
+          aria-pressed={subTab === "subscription"}
           onClick={() => setSubTab("subscription")}
           className={`inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl text-xs sm:text-sm font-semibold transition ${
             subTab === "subscription"
@@ -423,7 +443,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
           <div
             className={`${
               mobileChatOpen ? "hidden lg:block" : "block"
-            } lg:col-span-5 bg-white rounded-3xl border border-slate-200/90 overflow-hidden shadow-sm`}
+            } lg:col-span-5 tb-panel tb-flush overflow-hidden shadow-sm`}
           >
             <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
               <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -498,7 +518,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
           <div
             className={`${
               mobileChatOpen ? "flex" : "hidden lg:flex"
-            } lg:col-span-7 bg-white rounded-3xl border border-slate-200/90 flex-col min-h-[440px] max-h-[560px] overflow-hidden shadow-sm`}
+            } lg:col-span-7 tb-panel tb-flush flex-col min-h-[440px] max-h-[560px] overflow-hidden shadow-sm`}
           >
             {selectedConv ? (
               <>
@@ -596,7 +616,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
       {/* SUBTAB 2: DAILY NOTES & TELEGRAM */}
       {subTab === "settings" && (
         <form onSubmit={handleSaveSettings} className="space-y-4 max-w-2xl">
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-3">
+          <div className="tb-panel space-y-3">
             <div className="flex items-start gap-2.5 text-xs text-slate-600 bg-slate-50 border border-slate-200/70 rounded-2xl p-3.5">
               <Lock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
               <span>
@@ -619,7 +639,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
             </div>
           </div>
 
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-sm space-y-3">
+          <div className="tb-panel space-y-3">
             <div className="flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center">
                 <Bell className="w-4 h-4" />
@@ -672,7 +692,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
       {/* SUBTAB 3: BASE (6 мес. 0 ₸ -> 990 ₸) & TIYIN AI AUTOPILOT (25 000 ₸) */}
       {subTab === "subscription" && (
         <div className="space-y-5">
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-5">
+          <div className="tb-panel space-y-5">
             <div>
               <h2 className="text-lg font-bold text-neutral-950">
                 Тарифы TIYIN OS и TIYIN AI
@@ -780,7 +800,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
 
             <form
               onSubmit={handleSubmitSubscription}
-              className="bg-neutral-950 text-white rounded-2xl p-5 space-y-4"
+              className="tb-hero"
             >
               <div>
                 <div className="text-xs text-neutral-400">
@@ -823,7 +843,7 @@ export function TiyinAiCenter({ accessToken, business, orders }: TiyinAiCenterPr
           </div>
 
           {subscriptionRequests.length > 0 && (
-            <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-sm space-y-3">
+            <div className="tb-panel space-y-3">
               <h3 className="font-bold text-sm text-neutral-950">История заявок</h3>
               <div className="divide-y divide-slate-100">
                 {subscriptionRequests.map((req) => {

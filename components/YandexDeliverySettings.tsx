@@ -29,6 +29,7 @@ import { formatKZT } from "@/lib/format";
 import { KZ_CITY_GEO_PRESETS, getCityGeoPreset } from "@/lib/kzGeo";
 
 interface YandexDeliverySettingsProps {
+  view?: "yandex" | "rates";
   accessToken: string;
   business: Business;
   onBusinessUpdate: (patch: Partial<Business>) => void;
@@ -38,6 +39,7 @@ interface YandexDeliverySettingsProps {
 }
 
 export function YandexDeliverySettings({
+  view,
   accessToken,
   business,
   onBusinessUpdate,
@@ -248,8 +250,8 @@ export function YandexDeliverySettings({
   return (
     <div className="space-y-4 max-w-2xl">
       <div>
-        <h1 className="text-2xl font-bold text-[#1D1D1F]">Настройка доставки</h1>
-        <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+        <h1 className="text-2xl font-bold text-[#1D1D1F]">{view === "rates" ? "Тарифы для покупателей" : view === "yandex" ? "Яндекс Доставка" : "Настройка доставки"}</h1>
+        <p hidden={Boolean(view)} className="text-xs sm:text-sm text-[#86868B] mt-0.5">
           Выберите платформу доставки для вашего бизнеса: свои курьеры в TIYIN Доставке или интеграция с Яндекс Доставкой
         </p>
       </div>
@@ -257,7 +259,7 @@ export function YandexDeliverySettings({
       {/* ================================================================= */}
       {/* OPTION 1: TIYIN ДОСТАВКА (STANDALONE PWA APP FOR OWN COURIERS)    */}
       {/* ================================================================= */}
-      <div className="rounded-[26px] bg-[#08090D] text-white p-5 sm:p-6 shadow-md space-y-4">
+      <div hidden={Boolean(view)} className="tb-hero">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3.5">
             <span className="w-12 h-12 rounded-2xl bg-[#34C759] text-white flex items-center justify-center shrink-0 shadow-sm">
@@ -307,7 +309,7 @@ export function YandexDeliverySettings({
       {/* OPTION 2: ЯНДЕКС ДОСТАВКА (SEPARATE CLEAN CARD)                   */}
       {/* ================================================================= */}
       <form onSubmit={handleSaveSettings} className="space-y-4">
-        <div className="bg-white rounded-[26px] border border-[#E5E5EA] p-5 shadow-xs space-y-4">
+        <div hidden={view === "rates"} className="tb-panel space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
               <span className="w-11 h-11 rounded-2xl bg-amber-400 text-neutral-950 font-extrabold text-base flex items-center justify-center shrink-0">
@@ -606,7 +608,7 @@ export function YandexDeliverySettings({
         {/* ================================================================= */}
         {/* OPTION 3: STOREFRONT DELIVERY PRICE DISPLAY (FOR CUSTOMERS)       */}
         {/* ================================================================= */}
-        <div className="bg-white rounded-[26px] border border-[#E5E5EA] p-5 shadow-xs space-y-4">
+        <div hidden={view === "yandex"} className="tb-panel space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
               <div className="font-bold text-sm sm:text-base text-[#1D1D1F]">
