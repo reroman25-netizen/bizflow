@@ -1,5 +1,7 @@
 "use client";
 
+import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
+
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -62,6 +64,7 @@ export default function AdminPage() {
 
   const [bundles, setBundles] = useState<AdminBusinessBundle[]>([]);
   const [requests, setRequests] = useState<AdminSubscriptionReq[]>([]);
+  const [supportOpen,setSupportOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [extendingId, setExtendingId] = useState<string | null>(null);
@@ -732,6 +735,8 @@ export default function AdminPage() {
             <div className="md:col-span-8 space-y-6">
               {current ? (
                 <>
+                  <button className="rounded-xl border px-4 py-2" type="button" onClick={()=>setSupportOpen(!supportOpen)}>{supportOpen ? "Закрыть поддержку" : "Открыть поддержку TIYIN"}</button>
+                  {supportOpen && token && <ConnectWorkspace key={current.business.id} live={{mode:"operator",businessId:current.business.id,accessToken:token}} />}
                   {/* Business profile */}
                   <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
                     <div className="flex items-center justify-between gap-3">

@@ -18,13 +18,13 @@ export async function GET(req: NextRequest) {
       .maybeSingle();
 
     return NextResponse.json({
-      ai_enabled: data ? Boolean(data.ai_enabled) : true,
+      ai_enabled: Boolean(data?.ai_enabled),
       status_label:
-        data?.status_label || "Подключен (настраивается администратором)",
+        data?.status_label || (data?.ai_enabled ? "Подключён" : "Не подключён"),
     });
   } catch {
     return NextResponse.json({
-      ai_enabled: true,
+      ai_enabled: false,
       status_label: "Настраивается администратором",
     });
   }

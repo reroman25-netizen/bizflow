@@ -1,5 +1,7 @@
 "use client";
 
+import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
+
 import { OrderRecoveryControls } from "@/components/OrderRecoveryControls";
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -97,8 +99,8 @@ import {
   extractDominantColorFromUrl,
 } from "@/lib/brandColor";
 
-type MainTab = "home" | "orders" | "ai" | "catalog" | "settings";
-type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share" | "account" | "billing";
+type MainTab = "home" | "orders" | "connect" | "ai" | "catalog" | "settings";
+type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share" | "account" | "billing" | "communications" | "ai";
 
 const SOURCE_LABELS: Record<string, { label: string; className: string }> = {
   web: { label: "Витрина", className: "bg-slate-100 text-slate-700" },
@@ -497,9 +499,12 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     if (typeof window !== "undefined") {
       setOrigin(preview ? "https://example.com" : window.location.origin);
       const urlTab = new URLSearchParams(window.location.search).get("tab");
-      const allowedTabs: MainTab[] = ["home", "orders", "ai", "catalog", "settings"];
+      const allowedTabs: MainTab[] = ["home", "orders", "connect", "ai", "catalog", "settings"];
       if (urlTab && allowedTabs.includes(urlTab as MainTab)) {
-        setActiveTab(urlTab as MainTab);
+        if (urlTab === "ai") {
+          setActiveTab("settings");
+          setSettingsSection("ai");
+        } else setActiveTab(urlTab as MainTab);
       }
     }
 
@@ -2333,7 +2338,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
       icon: <ShoppingBag className="w-5 h-5" />,
       badge: newOrdersCount > 0 ? newOrdersCount : undefined,
     },
-    { id: "ai", label: "TIYIN AI", icon: <Sparkles className="w-5 h-5" /> },
+    { id: "connect", label: "Связь", icon: <Bell className="w-5 h-5" /> },
     { id: "catalog", label: "Каталог", icon: <Package className="w-5 h-5" /> },
     { id: "settings", label: "Настройки", icon: <Settings className="w-5 h-5" /> },
   ];
@@ -2693,7 +2698,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 {homeServices.own && <Card><MenuRow icon={<Truck />} title="TIYIN Доставка" description="Диспетчерская и свои курьеры" href={preview ? "/design-system/business-preview/delivery" : "/delivery"} /></Card>}
                 {business.delivery_api_enabled && <Card><MenuRow icon={<Truck />} title="Яндекс Доставка" description="Управление подключением" onClick={() => { openSettings("delivery"); setDeliveryPanel("yandex"); }} /></Card>}
                 {visitStats.totalVisits > 0 && <Card><MenuRow icon={<BarChart3 />} title="Статистика витрины" description="Источники переходов" onClick={() => openSettings("share")} /></Card>}
-                {homeServices.ai && <Card><MenuRow icon={<Sparkles />} title="TIYIN AI" description="Диалоги и настройки ассистента" onClick={() => setActiveTab("ai")} /></Card>}
+                {homeServices.ai && <Card><MenuRow icon={<Sparkles />} title="TIYIN AI" description="Диалоги и настройки ассистента" onClick={() => openSettings("ai")} /></Card>}
               </div></>
             )}
 
@@ -3563,15 +3568,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           </div>
         )}
 
-        {/* TAB 3: TIYIN AI */}
-        {activeTab === "ai" && (
-          <TiyinAiCenter
-            accessToken={accessToken}
-            business={business}
-            orders={orders}
-            preview={Boolean(preview)}
-          />
+        {activeTab === "connect" && !preview && accessToken && (
+          <ConnectWorkspace key={business.id} live={{mode:"business",businessId:business.id,accessToken,onAI:()=>openSettings("ai"),onNotifications:()=>openSettings("account")}} />
         )}
+        {activeTab === "connect" && preview && <Link href="/design-system/connect-preview">Открыть предпросмотр TIYIN Connect</Link>}
 
         {activeTab === "catalog" && <>
           <div className="tb-card tb-menu mb-4">
@@ -3616,12 +3616,22 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   <MenuRow icon={<Truck />} title="Доставка" description="Свои курьеры, Яндекс и тарифы" onClick={() => openSettings("delivery")} />
                   <MenuRow icon={<Gift />} title="Лояльность" description="Кешбэк и бонусы клиентов" onClick={() => openSettings("cashback")} />
                   <MenuRow icon={<Phone />} title="Контакты" description="Телефон и социальные сети" onClick={() => openSettings("contacts")} />
+                  <MenuRow icon={<Bell />} title="Коммуникации" description="TIYIN Connect, рассылки и TIYIN AI" onClick={() => openSettings("communications")} />
                   <MenuRow icon={<ShieldCheck />} title="Уведомления и безопасность" description="Вход, устройства и документы" onClick={() => openSettings("account")} />
                   <MenuRow icon={<Receipt />} title="Тариф" description={getProPlanLabel(business.plan_tier)} onClick={() => openSettings("billing")} />
                 </div>
 
               </>
             )}
+
+            {settingsSection === "communications" && <section className="tb-card tb-menu">
+              <h1 className="tb-title">Коммуникации</h1>
+              <MenuRow icon={<Bell />} title="TIYIN Connect" description="Диалоги, рассылки, аудитория и быстрые ответы" onClick={() => setActiveTab("connect")} />
+              <MenuRow icon={<Sparkles />} title="TIYIN AI" description="Текущие диалоги, уведомления и подписка" onClick={() => openSettings("ai")} />
+              <MenuRow icon={<Settings />} title="Уведомления" onClick={() => openSettings("account")} />
+              <p className="tb-muted">WhatsApp Business и Instagram Direct · планируются</p>
+            </section>}
+            {settingsSection === "ai" && <TiyinAiCenter accessToken={accessToken} business={business} orders={orders} preview={Boolean(preview)} />}
 
             {settingsSection === "billing" && <>
               <h1 className="tb-title">Тариф</h1>
@@ -3681,7 +3691,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     </span>
                     <button
                       type="button"
-                      onClick={() => setActiveTab("ai")}
+                      onClick={() => openSettings("ai")}
                       className="font-semibold text-blue-600 hover:underline"
                     >
                       Подключить TIYIN AI →

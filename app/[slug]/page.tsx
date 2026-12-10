@@ -1,5 +1,7 @@
 "use client";
 
+import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
+
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
@@ -391,6 +393,11 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const [bonusCheckedPhone, setBonusCheckedPhone] = useState("");
   const [useBonusInCart, setUseBonusInCart] = useState(false);
 
+  const [connect, setConnect] = useState<{token?:string;product?:{id:string;name:string}}>();
+  async function openConnect(product?: {id:string;name:string}) {
+    const {data}=await getSupabaseClient().auth.getSession();
+    setConnect({token:data.session?.access_token,product});
+  }
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState("");
   const [chatLoading, setChatLoading] = useState(false);
@@ -480,6 +487,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
       }
     }
 
+    if (new URLSearchParams(window.location.search).get("connect") === "1") void openConnect();
+
     const loadStorefront = async () => {
       const supabase = getSupabaseClient();
 
@@ -549,6 +558,13 @@ function BusinessStorefront({ slug }: { slug: string }) {
       ]);
 
       setProducts((prodRes.data as Product[]) || []);
+      const incoming = new URLSearchParams(window.location.search);
+      const linkedProduct = (prodRes.data as Product[] | null)?.find(product=>product.id===incoming.get("product"));
+      if (linkedProduct) setActiveProduct(linkedProduct);
+      const linkedCategory = incoming.get("category");
+      if (linkedCategory && (prodRes.data as Product[] | null)?.some(product=>product.category===linkedCategory)) {
+        setSelectedCategory(linkedCategory);
+      }
       setSlides((slidesRes.data as BusinessSlide[]) || []);
       setCustomCategories((catsRes.data as BusinessCategory[]) || []);
 
@@ -2782,7 +2798,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
       )}
 
       {/* FLOATING CART BAR + AI CHAT PILL */}
-      {(cartCount > 0 || aiEnabled) && (
+      {(cartCount > 0 || Boolean(business)) && (
         <div className="fixed bottom-[74px] inset-x-0 z-30 pointer-events-none px-3.5">
           <div className="max-w-2xl mx-auto flex items-center justify-end gap-2">
             {cartCount > 0 && !checkoutOpen && (
@@ -2811,14 +2827,15 @@ function BusinessStorefront({ slug }: { slug: string }) {
               </button>
             )}
 
-            {aiEnabled && (
+            {business && (
               <button
                 type="button"
-                onClick={() => setChatOpen(true)}
+                onClick={() => void openConnect()}
+                aria-label="Связаться с бизнесом"
                 style={{ backgroundColor: brandColor }}
                 className="pointer-events-auto flex items-center gap-2 px-4 py-3.5 rounded-full text-white shadow-tiyin-float tiyin-press hover:opacity-95 text-xs font-bold shrink-0 max-w-[220px]"
               >
-                <Bot className="w-4 h-4 shrink-0" />
+                <MessageCircle className="w-4 h-4 shrink-0" />
                 {cartCount === 0 && (
                   <span className="truncate">Чат с {business.pwa_short_name || business.name}</span>
                 )}
@@ -3065,6 +3082,10 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   </span>
                 </button>
               )}
+            <button type="button" className="w-full rounded-xl border border-neutral-200 py-2.5 text-sm font-semibold"
+              onClick={() => {const product=activeProduct; setActiveProduct(null); void openConnect({id:product.id,name:product.name});}}>
+              Спросить о товаре
+            </button>
             </div>
           </div>
         </div>
@@ -4097,6 +4118,16 @@ function BusinessStorefront({ slug }: { slug: string }) {
         </div>
       )}
 
+      {connect && <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4">
+        <div role="dialog" aria-modal="true" aria-label="Связь с бизнесом" className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[#F4F5F7] p-4">
+          <div className="flex justify-end gap-3">
+            {aiEnabled && <button type="button" className="text-xs" onClick={()=>{setConnect(undefined);setChatOpen(true);}}>Открыть помощника</button>}
+            <button type="button" aria-label="Закрыть связь" onClick={()=>setConnect(undefined)}><X className="w-5 h-5" /></button>
+          </div>
+          <ConnectWorkspace live={{mode:"buyer",businessId:business.id,slug:business.slug,accessToken:connect.token,product:connect.product}} />
+        </div>
+      </div>}
+
       {/* CHAT MODAL */}
       {chatOpen && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -4107,7 +4138,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 <div className="min-w-0">
                   <div className="font-semibold text-sm truncate">{business.name}</div>
                   <div className="text-[11px] text-emerald-400">
-                    ИИ-ассистент • Вы общаетесь с ИИ
+                    Канал помощника
                   </div>
                 </div>
               </div>
@@ -4117,10 +4148,6 @@ function BusinessStorefront({ slug }: { slug: string }) {
               >
                 <X className="w-5 h-5" />
               </button>
-            </div>
-
-            <div className="px-4 py-2 bg-blue-50 border-b border-blue-100 text-[11px] text-blue-900 leading-snug">
-              <strong>Вы общаетесь с ИИ-ассистентом (TIYIN AI).</strong> Ответы формируются искусственным интеллектом на базе каталога магазина и носят справочный характер (Закон РК «Об искусственном интеллекте»).
             </div>
 
             {chatOrderBanner && (

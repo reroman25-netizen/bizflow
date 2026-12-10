@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest } from "next/server";
 import { accessJson } from "@/lib/orderAccess";
+import { runConnectPushTick } from "@/lib/connectPush";
 import { runOrderOutboxTick } from "@/lib/orderOutbox";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,12 @@ export async function POST(req: NextRequest) {
     return accessJson({ ok: false }, 401);
   }
   try {
-    return accessJson({ ok: true, ...await runOrderOutboxTick() });
+    // Connect failures do not affect order processing or the cron response.
+    const [orders]=await Promise.all([
+      runOrderOutboxTick(),
+      runConnectPushTick().catch(()=>console.warn("[connect] push tick unavailable")),
+    ]);
+    return accessJson({ ok: true, ...orders });
   } catch {
     return accessJson({ ok: false, error: "Outbox unavailable" }, 503);
   }

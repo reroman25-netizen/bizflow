@@ -8,3 +8,22 @@ self.addEventListener("fetch", event => {
     event.respondWith(fetch(event.request));
   }
 });
+
+self.addEventListener("push", event => {
+  if (!event.data) return;
+  let data;
+  try { data=event.data.json(); } catch { return; }
+  if (!data.tag?.startsWith("connect-") || typeof data.url !== "string") return;
+  const url=new URL(data.url,self.location.origin);
+  if (url.origin!==self.location.origin || !url.href.startsWith(self.registration.scope)) return;
+  event.waitUntil(self.registration.showNotification(data.title,{
+    body:data.body,tag:data.tag,data:{url:url.href},
+  }));
+});
+
+self.addEventListener("notificationclick",event=>{
+  const href=event.notification.data?.url;
+  if (!href || !href.startsWith(self.registration.scope)) return;
+  event.notification.close();
+  event.waitUntil(self.clients.openWindow(href));
+});

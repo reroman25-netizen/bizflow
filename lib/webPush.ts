@@ -185,7 +185,8 @@ export async function sendSingleWebPush(
     auth: string;
   },
   payload: WebPushPayload,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  connect = false
 ): Promise<{ ok: boolean; status: number }> {
   try {
     const vapid = await getOrCreateVapidKeys();
@@ -209,9 +210,10 @@ export async function sendSingleWebPush(
       body: new Uint8Array(bodyBuffer),
       cache: "no-store",
       signal,
+      ...(connect ? { redirect: "error" as const } : {}),
     });
 
-    if (res.status === 404 || res.status === 410) {
+    if (!connect && (res.status === 404 || res.status === 410)) {
       const admin = getSupabaseAdmin();
       await admin
         .from("push_subscriptions")
