@@ -57,7 +57,7 @@ export async function payableOrder(
     .maybeSingle();
   if (
     !data ||
-    (!body.slug && data.source !== "invoice") ||
+    ((body.slug ? data.source === "invoice" : data.source !== "invoice")) ||
     data.total_price <= 0
   )
     return null;
