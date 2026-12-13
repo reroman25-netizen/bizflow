@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
 import "./globals.css";
+import "@/components/ui/system.css";
 
 const onest = localFont({
   src: "./fonts/onest/Onest-Variable.ttf",
@@ -14,8 +15,7 @@ const onest = localFont({
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
+  interactiveWidget: "resizes-content",
   viewportFit: "cover",
   themeColor: "#ffffff",
 };
@@ -42,7 +42,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="ru" className={onest.variable}>
-      <body className={onest.className}>
+      <body>
         <TelegramMiniAppInit />
         {children}
       </body>

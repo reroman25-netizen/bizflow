@@ -286,7 +286,7 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
 
   if (loading) {
     return (
-      <div className="bg-white rounded-3xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+      <div className="ui-panel p-10 text-center text-sm text-slate-500">
         Загрузка TIYIN AI...
       </div>
     );
@@ -564,7 +564,7 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
                   </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-[#FAFAFB]">
+                <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-tiyin-bg">
                   {loadingMessages ? (
                     <div className="text-center text-xs text-slate-400 py-8">
                       Загрузка переписки...
@@ -681,7 +681,7 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
           <button
             type="submit"
             disabled={savingSettings}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-sm font-semibold transition"
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl ui-primary disabled:opacity-50  text-sm font-semibold transition"
           >
             <Save className="w-4 h-4" />
             {savingSettings ? "Сохраняем..." : "Сохранить настройки TIYIN AI"}

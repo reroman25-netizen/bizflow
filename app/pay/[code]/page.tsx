@@ -1,4 +1,5 @@
 "use client";
+import { Loading } from "@/components/ui/Loading";
 
 import { storefrontPhoneKey } from "@/lib/storefrontPwa";
 import { useState, useEffect, useCallback } from "react";
@@ -532,24 +533,20 @@ export default function InvoicePaymentPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-        <div className="text-sm font-medium text-[#86868B]">Загружаем счёт на оплату...</div>
-      </div>
-    );
+    return <Loading label="Загружаем счёт на оплату…" />;
   }
 
   if (notFoundError || !invoice || !business) {
     return (
-      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-        <div className="max-w-sm w-full bg-white rounded-[24px] border border-[#E5E5EA] p-6 text-center space-y-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <div className="min-h-dvh bg-tiyin-bg flex items-center justify-center p-4">
+        <div className="max-w-sm w-full ui-panel p-6 text-center space-y-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
           <div className="w-11 h-11 rounded-full bg-[#FF3B30]/10 text-[#FF3B30] flex items-center justify-center mx-auto">
             <AlertCircle className="w-5 h-5" />
           </div>
-          <div className="text-base font-bold text-[#1D1D1F]">
+          <div className="text-base font-bold text-tiyin-ink">
             {notFoundError || "Счёт не найден"}
           </div>
-          <p className="text-xs text-[#86868B] leading-relaxed">
+          <p className="text-xs text-tiyin-muted leading-relaxed">
             Возможно, ссылка устарела или продавец отменил этот счёт. Запросите новую ссылку у продавца.
           </p>
         </div>
@@ -572,10 +569,10 @@ export default function InvoicePaymentPage() {
   const trackingLookupCode = invoice.orderId || invoice.code;
 
   return (
-    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] py-6 px-4 sm:py-10 flex flex-col items-center justify-between">
-      <div className="w-full max-w-[440px] space-y-3.5">
+    <div className="min-h-dvh bg-tiyin-bg text-tiyin-ink py-6 px-4 sm:py-10 flex flex-col items-center justify-between">
+      <div className="ui-screen w-full max-w-[440px] space-y-3.5">
         {/* 1. COMPANY CARD */}
-        <div className="bg-white rounded-[22px] border border-[#E5E5EA] p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
+        <div className="ui-panel p-4 sm:p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3">
           <div className="flex items-center gap-3.5">
             {slideConfig.showLogo &&
               (business.logoUrl ? (
@@ -590,14 +587,14 @@ export default function InvoicePaymentPage() {
                 </div>
               ))}
             <div className="min-w-0 flex-1">
-              <div className="font-bold text-[16px] text-[#1D1D1F] truncate leading-snug">
+              <div className="font-bold text-[16px] text-tiyin-ink truncate leading-snug">
                 {business.name}
               </div>
-              <div className="text-xs text-[#86868B] truncate">
+              <div className="text-xs text-tiyin-muted truncate">
                 {[business.city, business.category].filter(Boolean).join(" · ")}
               </div>
               {business.workingHours && (
-                <div className="text-[11px] text-[#86868B] mt-0.5 flex items-center gap-1">
+                <div className="text-[11px] text-tiyin-muted mt-0.5 flex items-center gap-1">
                   <Clock className="w-3 h-3 shrink-0" />
                   <span className="truncate">{business.workingHours}</span>
                 </div>
@@ -612,18 +609,18 @@ export default function InvoicePaymentPage() {
                   href={`https://wa.me/${waDigits}`}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] font-medium transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-tiyin-ink font-medium transition"
                 >
                   <span>WhatsApp</span>
-                  <ExternalLink className="w-3 h-3 text-[#86868B]" />
+                  <ExternalLink className="w-3 h-3 text-tiyin-muted" />
                 </a>
               )}
               {slideConfig.showContacts && business.phone && (
                 <a
                   href={`tel:${business.phone}`}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] font-medium transition"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-tiyin-ink font-medium transition"
                 >
-                  <Phone className="w-3 h-3 text-[#86868B]" />
+                  <Phone className="w-3 h-3 text-tiyin-muted" />
                   <span>{business.phone}</span>
                 </a>
               )}
@@ -637,9 +634,9 @@ export default function InvoicePaymentPage() {
                   }
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] font-medium transition max-w-full"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-tiyin-ink font-medium transition max-w-full"
                 >
-                  <MapPin className="w-3 h-3 text-[#86868B] shrink-0" />
+                  <MapPin className="w-3 h-3 text-tiyin-muted shrink-0" />
                   <span className="truncate">{business.address}</span>
                 </a>
               )}
@@ -648,9 +645,9 @@ export default function InvoicePaymentPage() {
         </div>
 
         {/* 2. INVOICE & PAYMENT CARD */}
-        <div className="bg-white rounded-[24px] border border-[#E5E5EA] p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-5">
+        <div className="ui-panel p-5 sm:p-6 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#86868B]">
+            <span className="text-xs font-semibold text-tiyin-muted">
               Счёт {invoice.code}
             </span>
             {isPaid ? (
@@ -664,22 +661,22 @@ export default function InvoicePaymentPage() {
                 В обработке
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#F5F5F7] text-[#1D1D1F] text-xs font-semibold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-tiyin-bg text-tiyin-ink text-xs font-semibold">
                 К оплате
               </span>
             )}
           </div>
 
           <div className="space-y-1.5">
-            <div className="text-[15px] font-semibold text-[#1D1D1F] leading-snug">
+            <div className="text-[15px] font-semibold text-tiyin-ink leading-snug">
               {invoice.title}
             </div>
             {invoice.comment && (
-              <div className="text-xs text-[#86868B] leading-relaxed">
+              <div className="text-xs text-tiyin-muted leading-relaxed">
                 {invoice.comment}
               </div>
             )}
-            <div className="pt-2 text-[34px] font-bold text-[#1D1D1F] tracking-[-0.03em] leading-none tiyin-price">
+            <div className="ui-amount tiyin-price">
               {formatKZT(
                 isPaid
                   ? Math.max(
@@ -692,7 +689,7 @@ export default function InvoicePaymentPage() {
               )}
             </div>
             {!isPaid && (activeDeliveryFee > 0 || appliedBonusAmount > 0) && (
-              <div className="text-xs text-[#86868B] pt-1 space-y-0.5">
+              <div className="text-xs text-tiyin-muted pt-1 space-y-0.5">
                 <div>
                   Сумма: {formatKZT(invoice.amount)}
                   {activeDeliveryFee > 0 ? ` + доставка ${formatKZT(activeDeliveryFee)}` : ""}
@@ -729,7 +726,7 @@ export default function InvoicePaymentPage() {
                 <div className="w-11 h-11 rounded-full bg-[#34C759] text-white flex items-center justify-center mx-auto shadow-sm">
                   <CheckCircle2 className="w-6 h-6" />
                 </div>
-                <div className="text-base font-bold text-[#1D1D1F]">
+                <div className="text-base font-bold text-tiyin-ink">
                   Оплата подтверждена · Заказ принят
                 </div>
                 <p className="text-xs text-[#424245] leading-relaxed">
@@ -754,16 +751,16 @@ export default function InvoicePaymentPage() {
             </div>
           ) : isPendingReview ? (
             <div className="space-y-3.5">
-              <div className="p-5 rounded-[18px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-3 text-center">
+              <div className="p-5 rounded-[18px] bg-tiyin-bg border border-[#E5E5EA] space-y-3 text-center">
                 <div className="relative w-12 h-12 mx-auto flex items-center justify-center">
                   <span className="w-12 h-12 rounded-full border-[3px] border-[#0071E3]/20 border-t-[#0071E3] animate-spin" />
                 </div>
 
                 <div className="space-y-1">
-                  <div className="text-[15px] font-bold text-[#1D1D1F]">
+                  <div className="text-[15px] font-bold text-tiyin-ink">
                     В обработке — проверяем чек
                   </div>
-                  <p className="text-xs text-[#86868B] leading-relaxed">
+                  <p className="text-xs text-tiyin-muted leading-relaxed">
                     Чек отправлен продавцу. Не закрывайте страницу — статус обновится автоматически, как только продавец подтвердит оплату.
                   </p>
                 </div>
@@ -780,7 +777,7 @@ export default function InvoicePaymentPage() {
                       <span>Открыть чек</span>
                     </a>
                   )}
-                  <label className="font-medium text-[#86868B] hover:text-[#1D1D1F] underline cursor-pointer">
+                  <label className="font-medium text-tiyin-muted hover:text-tiyin-ink underline cursor-pointer">
                     {uploadingReceipt ? "Загружаем..." : "Заменить файл чека"}
                     <input
                       type="file"
@@ -808,7 +805,7 @@ export default function InvoicePaymentPage() {
               {/* DELIVERY SELECTOR & ADDRESS (if enabled by business) */}
               {slideConfig.deliveryEnabled && (
                 <div className="pt-3 border-t border-[#E5E5EA]/70 space-y-2.5">
-                  <div className="text-xs font-semibold text-[#1D1D1F]">
+                  <div className="text-xs font-semibold text-tiyin-ink">
                     Способ получения
                   </div>
                   <div className="grid grid-cols-2 gap-2">
@@ -821,7 +818,7 @@ export default function InvoicePaymentPage() {
                       className={`p-2.5 rounded-[12px] border text-left transition flex items-center gap-2 ${
                         deliveryMethod === "Самовывоз"
                           ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
-                          : "bg-[#F5F5F7] text-[#1D1D1F] border-[#E5E5EA]"
+                          : "bg-tiyin-bg text-tiyin-ink border-[#E5E5EA]"
                       }`}
                     >
                       <Store className="w-4 h-4 shrink-0" />
@@ -829,7 +826,7 @@ export default function InvoicePaymentPage() {
                         <div className="text-xs font-semibold truncate">Самовывоз</div>
                         <div
                           className={`text-[10px] ${
-                            deliveryMethod === "Самовывоз" ? "text-white/70" : "text-[#86868B]"
+                            deliveryMethod === "Самовывоз" ? "text-white/70" : "text-tiyin-muted"
                           }`}
                         >
                           0 ₸
@@ -846,7 +843,7 @@ export default function InvoicePaymentPage() {
                       className={`p-2.5 rounded-[12px] border text-left transition flex items-center gap-2 ${
                         deliveryMethod === "Доставка курьером"
                           ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
-                          : "bg-[#F5F5F7] text-[#1D1D1F] border-[#E5E5EA]"
+                          : "bg-tiyin-bg text-tiyin-ink border-[#E5E5EA]"
                       }`}
                     >
                       <Truck className="w-4 h-4 shrink-0" />
@@ -856,7 +853,7 @@ export default function InvoicePaymentPage() {
                           className={`text-[10px] ${
                             deliveryMethod === "Доставка курьером"
                               ? "text-white/70"
-                              : "text-[#86868B]"
+                              : "text-tiyin-muted"
                           }`}
                         >
                           {slideConfig.deliveryIsFree
@@ -869,7 +866,7 @@ export default function InvoicePaymentPage() {
 
                   {deliveryMethod === "Доставка курьером" && (
                     <div>
-                      <label className="text-[11px] font-medium text-[#86868B] block mb-1">
+                      <label className="text-[11px] font-medium text-tiyin-muted block mb-1">
                         Куда привезти заказ (адрес доставки)
                       </label>
                       <input
@@ -880,7 +877,7 @@ export default function InvoicePaymentPage() {
                           if (actionError) setActionError("");
                         }}
                         placeholder="Улица, дом, подъезд, квартира"
-                        className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                        className="w-full h-10 px-3 rounded-[11px] bg-tiyin-bg border border-[#E5E5EA] text-sm text-tiyin-ink placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
                       />
                     </div>
                   )}
@@ -891,12 +888,12 @@ export default function InvoicePaymentPage() {
               {(slideConfig.showClientPhone || cashbackInfo.enabled) && (
                 <div className="pt-3 border-t border-[#E5E5EA]/70 space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-[11px] font-medium text-[#86868B]">
+                    <label className="text-[11px] font-medium text-tiyin-muted">
                       {cashbackInfo.enabled
                         ? "Ваш телефон (для бонусов и кэшбэка)"
                         : "Ваш телефон (необязательно)"}
                     </label>
-                    <span className="text-[10px] text-[#86868B]">
+                    <span className="text-[10px] text-tiyin-muted">
                       {cashbackInfo.enabled ? `кэшбэк ${cashbackInfo.percent}%` : "для квитанции"}
                     </span>
                   </div>
@@ -908,7 +905,7 @@ export default function InvoicePaymentPage() {
                       setUseBonus(false);
                     }}
                     placeholder="+7 7XX XXX XX XX"
-                    className="w-full h-10 px-3 rounded-[11px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                    className="w-full h-10 px-3 rounded-[11px] bg-tiyin-bg border border-[#E5E5EA] text-sm text-tiyin-ink placeholder:text-[#86868B]/70 focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
                   />
                   {cashbackInfo.enabled && (
                     <div className="text-[11px]">
@@ -917,11 +914,11 @@ export default function InvoicePaymentPage() {
                           🎁 Найдено бонусов на этом номере: {formatKZT(cashbackInfo.clientBalance)}
                         </span>
                       ) : clientPhone.replace(/\D/g, "").length >= 10 ? (
-                        <span className="text-[#86868B]">
+                        <span className="text-tiyin-muted">
                           Бонусы за этот счёт начислятся на номер {clientPhone.trim()}
                         </span>
                       ) : (
-                        <span className="text-[#86868B]">
+                        <span className="text-tiyin-muted">
                           Введите номер телефона, чтобы проверить и списать накопленные бонусы
                         </span>
                       )}
@@ -934,7 +931,7 @@ export default function InvoicePaymentPage() {
               {cashbackInfo.enabled && maxRedeemableBonus > 0 && (
                 <div className="p-3.5 rounded-[15px] bg-[#34C759]/[0.08] border border-[#34C759]/25 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#1D1D1F]">
+                    <div className="text-xs font-bold text-tiyin-ink">
                       🎁 Списать бонусы (доступно {formatKZT(cashbackInfo.clientBalance)})
                     </div>
                     <div className="text-[11px] text-[#424245] mt-0.5">
@@ -952,12 +949,12 @@ export default function InvoicePaymentPage() {
 
               {/* PAYMENT METHODS */}
               <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-[#1D1D1F]">
+                <div className="text-xs font-semibold text-tiyin-ink">
                   Выберите способ оплаты
                 </div>
 
                 {!hasAnyMethod && (
-                  <div className="p-3.5 rounded-[14px] bg-[#F5F5F7] text-xs text-[#86868B]">
+                  <div className="p-3.5 rounded-[14px] bg-tiyin-bg text-xs text-tiyin-muted">
                     Продавец пока не включил способы оплаты для счёта. Свяжитесь с магазином по контактам выше.
                   </div>
                 )}
@@ -1031,7 +1028,7 @@ export default function InvoicePaymentPage() {
                     </button>
 
                     <div className="space-y-2">
-                      <div className="text-[11px] text-[#86868B] leading-relaxed">
+                      <div className="text-[11px] text-tiyin-muted leading-relaxed">
                         {kaspiOpened
                           ? "После оплаты в приложении Kaspi прикрепите чек ниже — продавец сразу получит его в Telegram:"
                           : "После перевода по кнопке выше прикрепите чек Kaspi (фото или PDF):"}
@@ -1054,7 +1051,7 @@ export default function InvoicePaymentPage() {
                           </label>
                         </div>
                       ) : (
-                        <label className="w-full py-2.5 px-3 rounded-[11px] bg-white hover:bg-[#F5F5F7] border border-dashed border-[#C7C7CC] text-xs font-semibold text-[#1D1D1F] flex items-center justify-center gap-2 cursor-pointer transition">
+                        <label className="w-full py-2.5 px-3 rounded-[11px] bg-white hover:bg-tiyin-bg border border-dashed border-[#C7C7CC] text-xs font-semibold text-tiyin-ink flex items-center justify-center gap-2 cursor-pointer transition">
                           <Upload className="w-4 h-4 text-[#0071E3]" />
                           <span>
                             {uploadingReceipt
@@ -1079,7 +1076,7 @@ export default function InvoicePaymentPage() {
         </div>
       </div>
 
-      <div className="mt-6 flex items-center gap-1.5 text-[11px] text-[#86868B]">
+      <div className="mt-6 flex items-center gap-1.5 text-[11px] text-tiyin-muted">
         <ShieldCheck className="w-3.5 h-3.5" />
         <span>Платёжная страница · TIYIN OS</span>
       </div>

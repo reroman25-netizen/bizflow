@@ -250,8 +250,8 @@ export function YandexDeliverySettings({
   return (
     <div className="space-y-4 max-w-2xl">
       <div>
-        <h1 className="text-2xl font-bold text-[#1D1D1F]">{view === "rates" ? "Тарифы для покупателей" : view === "yandex" ? "Яндекс Доставка" : "Настройка доставки"}</h1>
-        <p hidden={Boolean(view)} className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+        <h1 className="text-2xl font-bold text-tiyin-ink">{view === "rates" ? "Тарифы для покупателей" : view === "yandex" ? "Яндекс Доставка" : "Настройка доставки"}</h1>
+        <p hidden={Boolean(view)} className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
           Выберите платформу доставки для вашего бизнеса: свои курьеры в TIYIN Доставке или интеграция с Яндекс Доставкой
         </p>
       </div>
@@ -317,14 +317,14 @@ export function YandexDeliverySettings({
               </span>
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-base text-[#1D1D1F]">
+                  <span className="font-bold text-base text-tiyin-ink">
                     Яндекс Доставка
                   </span>
                   <span className="px-2 py-0.5 rounded-md bg-neutral-950 text-white text-[10px] font-bold">
                     PRO
                   </span>
                 </div>
-                <div className="text-xs text-[#86868B] mt-0.5">
+                <div className="text-xs text-tiyin-muted mt-0.5">
                   Подключите свой кабинет Яндекс Доставки для бизнеса или используйте его, когда свои курьеры заняты
                 </div>
               </div>
@@ -350,7 +350,7 @@ export function YandexDeliverySettings({
               <button
                 type="button"
                 onClick={() => setYandexExpanded((prev) => !prev)}
-                className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] hover:bg-[#EBEBF0] text-xs font-bold text-[#1D1D1F] inline-flex items-center gap-1"
+                className="px-3 py-1.5 rounded-xl bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold text-tiyin-ink inline-flex items-center gap-1"
               >
                 <span>{yandexExpanded ? "Свернуть" : "Настроить"}</span>
                 {yandexExpanded ? (
@@ -383,7 +383,7 @@ export function YandexDeliverySettings({
                       type="button"
                       disabled={activatingPro}
                       onClick={onActivateProTrial}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-bold transition shadow-sm"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs font-bold transition shadow-sm"
                     >
                       <Zap className="w-3.5 h-3.5 text-amber-400" />
                       <span>
@@ -397,7 +397,7 @@ export function YandexDeliverySettings({
                       href="https://t.me/tiyinkz"
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-bold transition"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl ui-primary  text-xs font-bold transition"
                     >
                       <span>Продлить Бизнес PRO в Telegram</span>
                     </a>
@@ -611,10 +611,10 @@ export function YandexDeliverySettings({
         <div hidden={view === "yandex"} className="tb-panel space-y-4">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <div className="font-bold text-sm sm:text-base text-[#1D1D1F]">
+              <div className="font-bold text-sm sm:text-base text-tiyin-ink">
                 Условия доставки для покупателей на витрине
               </div>
-              <div className="text-xs text-[#86868B] mt-0.5">
+              <div className="text-xs text-tiyin-muted mt-0.5">
                 Цена доставки и порог бесплатной доставки в корзине клиента
               </div>
             </div>

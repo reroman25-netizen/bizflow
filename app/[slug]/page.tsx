@@ -1,9 +1,10 @@
 "use client";
 
+import { useScreenPosition } from "@/components/ui/Navigation";
 import { flushSync } from "react-dom";
 import { Dock, Gallery, SlideVideo } from "@/components/storefront/Controls";
-import { Sheet } from "@/components/storefront/Sheet";
-import { feedback, theme, useTelegramBack } from "@/components/storefront/interaction";
+import { Sheet } from "@/components/ui/Sheet";
+import { feedback, theme, useTelegramBack } from "@/components/ui/interaction";
 import "./storefront.css";
 
 import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
@@ -41,7 +42,7 @@ import {
   FileText,
   ShieldCheck,
   Store,
-  LayoutGrid,
+  LayoutGrid, List,
   ClipboardList,
   Search,
   Volume2,
@@ -264,7 +265,7 @@ function getProductPhotos(p: Product): string[] {
 
 function StorefrontSkeleton() {
   return (
-    <div className="min-h-screen bg-[#F7F8FA] pb-24 animate-pulse">
+    <div role="status" aria-label="Загружаем витрину" className="min-h-dvh bg-tiyin-bg pb-24 animate-pulse">
       <div className="sticky top-0 z-30 bg-white border-b border-slate-100 h-14 px-4 flex items-center justify-between max-w-2xl mx-auto">
         <div className="w-8 h-8 rounded-xl bg-slate-200/80" />
         <div className="flex items-center gap-2">
@@ -274,10 +275,7 @@ function StorefrontSkeleton() {
         <div className="w-8 h-8 rounded-xl bg-slate-200/80" />
       </div>
       <div className="max-w-2xl mx-auto px-3.5 pt-3.5 space-y-5">
-        <div className="flex gap-3 overflow-hidden">
-          <div className="w-[82%] h-36 rounded-2xl bg-slate-200/80 shrink-0" />
-          <div className="w-[40%] h-36 rounded-2xl bg-slate-200/60 shrink-0" />
-        </div>
+        <div className="h-11 rounded-2xl bg-slate-200/80" />
         <div className="flex gap-3 overflow-hidden">
           {[1, 2, 3, 4, 5].map((i) => (
             <div key={i} className="flex flex-col items-center gap-1.5 shrink-0">
@@ -320,6 +318,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const [customCategories, setCustomCategories] = useState<BusinessCategory[]>([]);
   const [aiEnabled, setAiEnabled] = useState(false);
 
+  const [compactList, setCompactList] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>("shop");
   const [selectedCategory, setSelectedCategory] = useState("Все");
   const [catalogSearch, setCatalogSearch] = useState("");
@@ -637,12 +636,12 @@ function BusinessStorefront({ slug }: { slug: string }) {
   }, [clientPhone, business?.id, cashbackEnabled, fetchClientCashback]);
 
   const positions = useRef<Record<BottomTab, number>>({ shop: 0, catalog: 0, orders: 0 });
+  const pendingOffset = useScreenPosition(bottomTab);
   const switchTab = (next: BottomTab) => {
     positions.current[bottomTab] = window.scrollY;
+    if (next === bottomTab) window.scrollTo({ top: 0, behavior: "instant" });
+    else pendingOffset.current = positions.current[next];
     setBottomTab(next);
-    window.requestAnimationFrame(() => {
-      window.scrollTo(0, next === bottomTab ? 0 : positions.current[next]);
-    });
     if (next === "orders" && business) void loadMyOrders(business.id);
   };
   const covered =
@@ -700,7 +699,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
   if (!business) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-4 text-center bg-[#F7F8FA]">
+      <div className="min-h-screen flex flex-col items-center justify-center px-4 text-center bg-tiyin-bg">
         <h1 className="text-2xl font-bold text-neutral-950 mb-2">Компания не найдена</h1>
         <p className="text-sm text-slate-500 mb-6">
           Проверьте ссылку или найдите нужную компанию через поиск.
@@ -1080,7 +1079,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
           setCart({});
           setCheckoutOpen(false);
           setBottomTab("orders");
-          window.scrollTo(0,0);
+
           await payExisting(json.paymentProvider,json.orderId,json.orderCode);
           return;
         }
@@ -1177,7 +1176,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
           setBookingService(null);
           setComment("");
           setBottomTab("orders");
-          window.scrollTo(0,0);
+
           await payExisting(json.paymentProvider,json.orderId,json.orderCode);
           return;
         }
@@ -1436,7 +1435,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 </div>
               )}
 
-              <div className="font-semibold text-[13.5px] text-[#08090D] line-clamp-2 leading-snug tracking-[-0.01em]">
+              <div className="font-semibold text-[13.5px] text-tiyin-ink line-clamp-2 leading-snug tracking-[-0.01em]">
                 {product.name}
               </div>
             </div>
@@ -1447,7 +1446,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   {formatKZT(product.old_price)}
                 </div>
               )}
-              <div className="font-extrabold text-[16px] text-[#08090D] tracking-[-0.02em] leading-none tiyin-price">
+              <div className="font-extrabold text-[16px] text-tiyin-ink tracking-[-0.02em] leading-none tiyin-price">
                 {formatKZT(product.price)}
               </div>
             </div>
@@ -1460,7 +1459,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 type="button"
                 onClick={() => removeFromCart(product.id)}
                 aria-label="Уменьшить количество"
-                className="w-7 h-7 rounded-full bg-white text-[#08090D] flex items-center justify-center shadow-sm tiyin-press"
+                className="w-7 h-7 rounded-full bg-white text-tiyin-ink flex items-center justify-center shadow-sm tiyin-press"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
@@ -1502,7 +1501,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
           <Link
             href="/"
             aria-label="Назад к поиску"
-            className="w-9 h-9 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] flex items-center justify-center text-[#08090D] tiyin-press shrink-0"
+            className="w-9 h-9 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] flex items-center justify-center text-tiyin-ink tiyin-press shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
@@ -1526,8 +1525,9 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 businessInitials
               )}
             </div>
-            <span className="font-extrabold text-[15px] text-[#08090D] truncate tracking-[-0.02em]">
-              {business.pwa_short_name || business.name}
+            <span className="store-identity">
+              <strong>{business.pwa_short_name || business.name}</strong>
+              {business.city && <small>{business.city}</small>}
             </span>
           </button>
 
@@ -1536,7 +1536,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label="О магазине и меню"
-            className="w-9 h-9 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] text-[#08090D] flex items-center justify-center tiyin-press shrink-0"
+            className="w-9 h-9 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] text-tiyin-ink flex items-center justify-center tiyin-press shrink-0"
           >
             <Menu className="w-4 h-4" />
           </button>
@@ -1698,8 +1698,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     aria-pressed={deliveryMethod==="Доставка курьером"} onClick={() => {feedback();setDeliveryMethod("Доставка курьером")}}
                     className={`relative z-10 py-2 px-3 rounded-[14px] text-center transition-colors ${
                       deliveryMethod === "Доставка курьером"
-                        ? "text-[#08090D]"
-                        : "text-[#858B98]"
+                        ? "text-tiyin-ink"
+                        : "text-tiyin-muted"
                     }`}
                   >
                     <div className="inline-flex items-center justify-center gap-1.5 text-[13px] font-bold">
@@ -1717,15 +1717,15 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     aria-pressed={deliveryMethod==="Самовывоз"} onClick={() => {feedback();setDeliveryMethod("Самовывоз")}}
                     className={`relative z-10 py-2 px-3 rounded-[14px] text-center transition-colors ${
                       deliveryMethod === "Самовывоз"
-                        ? "text-[#08090D]"
-                        : "text-[#858B98]"
+                        ? "text-tiyin-ink"
+                        : "text-tiyin-muted"
                     }`}
                   >
                     <div className="inline-flex items-center justify-center gap-1.5 text-[13px] font-bold">
                       <Store className="w-3.5 h-3.5" style={{ color: deliveryMethod === "Самовывоз" ? brandColor : undefined }} />
                       <span>Самовывоз</span>
                     </div>
-                    <div className="text-[10.5px] font-medium text-[#858B98] mt-0.5">
+                    <div className="text-[10.5px] font-medium text-tiyin-muted mt-0.5">
                       0 ₸ · без ожидания
                     </div>
                   </button>
@@ -1735,7 +1735,15 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
             {/* PRODUCTS GRID OR SERVICES LIST */}
             <main className="px-3.5">
-              {selectedCategory==="Все" && <h2 className="store-heading">{isServiceMode?"Услуги":"Все товары"}<span>{filteredProducts.length}</span></h2>}
+              {selectedCategory === "Все" && <div className="store-toolbar">
+                <h2 className="store-heading">{isServiceMode ? "Услуги" : "Все товары"}<span>{filteredProducts.length}</span></h2>
+                {!isServiceMode && filteredProducts.length > 0 && (
+                  <button type="button" aria-label="Список товаров" aria-pressed={compactList}
+                    onClick={() => { feedback(); setCompactList(value => !value); }}>
+                    {compactList ? <LayoutGrid size={20}/> : <List size={21}/>}
+                  </button>
+                )}
+              </div>}
               {selectedCategory !== "Все" && (
                 <div className="flex items-center justify-between mb-2.5">
                   <h2 className="font-bold text-base text-neutral-950">
@@ -1789,7 +1797,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       <div
                         key={service.id}
                         role="button" tabIndex={0} onKeyDown={e=>{if(e.target===e.currentTarget && e.key==="Enter")openProductModal(service)}} onClick={() => openProductModal(service)}
-                        className="bg-white rounded-2xl border border-slate-100 p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:border-slate-200 transition"
+                        className="store-service ui-panel"
                       >
                         <div className="flex items-start gap-3 min-w-0 flex-1">
                           {mainPhoto && (
@@ -1840,7 +1848,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   })}
                 </div>
               ) : (
-                <div key={selectedCategory} className="store-grid grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <div key={selectedCategory} className={compactList ? "store-grid store-results" : "store-grid"}>
                   {filteredProducts.map((product) => renderProductCard(product))}
                 </div>
               )}
@@ -1858,14 +1866,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 value={catalogSearch}
                 onChange={(e) => setCatalogSearch(e.target.value)}
                 placeholder={isServiceMode ? "Поиск услуги..." : "Поиск товара..."}
-                className="w-full pl-10 pr-10 py-3 rounded-2xl bg-white border border-slate-200/80 text-sm text-neutral-950 placeholder:text-slate-400 focus:outline-none focus:border-neutral-400"
+                className="ui-field w-full pl-10 pr-12"
               />
               {catalogSearch && (
                 <button
                   type="button"
                     aria-label="Очистить поиск"
                   onClick={() => setCatalogSearch("")}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full text-slate-500 grid place-items-center"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -1898,7 +1906,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     Ничего не найдено по запросу.
                   </div>
                 ) : (
-                  <div className="store-grid grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                  <div className="store-grid store-results">
                     {catalogFilteredProducts.map((p) => renderProductCard(p))}
                   </div>
                 )}
@@ -2751,7 +2759,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   )}
                 </div>
               )}
-            <div className="store-info p-5 space-y-3">
+            <div className="store-info px-5 py-4 space-y-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {activeProduct.category &&
                   activeProduct.category.toLowerCase() !== "основное" && (
@@ -2776,8 +2784,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 {activeProduct.name}
               </h2>
 
-              <div className="flex items-baseline gap-2.5">
-                <div className="text-2xl font-extrabold text-neutral-950 tracking-tight">
+              <div className="flex flex-wrap items-baseline gap-2.5">
+                <div className="ui-amount">
                   {formatKZT(activeProduct.price)}
                 </div>
                 {activeProduct.old_price && activeProduct.old_price > activeProduct.price && (
@@ -2904,27 +2912,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
       {/* SERVICE BOOKING MODAL */}
       {bookingService && (
-        <div
-          onClick={() => {if(!submittingBooking)setBookingService(null)}}
-          className="fixed inset-0 bg-black/50 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg max-h-[92vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
-          >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2">
-                <Calendar className="w-5 h-5 text-neutral-950" />
-                <h2 className="text-lg font-bold text-neutral-950">Запись на услугу</h2>
-              </div>
-              <button
-                onClick={() => {if(!submittingBooking)setBookingService(null)}}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <Sheet title="Запись на услугу" close={() => setBookingService(null)} busy={submittingBooking}>
+          <h2 className="store-cart-title">Запись на услугу</h2>
             <form
               id="booking-form"
               onSubmit={handleBookingSubmit}
@@ -3135,8 +3124,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   : `Подтвердить запись (${formatIsoDateRu(bookingDate)}, ${bookingTime})`}
               </button>
             </div>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* CART & CHECKOUT MODAL */}
@@ -3145,27 +3133,31 @@ function BusinessStorefront({ slug }: { slug: string }) {
           <h2 className="store-cart-title">Корзина</h2>
             <div className="store-checkout flex-1 overflow-y-auto p-5 space-y-5">
               {cartItems.length === 0 ? (
-                <div className="text-center py-10 text-sm text-slate-500">
-                  Корзина пока пуста. Добавьте товары из магазина.
+                <div className="ui-empty" role="status">
+                  <ShoppingCart aria-hidden /><strong>Корзина пока пуста</strong>Добавьте товары из магазина.
                 </div>
               ) : (
                 <>
                   <div className="cart-summary">
                     {cartItems.map((i) => {
                       const prodObj = products.find((p) => p.id === i.productId);
+                      const thumbnail = prodObj && getProductPhotos(prodObj)[0];
                       return (
                         <div
                           key={i.productId}
                           className="cart-line"
                         >
-                          <div className="min-w-0">
-                            <div className="font-medium text-neutral-950 truncate">
+                          {thumbnail && (
+                            <img className="cart-photo" alt="" src={thumbnail} />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="font-medium text-neutral-950">
                               {i.name}
                             </div>
                             <div className="text-xs text-slate-500">
-                              {formatKZT(i.price)} × {i.quantity} ={" "}
+                              {i.quantity > 1 && <span className="block">{formatKZT(i.price)} × {i.quantity}</span>}
                               <strong className="text-neutral-900">
-                                {formatKZT(i.price * i.quantity)}
+                                {formatKZT(i.price * i.quantity).replace(/ ₸$/, "\u00a0₸")}
                               </strong>
                             </div>
                           </div>
@@ -3173,7 +3165,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                             <button
                               type="button"
                               aria-label={"Уменьшить количество · "+i.name} onClick={() => removeFromCart(i.productId)}
-                              className="w-8 h-8 rounded-full bg-[#F1F3F6] flex items-center justify-center text-[#08090D] tiyin-press"
+                              className="w-8 h-8 rounded-full bg-[#F1F3F6] flex items-center justify-center text-tiyin-ink tiyin-press"
                             >
                               <Minus className="w-3.5 h-3.5" />
                             </button>
@@ -3183,7 +3175,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                             <button
                               type="button"
                               aria-label={"Добавить ещё · "+i.name} onClick={() => prodObj && addToCart(prodObj)}
-                              className="w-8 h-8 rounded-full bg-[#168BFF] text-white flex items-center justify-center shadow-sm tiyin-press"
+                              className="w-8 h-8 rounded-full bg-tiyin-blue text-white flex items-center justify-center shadow-sm tiyin-press"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
@@ -3688,7 +3680,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                         После оплаты в Kaspi.kz вернитесь сюда и прикрепите скриншот или PDF-чек — он
                         мгновенно придёт менеджеру вместе с вашим заказом.
                       </p>
-                      <label className="w-full py-3 px-4 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer transition shadow-sm">
+                      <label className="w-full py-3 px-4 rounded-xl ui-primary  font-semibold text-xs flex items-center justify-center gap-2 cursor-pointer transition shadow-sm">
                         <Upload className="w-4 h-4" />
                         <span>
                           {uploadingReceipt
@@ -3901,7 +3893,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
       )}
 
       {connect && <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center sm:p-4">
-        <div role="dialog" aria-modal="true" aria-label="Связь с бизнесом" className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-[#F4F5F7] p-4">
+        <div role="dialog" aria-modal="true" aria-label="Связь с бизнесом" className="w-full max-w-3xl max-h-[90dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-tiyin-bg p-4">
           <div className="flex justify-end gap-3">
             {aiEnabled && <button type="button" className="text-xs" onClick={()=>{setConnect(undefined);setChatOpen(true);}}>Открыть помощника</button>}
             <button type="button" aria-label="Закрыть связь" onClick={()=>setConnect(undefined)}><X className="w-5 h-5" /></button>

@@ -1,4 +1,5 @@
 "use client";
+import { Sheet } from "./ui/Sheet";
 
 import React, { useEffect, useState } from "react";
 import {
@@ -7,7 +8,6 @@ import {
   MoreVertical,
   PlusSquare,
   ExternalLink,
-  X,
   Smartphone,
 } from "lucide-react";
 
@@ -152,10 +152,10 @@ export function StorePwaInstall({
                 )}
               </div>
               <div className="min-w-0">
-                <div className="text-[12.5px] font-bold text-[#08090D] truncate">
+                <div className="text-[12.5px] font-bold text-tiyin-ink truncate">
                   Установить приложение «{displayTitle}»
                 </div>
-                <div className="text-[11px] text-[#858B98] truncate">
+                <div className="text-[11px] text-tiyin-muted truncate">
                   Ярлык витрины на главный экран телефона
                 </div>
               </div>
@@ -174,7 +174,7 @@ export function StorePwaInstall({
         <button
           type="button"
           onClick={handlePressInstall}
-          className="w-full py-3 px-4 rounded-2xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-between gap-3 transition"
+          className="w-full py-3 px-4 rounded-2xl ui-primary  text-xs font-bold flex items-center justify-between gap-3 transition"
         >
           <span className="flex items-center gap-2.5 min-w-0">
             <Smartphone className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -187,15 +187,9 @@ export function StorePwaInstall({
       )}
 
       {guideOpen && (
-        <div
-          onClick={() => setGuideOpen(false)}
-          className="fixed inset-0 bg-black/55 backdrop-blur-[2px] z-[80] flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl"
-          >
-            <div className="flex items-start justify-between gap-3">
+        <Sheet title="Установка приложения" close={() => setGuideOpen(false)}>
+          <div className="overflow-y-auto px-5 pb-5 space-y-4">
+            <div className="pr-11">
               <div className="flex items-center gap-3 min-w-0">
                 <div
                   className="w-11 h-11 rounded-2xl text-white font-extrabold text-sm overflow-hidden flex items-center justify-center shrink-0 shadow-sm"
@@ -220,13 +214,6 @@ export function StorePwaInstall({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setGuideOpen(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
             {platform === "telegram" ? (
@@ -314,7 +301,7 @@ export function StorePwaInstall({
               Понятно
             </button>
           </div>
-        </div>
+        </Sheet>
       )}
     </>
   );

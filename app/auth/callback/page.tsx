@@ -1,4 +1,5 @@
 "use client";
+import { Loading } from "@/components/ui/Loading";
 
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -91,13 +92,13 @@ function AuthCallbackHandler() {
 
   if (errorMsg) {
     return (
-      <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center px-4">
-        <div className="max-w-sm w-full bg-white rounded-3xl border border-slate-200 p-6 text-center space-y-4 shadow-sm">
-          <div className="text-sm font-semibold text-red-700">{errorMsg}</div>
+      <div className="min-h-dvh bg-tiyin-bg flex items-center justify-center px-4">
+        <div className="max-w-sm w-full ui-panel p-6 text-center space-y-4 shadow-sm">
+          <div role="alert" className="text-sm font-semibold text-red-700">{errorMsg}</div>
           <button
             type="button"
             onClick={() => router.replace("/auth?mode=business&tab=login")}
-            className="w-full py-3 rounded-xl bg-neutral-950 text-white text-sm font-semibold"
+            className="w-full py-3 ui-primary text-sm font-semibold"
           >
             Вернуться ко входу
           </button>
@@ -107,9 +108,7 @@ function AuthCallbackHandler() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center text-sm text-slate-500">
-      Выполняем вход через Google...
-    </div>
+    <Loading label="Выполняем вход через Google..." />
   );
 }
 
@@ -117,9 +116,7 @@ export default function AuthCallbackPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#FAFAFB] flex items-center justify-center text-sm text-slate-500">
-          Выполняем вход...
-        </div>
+        <Loading label="Выполняем вход..." />
       }
     >
       <AuthCallbackHandler />

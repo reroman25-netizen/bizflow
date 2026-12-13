@@ -14,8 +14,8 @@ const paddingMap = {
 };
 
 const toneMap = {
-  surface: "bg-white border border-[#E9ECF1]/80 shadow-tiyin-card text-[#08090D]",
-  subtle: "bg-[#F1F3F6] border border-transparent text-[#08090D]",
+  surface: "ui-panel text-tiyin-ink",
+  subtle: "bg-[#F1F3F6] border border-transparent text-tiyin-ink",
   dark: "bg-[#08090D] border border-white/10 shadow-tiyin-card text-white",
 };
 

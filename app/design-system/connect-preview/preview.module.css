@@ -101,3 +101,19 @@
 .root[data-embedded="true"] { display:block; min-height:0; }
 .root[data-embedded="true"] .main { padding:0; }
 .root[data-embedded="true"] .alt { margin-bottom:12px; }
+
+.root .tabs {background:#e3e7ef;border:none;border-radius:18px;padding:4px;gap:2px}
+.root .tabs button {border-radius:14px;font-size:13px}
+.root .tabs button[aria-current] {background:white;color:var(--ink);box-shadow:0 1px 4px #16213512}
+.root .inbox {border:none;border-radius:var(--ui-radius)}
+.root .rail button[aria-current] {background:var(--tiyin-blue-soft);color:var(--accent)}
+.root .threadMeta b,.root .rail b {background:var(--accent);color:white}
+.root .chatHeader {padding-top:calc(10px + var(--ui-top))}
+.root .bubble {border-radius:18px;line-height:1.45}
+.root .top h1 {font-size:26px;letter-spacing:-.04em}
+.root .thread {min-height:68px}
+@media(max-width:767px){
+  .root .mobileNav {background:var(--surface);padding:8px 0 var(--ui-bottom)}
+  .root .mobileNav button {display:grid;gap:4px;justify-items:center;font-size:11px}
+  .root .mobileNav button[aria-current] {color:var(--accent)}
+}

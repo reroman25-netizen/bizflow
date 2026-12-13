@@ -416,7 +416,7 @@ function AuthForm() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAFAFB] flex flex-col justify-center items-center px-4 py-10">
+    <div className="ui-auth ui-screen flex flex-col items-center px-4">
       <TelegramMiniAppInit />
       <div className="w-full max-w-md">
         <div className="flex items-center justify-between mb-6">
@@ -432,7 +432,7 @@ function AuthForm() {
           </Link>
         </div>
 
-        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8">
+        <div className="ui-auth-content">
           {pendingTgChoice ? (
             <div className="space-y-4">
               <div>
@@ -450,7 +450,7 @@ function AuthForm() {
                 type="button"
                 disabled={loading}
                 onClick={handleConfirmCreateTelegramAccount}
-                className="w-full py-3.5 px-4 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition"
+                className="w-full py-3.5 px-4 rounded-xl ui-primary disabled:opacity-50  font-semibold text-sm inline-flex items-center justify-center gap-2 transition"
               >
                 <UserPlus className="w-4 h-4" />
                 <span>
@@ -503,7 +503,7 @@ function AuthForm() {
               )}
 
               {errorMsg && (
-                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                <div role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
                   {errorMsg}
                 </div>
               )}
@@ -522,10 +522,10 @@ function AuthForm() {
             </div>
           ) : (
             <>
-              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-2xl mb-6">
+              <div className="ui-segments grid grid-cols-2 mb-5">
                 <button
                   type="button"
-                  onClick={() => setRoleMode("business")}
+                  aria-pressed={roleMode === "business"} onClick={() => setRoleMode("business")}
                   className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition ${
                     roleMode === "business"
                       ? "bg-white text-neutral-950 shadow-sm"
@@ -537,7 +537,7 @@ function AuthForm() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setRoleMode("client")}
+                  aria-pressed={roleMode === "client"} onClick={() => setRoleMode("client")}
                   className={`flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition ${
                     roleMode === "client"
                       ? "bg-white text-neutral-950 shadow-sm"
@@ -549,40 +549,31 @@ function AuthForm() {
                 </button>
               </div>
 
-              <h1 className="text-2xl font-bold text-neutral-950 mb-1">
+              <h1 className="ui-title mb-2">
                 {authTab === "register"
                   ? roleMode === "business"
-                    ? "Создать платформу бизнеса"
+                    ? "Создать витрину"
                     : "Регистрация клиента"
                   : "Вход в TIYIN OS"}
               </h1>
-              <p className="text-sm text-slate-500 mb-5">
-                {roleMode === "business"
-                  ? "Войдите за 1 клик через Google или Telegram — без лишних паролей."
-                  : "Регистрация для клиентов не обязательна — вы всегда можете заказывать без входа."}
+              <p className="text-sm text-slate-600 mb-4">
+                {roleMode === "client" ? "Оформлять заказы можно и без аккаунта." :
+                  authTab === "register" ? "3 месяца бесплатно · 0% комиссии с продаж" : "Войдите в кабинет бизнеса"}
               </p>
-
               {roleMode === "business" && authTab === "register" && (
-                <div className="mb-5 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 p-3.5 text-xs text-emerald-950 space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-emerald-900">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span>3 месяца бесплатно · далее 990 ₸/мес (PRO 4 990 ₸ — 1 мес. бесплатно)</span>
-                  </div>
-                  <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    <strong>0% комиссии с ваших продаж</strong> — мы не берем процент с заказов.
-                    Витрина, база клиентов и брендированное приложение на экран телефона с вашим
-                    логотипом доступны сразу после регистрации.
-                  </p>
-                </div>
+                <details className="ui-terms">
+                  <summary>Условия и тарифы</summary>
+                  <p>После пробного периода — 990 ₸/мес. PRO — 4 990 ₸/мес, первый месяц бесплатно. Витрина, база клиентов и приложение с вашим логотипом доступны сразу.</p>
+                </details>
               )}
 
-              <div className="mb-5 space-y-3">
+              <div className="space-y-2 mb-3">
                 {!isMiniApp && (
                   <button
                     type="button"
                     disabled={googleLoading || loading}
                     onClick={handleGoogleLogin}
-                    className="w-full py-3 px-4 rounded-xl bg-white hover:bg-slate-50 disabled:opacity-50 border border-slate-300 text-neutral-900 font-semibold text-sm inline-flex items-center justify-center gap-2.5 transition shadow-sm"
+                    className="w-full py-3 px-4 ui-panel disabled:opacity-50 text-neutral-900 font-semibold text-sm inline-flex items-center justify-center gap-2.5 transition shadow-sm"
                   >
                     <GoogleIcon />
                     <span>
@@ -604,13 +595,13 @@ function AuthForm() {
                 <div className="relative flex items-center py-1">
                   <div className="flex-grow border-t border-slate-200" />
                   <span className="mx-3 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                    или по почте и паролю
+                    или по почте
                   </span>
                   <div className="flex-grow border-t border-slate-200" />
                 </div>
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-3">
                 {authTab === "register" && (
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -621,7 +612,7 @@ function AuthForm() {
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Например: Айгерим"
-                      className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      className="w-full px-4 py-3 ui-field"
                       required
                     />
                   </div>
@@ -638,7 +629,7 @@ function AuthForm() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="name@example.com"
-                      className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      className="w-full pl-10 pr-4 py-3 ui-field"
                       required
                     />
                   </div>
@@ -656,7 +647,7 @@ function AuthForm() {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="••••••"
                       minLength={6}
-                      className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
+                      className="w-full pl-10 pr-4 py-3 ui-field"
                       required
                     />
                   </div>
@@ -673,13 +664,13 @@ function AuthForm() {
                 )}
 
                 {errorMsg && (
-                  <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                  <div role="alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
                     {errorMsg}
                   </div>
                 )}
 
                 {infoMsg && (
-                  <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
+                  <div role="status" className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5">
                     {infoMsg}
                   </div>
                 )}
@@ -687,7 +678,7 @@ function AuthForm() {
                 <button
                   type="submit"
                   disabled={loading || (authTab === "register" && !legalAccepted)}
-                  className="w-full py-3.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white font-semibold text-sm transition"
+                  className="ui-primary w-full"
                 >
                   {loading
                     ? "Подождите..."
@@ -707,7 +698,7 @@ function AuthForm() {
                         setAuthTab("login");
                         setErrorMsg("");
                       }}
-                      className="text-neutral-950 font-semibold hover:underline"
+                      className="font-semibold text-tiyin-blue hover:underline"
                     >
                       Войти
                     </button>
@@ -721,7 +712,7 @@ function AuthForm() {
                         setAuthTab("register");
                         setErrorMsg("");
                       }}
-                      className="text-neutral-950 font-semibold hover:underline"
+                      className="font-semibold text-tiyin-blue hover:underline"
                     >
                       Создать
                     </button>

@@ -1,4 +1,6 @@
 "use client";
+import { Loading } from "@/components/ui/Loading";
+import { Navigation as Dock, useScreenPosition } from "@/components/ui/Navigation";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
@@ -308,6 +310,7 @@ export default function CourierCabinetPage() {
   const [business, setBusiness] = useState<CourierBusinessInfo | null>(null);
   const [deliveries, setDeliveries] = useState<CourierDeliveryItem[]>([]);
   const [activeTab, setActiveTab] = useState<CourierTab>("active");
+  useScreenPosition(activeTab);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const [togglingShift, setTogglingShift] = useState(false);
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -609,20 +612,14 @@ export default function CourierCabinetPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-        <div className="text-sm font-semibold text-[#86868B]">
-          Загружаем кабинет курьера...
-        </div>
-      </div>
-    );
+    return <Loading label="Загружаем кабинет курьера…" />;
   }
 
   // LOGIN / INVITE ONBOARDING SCREEN
   if (!courier || !business) {
     return (
-      <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm bg-white rounded-[28px] border border-[#E5E5EA] p-6 shadow-sm space-y-5">
+      <div className="min-h-dvh bg-tiyin-bg text-tiyin-ink flex items-center justify-center p-4">
+        <div className="w-full max-w-sm ui-panel p-6 shadow-sm space-y-5">
           <div className="space-y-1.5 text-center">
             <div className="w-12 h-12 rounded-2xl bg-[#1D1D1F] text-white flex items-center justify-center mx-auto">
               <Truck className="w-6 h-6" />
@@ -630,7 +627,7 @@ export default function CourierCabinetPage() {
             <h1 className="text-xl font-bold tracking-tight pt-1">
               Кабинет курьера TIYIN OS
             </h1>
-            <p className="text-xs text-[#86868B] leading-relaxed">
+            <p className="text-xs text-tiyin-muted leading-relaxed">
               Активируйте приглашение в боте и дождитесь подтверждения владельца. Затем откройте кабинет из Telegram.
             </p>
           </div>
@@ -639,7 +636,7 @@ export default function CourierCabinetPage() {
             {profiles.map(profile => (
               <button key={profile.id} type="button" disabled={loggingIn}
                 onClick={() => syncCourierSession({ profileId: profile.id })}
-                className="w-full py-2.5 rounded-xl bg-[#F5F5F7] text-xs font-bold">
+                className="w-full py-2.5 rounded-xl bg-tiyin-bg text-xs font-bold">
                 {profile.name}
               </button>
             ))}
@@ -650,7 +647,7 @@ export default function CourierCabinetPage() {
             )}
             <button type="button" disabled={loggingIn}
               onClick={() => syncCourierSession({ profileId: new URLSearchParams(window.location.search).get("profile") || "" })}
-              className="w-full py-3.5 rounded-2xl bg-[#0071E3] hover:bg-[#0062C4] text-white text-sm font-bold">
+              className="w-full py-3.5 rounded-2xl bg-tiyin-blue hover:bg-[#0062C4] text-white text-sm font-bold">
               {loggingIn ? "Входим..." : "Войти через Telegram"}
             </button>
           </div>
@@ -706,11 +703,11 @@ export default function CourierCabinetPage() {
     return (
       <div
         key={d.id}
-        className="bg-white rounded-[24px] border border-[#E5E5EA] p-4 shadow-sm space-y-3.5"
+        className="ui-panel p-4 shadow-sm space-y-3.5"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="font-extrabold text-sm text-[#1D1D1F]">
+            <span className="font-extrabold text-sm text-tiyin-ink">
               {d.order?.order_code || "Заказ"}
             </span>
             {isNew && (
@@ -741,12 +738,12 @@ export default function CourierCabinetPage() {
 
         {/* Addresses A -> B */}
         <div className="space-y-2 text-xs">
-          <div className="p-3 rounded-2xl bg-[#F5F5F7] space-y-0.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#86868B] flex items-center gap-1">
-              <Store className="w-3.5 h-3.5 text-[#1D1D1F]" />
+          <div className="p-3 rounded-2xl bg-tiyin-bg space-y-0.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-tiyin-muted flex items-center gap-1">
+              <Store className="w-3.5 h-3.5 text-tiyin-ink" />
               <span>Точка А · Забрать в магазине</span>
             </div>
-            <div className="font-bold text-[#1D1D1F] text-sm">
+            <div className="font-bold text-tiyin-ink text-sm">
               {d.pickup_address || business.pickupAddress}
             </div>
             {(business.pickupEntrance || business.pickupComment) && (
@@ -761,7 +758,7 @@ export default function CourierCabinetPage() {
               <MapPin className="w-3.5 h-3.5" />
               <span>Точка Б · Отвезти покупателю</span>
             </div>
-            <div className="font-bold text-[#1D1D1F] text-sm">
+            <div className="font-bold text-tiyin-ink text-sm">
               {d.dropoff_address}
             </div>
             {d.order?.comment && (
@@ -774,10 +771,10 @@ export default function CourierCabinetPage() {
         {d.order && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <div>
-              <div className="text-xs font-bold text-[#1D1D1F]">
+              <div className="text-xs font-bold text-tiyin-ink">
                 {d.order.client_name} • {d.order.client_phone}
               </div>
-              <div className="text-[11px] text-[#86868B]">
+              <div className="text-[11px] text-tiyin-muted">
                 {d.order.payment_status === "paid"
                   ? "✅ Оплачено онлайн"
                   : `💵 Взять с клиента: ${formatKZT(d.order.total_price)} (${d.order.payment_method})`}
@@ -812,7 +809,7 @@ export default function CourierCabinetPage() {
               href={build2GisRouteUrl(d)}
               target="_blank"
               rel="noreferrer"
-              className="py-2.5 px-3 rounded-xl bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] text-xs font-bold flex items-center justify-center gap-1.5 transition"
+              className="py-2.5 px-3 rounded-xl bg-tiyin-bg hover:bg-[#EBEBF0] text-tiyin-ink text-xs font-bold flex items-center justify-center gap-1.5 transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Открыть в 2ГИС</span>
@@ -837,7 +834,7 @@ export default function CourierCabinetPage() {
             type="button"
             disabled={busy}
             onClick={() => handleOrderAction(d.id, "pickup")}
-            className="w-full py-3.5 rounded-2xl bg-[#0071E3] hover:bg-[#0062C4] text-white text-sm font-extrabold shadow-sm transition disabled:opacity-50"
+            className="w-full py-3.5 rounded-2xl bg-tiyin-blue hover:bg-[#0062C4] text-white text-sm font-extrabold shadow-sm transition disabled:opacity-50"
           >
             {busy ? "Обновляем..." : "📦 Забрал заказ в магазине"}
           </button>
@@ -855,7 +852,7 @@ export default function CourierCabinetPage() {
         )}
 
         {isDone && (
-          <div className="text-[11px] text-[#86868B] pt-1 border-t border-[#F5F5F7]">
+          <div className="text-[11px] text-tiyin-muted pt-1 border-t border-[#F5F5F7]">
             Доставлен: {formatShortTime(d.delivered_at || d.created_at)}
           </div>
         )}
@@ -864,7 +861,7 @@ export default function CourierCabinetPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] pb-24">
+    <div className="min-h-dvh bg-tiyin-bg text-tiyin-ink pb-24">
       {/* TOP COURIER SHIFT BAR */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl border-b border-[#E5E5EA] px-4 py-3">
         <div className="max-w-lg mx-auto flex items-center justify-between gap-2">
@@ -876,7 +873,7 @@ export default function CourierCabinetPage() {
               <div className="font-bold text-sm truncate">
                 {courier.name} · {TRANSPORT_META[courier.transport_type]?.label || "Авто"}
               </div>
-              <div className="text-[11px] text-[#86868B] truncate">
+              <div className="text-[11px] text-tiyin-muted truncate">
                 {business.name} ({business.city})
               </div>
             </div>
@@ -901,7 +898,7 @@ export default function CourierCabinetPage() {
               className={`px-3.5 py-2 rounded-full text-xs font-extrabold transition flex items-center gap-1.5 ${
                 courier.is_online
                   ? "bg-[#34C759] text-white shadow-sm"
-                  : "bg-[#F5F5F7] text-[#86868B] border border-[#E5E5EA]"
+                  : "bg-tiyin-bg text-tiyin-muted border border-[#E5E5EA]"
               }`}
             >
               <span
@@ -916,7 +913,7 @@ export default function CourierCabinetPage() {
               type="button"
               onClick={() => syncCourierSession({ profileId: courier.id, silent: false })}
               title="Обновить"
-              className="p-2 rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
+              className="p-2 rounded-full bg-tiyin-bg text-tiyin-ink"
             >
               <RefreshCw className={`w-4 h-4 ${loggingIn ? "animate-spin" : ""}`} />
             </button>
@@ -940,7 +937,7 @@ export default function CourierCabinetPage() {
         </div>
       )}
 
-      <main className="max-w-lg mx-auto px-4 pt-4 space-y-4">
+      <main className="ui-route max-w-lg mx-auto px-4 pt-4 space-y-4">
         {/* LIVE ROUTE MAP AT THE TOP OF COURIER CABINET */}
         <CourierRouteMap
           courierLat={currentLat}
@@ -960,7 +957,7 @@ export default function CourierCabinetPage() {
               Новые заказы ({newDeliveries.length})
             </h2>
             {newDeliveries.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-[#E5E5EA] p-6 text-center text-xs text-[#86868B]">
+              <div className="ui-panel p-6 text-center text-xs text-tiyin-muted">
                 Новых назначенных заказов пока нет. Держите тумблер «На смене» включённым.
               </div>
             ) : (
@@ -976,8 +973,8 @@ export default function CourierCabinetPage() {
               Выполняемые доставки ({activeDeliveries.length})
             </h2>
             {activeDeliveries.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-[#E5E5EA] p-6 text-center space-y-2">
-                <div className="text-xs text-[#86868B]">
+              <div className="ui-panel p-6 text-center space-y-2">
+                <div className="text-xs text-tiyin-muted">
                   Сейчас нет активных доставок в пути.
                 </div>
                 {newDeliveries.length > 0 && (
@@ -1003,7 +1000,7 @@ export default function CourierCabinetPage() {
               Завершённые сегодня ({completedToday.length})
             </h2>
             {completedToday.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-[#E5E5EA] p-6 text-center text-xs text-[#86868B]">
+              <div className="ui-panel p-6 text-center text-xs text-tiyin-muted">
                 Сегодня завершённых доставок пока нет.
               </div>
             ) : (
@@ -1017,13 +1014,13 @@ export default function CourierCabinetPage() {
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-white rounded-2xl border border-[#E5E5EA] p-4">
-                <div className="text-xs text-[#86868B]">Всего доставок</div>
+                <div className="text-xs text-tiyin-muted">Всего доставок</div>
                 <div className="text-2xl font-extrabold mt-1">
                   {courier.completed_count || allCompletedHistory.length}
                 </div>
               </div>
               <div className="bg-white rounded-2xl border border-[#E5E5EA] p-4">
-                <div className="text-xs text-[#86868B]">Заработано</div>
+                <div className="text-xs text-tiyin-muted">Заработано</div>
                 <div className="text-2xl font-extrabold text-[#248A3D] mt-1">
                   {formatKZT(courier.total_earned)}
                 </div>
@@ -1045,7 +1042,7 @@ export default function CourierCabinetPage() {
             {authError && <p role="alert" className="text-xs text-red-700">{authError}</p>}
 
             {allCompletedHistory.length === 0 ? (
-              <div className="bg-white rounded-3xl border border-[#E5E5EA] p-6 text-center text-xs text-[#86868B]">
+              <div className="ui-panel p-6 text-center text-xs text-tiyin-muted">
                 История доставок пока пуста.
               </div>
             ) : (
@@ -1056,9 +1053,8 @@ export default function CourierCabinetPage() {
       </main>
 
       {/* MOBILE BOTTOM TABS FOR COURIER */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-xl border-t border-[#E5E5EA] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-lg mx-auto grid grid-cols-4 gap-1">
-          {[
+      <Dock label="Доставка" current={activeTab} onSelect={id => setActiveTab(id)}
+        className="tb-module-nav" items={[
             {
               id: "new" as CourierTab,
               label: "Новые",
@@ -1083,30 +1079,7 @@ export default function CourierCabinetPage() {
               badge: 0,
               icon: Wallet,
             },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setActiveTab(t.id)}
-                className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
-                  active ? "text-[#0071E3] font-bold" : "text-[#86868B] font-medium"
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] mt-0.5">{t.label}</span>
-                {t.badge > 0 && (
-                  <span className="absolute top-0.5 right-3 min-w-[16px] h-[16px] px-1 rounded-full bg-[#34C759] text-white text-[9px] font-extrabold flex items-center justify-center">
-                    {t.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+          ].map(({icon: Icon, ...item}) => ({ ...item, icon: <Icon size={21} /> }))} />
     </div>
   );
 }

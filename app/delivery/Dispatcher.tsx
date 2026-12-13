@@ -1,4 +1,6 @@
 "use client";
+import { Loading } from "@/components/ui/Loading";
+import { Navigation as Dock, useScreenPosition } from "@/components/ui/Navigation";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -281,6 +283,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
   const [hasYandexApi, setHasYandexApi] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AppTab>("dispatch");
+  useScreenPosition(activeTab);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
@@ -672,21 +675,15 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-        <div className="text-sm font-semibold text-[#86868B]">
-          Загружаем TIYIN Доставку...
-        </div>
-      </div>
-    );
+    return <Loading label="Загружаем TIYIN Доставку…" />;
   }
 
   if (!accessToken && !preview) {
     return (
-      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-        <div className="max-w-sm w-full bg-white rounded-[26px] border border-[#E5E5EA] p-6 text-center space-y-3">
-          <div className="text-lg font-bold text-[#1D1D1F]">TIYIN Доставка</div>
-          <p className="text-xs text-[#86868B]">
+      <div className="min-h-dvh bg-tiyin-bg flex items-center justify-center p-4">
+        <div className="max-w-sm w-full ui-panel p-6 text-center space-y-3">
+          <div className="text-lg font-bold text-tiyin-ink">TIYIN Доставка</div>
+          <p className="text-xs text-tiyin-muted">
             Войдите в кабинет бизнеса TIYIN OS, чтобы управлять курьерами и доставками.
           </p>
           <Link
@@ -741,7 +738,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
             <Link
               href={preview ? "/design-system/business-preview?tab=settings" : "/dashboard?tab=settings"}
               title="Назад в настройки кабинета"
-              className="w-9 h-9 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] flex items-center justify-center shrink-0"
+              className="w-9 h-9 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] flex items-center justify-center shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
@@ -749,10 +746,10 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               <Bike className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="tb-title truncate">
+              <h1 className="font-semibold text-base truncate">
                 TIYIN Доставка
               </h1>
-              <div className="text-[11px] text-[#86868B] truncate">
+              <div className="text-[11px] text-tiyin-muted truncate">
                 {businessName} · г. {selectedCity}
               </div>
             </div>
@@ -772,7 +769,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
             <button
               type="button"
               onClick={() => loadDeliveryHub(accessToken, false)}
-              className="w-9 h-9 rounded-full bg-[#F5F5F7] flex items-center justify-center"
+              className="w-9 h-9 rounded-full bg-tiyin-bg flex items-center justify-center"
               title="Обновить"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
@@ -826,21 +823,21 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               activeDeliveries={activeDeliveries}
             />}
 
-            <div className="grid grid-cols-3 gap-2">
-              <div className="bg-white rounded-2xl border border-[#E5E5EA] p-3 text-center">
-                <div className="text-[11px] text-[#86868B]">Ждут курьера</div>
-                <div className="text-lg font-extrabold text-[#1D1D1F]">
+            <div className="ui-stats ui-panel">
+              <div className="text-center">
+                <div className="text-[11px] text-tiyin-muted">Ждут курьера</div>
+                <div className="text-lg font-extrabold text-tiyin-ink">
                   {pendingOrders.length}
                 </div>
               </div>
-              <div className="bg-white rounded-2xl border border-[#E5E5EA] p-3 text-center">
-                <div className="text-[11px] text-[#86868B]">В пути</div>
+              <div className="text-center">
+                <div className="text-[11px] text-tiyin-muted">В пути</div>
                 <div className="text-lg font-extrabold text-[#0071E3]">
                   {activeDeliveries.length}
                 </div>
               </div>
-              <div className="bg-white rounded-2xl border border-[#E5E5EA] p-3 text-center">
-                <div className="text-[11px] text-[#86868B]">На смене</div>
+              <div className="text-center">
+                <div className="text-[11px] text-tiyin-muted">На смене</div>
                 <div className="text-lg font-extrabold text-[#248A3D]">
                   {onlineCouriers.length} / {couriers.length}
                 </div>
@@ -850,7 +847,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
             {/* 1. UNASSIGNED ORDERS WAITING FOR COURIER */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#1D1D1F]">
+                <h2 className="text-sm font-extrabold text-tiyin-ink">
                   Ждут назначения курьера ({pendingOrders.length})
                 </h2>
                 {couriers.length === 0 && (
@@ -868,7 +865,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               </div>
 
               {pendingOrders.length === 0 ? (
-                <div className="tb-panel text-center text-xs text-[#86868B]">
+                <div className="tb-panel text-center text-xs text-tiyin-muted">
                   Все заказы на доставку уже распределены между курьерами.
                 </div>
               ) : (
@@ -885,7 +882,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-extrabold text-sm text-[#1D1D1F]">
+                            <span className="font-extrabold text-sm text-tiyin-ink">
                               {ord.order_code}
                             </span>
                             {ord.reassignDeliveryId && <span className="text-xs font-bold text-amber-700">Нужно переназначить</span>}
@@ -902,7 +899,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                           <div className="text-xs text-[#424245] mt-1">
                             📍 <strong>{ord.delivery_address || "Адрес не указан"}</strong>
                           </div>
-                          <div className="text-[11px] text-[#86868B] mt-0.5">
+                          <div className="text-[11px] text-tiyin-muted mt-0.5">
                             {ord.client_name} • {ord.client_phone} · {formatKZT(ord.total_price)}
                           </div>
                         </div>
@@ -910,7 +907,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                         <button
                           type="button"
                           onClick={() => setActiveTrackCode(ord.order_code || ord.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[11px] font-bold text-[#1D1D1F] shrink-0"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-[11px] font-bold text-tiyin-ink shrink-0"
                           title="Открыть живой трекинг прямо здесь"
                         >
                           <Navigation className="w-3 h-3 text-[#0071E3]" />
@@ -942,7 +939,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                               onClick={() =>
                                 setPickerOrderId((prev) => (prev === ord.id ? null : ord.id))
                               }
-                              className="px-3.5 py-2 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-xs font-bold text-[#1D1D1F]"
+                              className="px-3.5 py-2 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold text-tiyin-ink"
                             >
                               Выбрать курьера ▾
                             </button>
@@ -970,7 +967,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                               type="button"
                               disabled={busy}
                               onClick={() => handleAssignCourier(ord.id, c.id, false, ord.reassignDeliveryId, ord.handoffRequired)}
-                              className="w-full px-3 py-2 rounded-xl bg-[#F5F5F7] hover:bg-emerald-50 flex items-center justify-between text-xs font-bold"
+                              className="w-full px-3 py-2 rounded-xl bg-tiyin-bg hover:bg-emerald-50 flex items-center justify-between text-xs font-bold"
                             >
                               <span className="flex items-center gap-2">
                                 <span
@@ -996,7 +993,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
             {/* 2. ACTIVE DELIVERIES IN PROGRESS + LIVE CUSTOMER TRACKING CONTROLS */}
             {activeDeliveries.length > 0 && (
               <div className="space-y-2.5">
-                <h2 className="text-sm font-extrabold text-[#1D1D1F]">
+                <h2 className="text-sm font-extrabold text-tiyin-ink">
                   Курьеры в пути ({activeDeliveries.length})
                 </h2>
                 {activeDeliveries.map((d) => {
@@ -1029,7 +1026,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                         {d.courier_phone && (
                           <a
                             href={`tel:${d.courier_phone.replace(/[^\d+]/g, "")}`}
-                            className="p-2 rounded-full bg-[#F5F5F7] text-[#1D1D1F]"
+                            className="p-2 rounded-full bg-tiyin-bg text-tiyin-ink"
                             title="Позвонить курьеру"
                           >
                             <Phone className="w-3.5 h-3.5" />
@@ -1072,7 +1069,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                             setCopiedId(`track_${d.id}`);
                             setTimeout(() => setCopiedId(null), 2000);
                           }}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-xs font-bold text-[#1D1D1F]"
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold text-tiyin-ink"
                         >
                           {copiedId === `track_${d.id}` ? (
                             <>
@@ -1103,7 +1100,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-extrabold">Курьеры ({couriers.length})</h2>
-                <p className="text-xs text-[#86868B]">
+                <p className="text-xs text-tiyin-muted">
                   Отправьте курьеру ссылку — он откроет свой кабинет с картой на телефоне
                 </p>
               </div>
@@ -1122,7 +1119,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               <div className="tb-panel text-center space-y-3">
                 <Bike className="w-10 h-10 text-slate-300 mx-auto" />
                 <div className="text-sm font-bold">Курьеров пока нет</div>
-                <p className="text-xs text-[#86868B] max-w-xs mx-auto">
+                <p className="text-xs text-tiyin-muted max-w-xs mx-auto">
                   Добавьте своих курьеров, укажите их транспорт и отправьте приглашение в WhatsApp или Telegram.
                 </p>
                 <button
@@ -1157,7 +1154,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
                                 c.is_online
                                   ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                  : "bg-[#F5F5F7] text-[#86868B]"
+                                  : "bg-tiyin-bg text-tiyin-muted"
                               }`}
                             >
                               <span
@@ -1168,11 +1165,11 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                               {c.is_online ? "На смене" : "Не на смене"}
                             </span>
                             <span className="font-extrabold text-sm">{c.name}</span>
-                            <span className="px-2 py-0.5 rounded-md bg-[#F5F5F7] text-xs font-semibold">
+                            <span className="px-2 py-0.5 rounded-md bg-tiyin-bg text-xs font-semibold">
                               {TRANSPORT_BADGE[c.transport_type] || "🚗 Авто"}
                             </span>
                           </div>
-                          <div className="text-xs text-[#86868B] mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                          <div className="text-xs text-tiyin-muted mt-1 flex flex-wrap gap-x-3 gap-y-1">
                             <span>{c.phone}</span>
                             <span>Зона: {c.work_zone}</span>
                             <span>График: {c.work_schedule}</span>
@@ -1183,7 +1180,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                         <button
                           type="button"
                           onClick={() => handleDeleteCourier(c.id, c.name)}
-                          className="p-2 rounded-full text-[#86868B] hover:text-red-600 hover:bg-red-50"
+                          className="p-2 rounded-full text-tiyin-muted hover:text-red-600 hover:bg-red-50"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1203,23 +1200,23 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                         {c.is_active && !c.courier_verified_at && (
                           <button type="button" disabled={Boolean(courierAuthBusy)}
                             onClick={() => handleCourierAccess(c, "issue_invite")}
-                            className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">
+                            className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">
                             {invitationActive ? "Выдать новое приглашение" : "Выдать приглашение"}
                           </button>
                         )}
                         {invitationActive && (
                           <button type="button" disabled={Boolean(courierAuthBusy)}
                             onClick={() => handleCourierAccess(c, "revoke_invite")}
-                            className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">Отозвать приглашение</button>
+                            className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">Отозвать приглашение</button>
                         )}
                         {c.courier_verified_at && (
                           <button type="button" disabled={Boolean(courierAuthBusy)}
                             onClick={() => handleCourierAccess(c, "reset_binding")}
-                            className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">Сбросить Telegram</button>
+                            className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">Сбросить Telegram</button>
                         )}
                         <button type="button" disabled={Boolean(courierAuthBusy)}
                           onClick={() => handleCourierAccess(c, "toggle_active")}
-                          className="px-3 py-1.5 rounded-xl bg-[#F5F5F7] font-bold">
+                          className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">
                           {c.is_active ? "Отключить доступ" : "Включить доступ"}
                         </button>
                       </div>
@@ -1239,7 +1236,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                               setCopiedId(c.id);
                               setTimeout(() => setCopiedId(null), 2000);
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#F5F5F7] hover:bg-[#EBEBF0] text-xs font-bold"
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold"
                           >
                             {copiedId === c.id ? (
                               <>
@@ -1284,7 +1281,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                 <select
                   value={payrollCourierId}
                   onChange={(e) => setPayrollCourierId(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-[#E5E5EA] text-xs font-bold bg-[#F5F5F7]"
+                  className="px-3 py-1.5 rounded-xl border border-[#E5E5EA] text-xs font-bold bg-tiyin-bg"
                 >
                   <option value="all">Все курьеры</option>
                   {couriers.map((c) => (
@@ -1309,7 +1306,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                     className={`px-3 py-1.5 rounded-full text-xs font-bold ${
                       payrollPeriod === p.id
                         ? "bg-[#1D1D1F] text-white"
-                        : "bg-[#F5F5F7] text-[#424245]"
+                        : "bg-tiyin-bg text-[#424245]"
                     }`}
                   >
                     {p.label}
@@ -1318,8 +1315,8 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
-                <div className="p-3.5 rounded-2xl bg-[#F5F5F7]">
-                  <div className="text-[11px] text-[#86868B]">Доставлено заказов</div>
+                <div className="p-3.5 rounded-2xl bg-tiyin-bg">
+                  <div className="text-[11px] text-tiyin-muted">Доставлено заказов</div>
                   <div className="text-xl font-extrabold mt-0.5">
                     {completedHistory.length}
                   </div>
@@ -1342,10 +1339,10 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                         </span>
                         <span className="text-[#248A3D]">{formatKZT(d.courier_payout)}</span>
                       </div>
-                      <div className="text-[11px] text-[#86868B] truncate">
+                      <div className="text-[11px] text-tiyin-muted truncate">
                         {d.pickup_address} → {d.dropoff_address}
                       </div>
-                      <div className="text-[10px] text-[#86868B]">
+                      <div className="text-[10px] text-tiyin-muted">
                         {formatDate(d.delivered_at || d.created_at)}
                       </div>
                     </div>
@@ -1371,7 +1368,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                       setPickupLat(String(preset.lat));
                       setPickupLng(String(preset.lng));
                     }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-sm font-bold"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm font-bold"
                   >
                     {KZ_CITY_GEO_PRESETS.map((c) => (
                       <option key={c.name} value={c.name}>
@@ -1389,7 +1386,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                       value={pickupAddress}
                       onChange={(e) => setPickupAddress(e.target.value)}
                       placeholder="ул. Абая 44"
-                      className="flex-1 px-3 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-sm"
+                      className="flex-1 px-3 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm"
                     />
                     <button
                       type="button"
@@ -1404,14 +1401,14 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               </div>
 
               <div className="flex items-center justify-between text-xs">
-                <span className="font-mono text-[#86868B]">
+                <span className="font-mono text-tiyin-muted">
                   {pickupLat}, {pickupLng}
                 </span>
                 <button
                   type="button"
                   onClick={handleDetectGps}
                   disabled={locating}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F5F5F7] font-bold"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-tiyin-bg font-bold"
                 >
                   <Navigation className="w-3.5 h-3.5 text-[#0071E3]" />
                   <span>{locating ? "..." : "По GPS"}</span>
@@ -1437,12 +1434,12 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   onClick={() => setDispatchMode("manual")}
                   className={`p-3 rounded-2xl border-2 text-left ${
                     dispatchMode === "manual"
-                      ? "border-[#1D1D1F] bg-[#F5F5F7]"
+                      ? "border-[#1D1D1F] bg-tiyin-bg"
                       : "border-[#E5E5EA]"
                   }`}
                 >
                   <div className="text-xs font-extrabold">🎯 Умная подсказка</div>
-                  <div className="text-[11px] text-[#86868B] mt-0.5">
+                  <div className="text-[11px] text-tiyin-muted mt-0.5">
                     Назначаете кнопкой, система подсказывает ближайшего свободного курьера
                   </div>
                 </button>
@@ -1457,7 +1454,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   }`}
                 >
                   <div className="text-xs font-extrabold">⚡ Полный автопилот</div>
-                  <div className="text-[11px] text-[#86868B] mt-0.5">
+                  <div className="text-[11px] text-tiyin-muted mt-0.5">
                     Заказы сами распределяются между свободными курьерами на смене
                   </div>
                 </button>
@@ -1472,7 +1469,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   min={0}
                   value={defaultPayout}
                   onChange={(e) => setDefaultPayout(e.target.value)}
-                  className="w-40 px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-sm font-bold"
+                  className="w-40 px-3.5 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm font-bold"
                 />
               </div>
 
@@ -1510,7 +1507,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                 type="button"
                 onClick={() => setAddModalOpen(false)}
                 aria-label="Закрыть"
-                className="p-1.5 rounded-full bg-[#F5F5F7]"
+                className="p-1.5 rounded-full bg-tiyin-bg"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1525,7 +1522,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder="Ерлан"
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-sm"
+                  className="w-full px-3 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm"
                 />
               </div>
               <div>
@@ -1536,7 +1533,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
                   placeholder="+7 707 123 45 67"
-                  className="w-full px-3 py-2.5 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-sm"
+                  className="w-full px-3 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm"
                 />
               </div>
             </div>
@@ -1554,7 +1551,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                     className={`py-2 px-3 rounded-xl text-xs font-bold border ${
                       newTransport === t.id
                         ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
-                        : "bg-[#F5F5F7] border-[#E5E5EA]"
+                        : "bg-tiyin-bg border-[#E5E5EA]"
                     }`}
                   >
                     {t.label}
@@ -1570,7 +1567,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   type="text"
                   value={newZone}
                   onChange={(e) => setNewZone(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-xs"
+                  className="w-full px-2.5 py-2 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-xs"
                 />
               </div>
               <div>
@@ -1579,7 +1576,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   type="text"
                   value={newSchedule}
                   onChange={(e) => setNewSchedule(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-xs"
+                  className="w-full px-2.5 py-2 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-xs"
                 />
               </div>
               <div>
@@ -1589,7 +1586,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   min={0}
                   value={newPayout}
                   onChange={(e) => setNewPayout(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-[#F5F5F7] border border-[#E5E5EA] text-xs font-bold"
+                  className="w-full px-2.5 py-2 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-xs font-bold"
                 />
               </div>
             </div>
@@ -1606,9 +1603,8 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
       )}
 
       {/* CLEAN 3-TAB MOBILE NAVIGATION BAR */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-xl border-t border-[#E5E5EA] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <div className="tb-module-nav max-w-4xl mx-auto grid grid-cols-3 gap-1">
-          {[
+      <Dock label="Доставка" current={activeTab} onSelect={id => setActiveTab(id)}
+        className="tb-module-nav" items={[
             {
               id: "dispatch" as AppTab,
               label: "Диспетчерская",
@@ -1627,31 +1623,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               badge: 0,
               icon: Wallet,
             },
-          ].map((t) => {
-            const Icon = t.icon;
-            const active = activeTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => setActiveTab(t.id)}
-                className={`relative flex flex-col items-center justify-center py-1.5 rounded-xl transition ${
-                  active ? "text-[#101114] font-bold" : "tb-muted font-medium"
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[10px] mt-0.5">{t.label}</span>
-                {t.badge > 0 && (
-                  <span className="absolute top-0.5 right-6 min-w-[16px] h-[16px] px-1 rounded-full bg-[#34C759] text-white text-[9px] font-extrabold flex items-center justify-center">
-                    {t.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+          ].map(({icon: Icon, ...item}) => ({ ...item, icon: <Icon size={21} /> }))} />
 
       {activeTrackCode && (
         <LiveTrackingView

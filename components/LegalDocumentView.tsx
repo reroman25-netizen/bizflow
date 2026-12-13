@@ -46,7 +46,7 @@ export function LegalDocumentView({ docKey }: LegalDocumentViewProps) {
   const doc = LEGAL_DOCUMENTS[docKey][lang];
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] text-neutral-900 pb-16">
+    <div className="min-h-dvh bg-tiyin-bg text-neutral-900 pb-16">
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/80">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -61,7 +61,7 @@ export function LegalDocumentView({ docKey }: LegalDocumentViewProps) {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200/80">
+            <div className="inline-flex ui-segments">
               <button
                 type="button"
                 onClick={() => setLang("ru")}
@@ -98,7 +98,7 @@ export function LegalDocumentView({ docKey }: LegalDocumentViewProps) {
         </div>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 pt-6 space-y-5">
+      <main className="ui-document max-w-3xl mx-auto px-4 pt-6 space-y-5">
         <div className="flex flex-wrap gap-2">
           {DOC_TABS.map((t) => {
             const active = t.key === docKey;
@@ -121,7 +121,7 @@ export function LegalDocumentView({ docKey }: LegalDocumentViewProps) {
           })}
         </div>
 
-        <article className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <article className="ui-panel shadow-sm overflow-hidden">
           <div className="bg-neutral-950 text-white px-6 py-6 sm:px-8 sm:py-7 space-y-1.5">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
               TIYIN Space · tiyin.kz

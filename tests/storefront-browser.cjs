@@ -104,6 +104,26 @@ const { chromium } = require(
       if (width === 320) await button("Повторить").click();
       await button("Вечер в Алматы").waitFor();
       await shot("home");
+      await button("Список товаров").tap();
+      await shot("list");
+      if (width === 320) {
+        const last = button("Охра");
+        await last.evaluate(el => el.scrollIntoView({ block: "center" }));
+        const before = await page.evaluate(() => window.scrollY);
+        assert(before > 0);
+        await last.tap();
+        await dialog.waitFor();
+        assert.equal(await page.evaluate(() => window.scrollY), before);
+        await page.keyboard.press("Escape");
+        await closed();
+        assert.equal(await page.evaluate(() => window.scrollY), before);
+        await button("Каталог").tap();
+        assert.equal(await page.evaluate(() => window.scrollY), 0);
+        await button("Магазин").tap();
+        assert.equal(await page.evaluate(() => window.scrollY), before);
+        await page.evaluate(() => window.scrollTo(0, 0));
+      }
+      await button("Список товаров").tap();
       await button("Поиск по магазину").tap();
       const field = page.locator("#store-query");
       assert(await field.evaluate((el) => el === document.activeElement));

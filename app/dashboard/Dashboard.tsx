@@ -1,4 +1,7 @@
 "use client";
+import { Sheet } from "@/components/ui/Sheet";
+import { Loading } from "@/components/ui/Loading";
+import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
 
 import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
 
@@ -8,7 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import {
-  Home,
+  Home, MessageSquare, PlusCircle,
   ShoppingBag,
   Sparkles,
   Package,
@@ -203,6 +206,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates">("menu");
   const [catalogPanel, setCatalogPanel] = useState<"editor" | "links">("editor");
   const [paymentPanel, setPaymentPanel] = useState<"menu" | "kaspi" | "halyk" | "freedom" | "invoice">("menu");
+  useScreenPosition(activeTab + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
   const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
@@ -1783,11 +1787,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   };
 
   if (loading) {
-    return (
-      <div className="tiyin-business tb-page-center">
-        Загрузка кабинета...
-      </div>
-    );
+    return <Loading label="Загрузка кабинета…" />;
   }
 
   if (accessDenied) {
@@ -1828,13 +1828,13 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         event.stopPropagation();
         setCreateError("Предпросмотр · данные не отправлены");
       } : undefined}>
-        <div className="tb-panel tb-content max-w-lg w-full">
+        <div className="ui-onboarding tb-content max-w-lg w-full">
           {preview && <a className="tb-muted underline" href="/design-system/business-preview">‹ К предпросмотру кабинета</a>}
           <div className="mb-5">
             <BrandLogo size="sm" />
           </div>
           <h1 className="text-2xl font-bold text-neutral-950 mb-1">
-            Запустите платформу вашего бизнеса
+            Новая витрина
           </h1>
           <p className="text-sm text-slate-500 mb-4">
             Укажите название, сферу деятельности и город — ваша витрина, QR-код и
@@ -2338,7 +2338,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
       icon: <ShoppingBag className="w-5 h-5" />,
       badge: newOrdersCount > 0 ? newOrdersCount : undefined,
     },
-    { id: "connect", label: "Связь", icon: <Bell className="w-5 h-5" /> },
+    { id: "connect", label: "Связь", icon: <MessageSquare className="w-5 h-5" /> },
     { id: "catalog", label: "Каталог", icon: <Package className="w-5 h-5" /> },
     { id: "settings", label: "Настройки", icon: <Settings className="w-5 h-5" /> },
   ];
@@ -2431,7 +2431,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       ? "bg-[#1D1D1F] text-white"
                       : item.id === "ai"
                       ? "text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.13]"
-                      : "text-[#424245] hover:bg-[#E5E5EA]/60 hover:text-[#1D1D1F]"
+                      : "text-[#424245] hover:bg-[#E5E5EA]/60 hover:text-tiyin-ink"
                   }`}
                 >
                   <span className="flex items-center gap-3">
@@ -2503,10 +2503,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             <TiyinLogo variant="icon" size="sm" />
           </Link>
           <div className="min-w-0">
-            <div className="font-semibold text-[15px] text-[#1D1D1F] truncate leading-tight tracking-[-0.02em]">
+            <div className="font-semibold text-[15px] text-tiyin-ink truncate leading-tight tracking-[-0.02em]">
               {business.name}
             </div>
-            <div className="text-[11px] text-[#86868B] font-normal truncate leading-tight">
+            <div className="text-[11px] text-tiyin-muted font-normal truncate leading-tight">
               {business.city}
             </div>
           </div>
@@ -2519,8 +2519,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             title={soundEnabled ? "Звук уведомлений включён" : "Звук уведомлений выключен"}
             className={`p-2 rounded-full border transition tiyin-press ${
               soundEnabled
-                ? "bg-[#F5F5F7] border-[#E5E5EA] text-[#1D1D1F]"
-                : "bg-[#F5F5F7] border-[#E5E5EA] text-[#86868B]"
+                ? "bg-tiyin-bg border-[#E5E5EA] text-tiyin-ink"
+                : "bg-tiyin-bg border-[#E5E5EA] text-tiyin-muted"
             }`}
           >
             {soundEnabled ? (
@@ -2543,10 +2543,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           <Link
             href={`/${business.slug}`}
             target="_blank"
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F5F5F7] hover:bg-[#E5E5EA]/80 border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold tiyin-press"
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-tiyin-bg hover:bg-[#E5E5EA]/80 border border-[#E5E5EA] text-tiyin-ink text-xs font-semibold tiyin-press"
           >
             <span>Витрина</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-[#86868B]" />
+            <ArrowUpRight className="w-3.5 h-3.5 text-tiyin-muted" />
           </Link>
         </div>
       </header>}
@@ -2620,14 +2620,14 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
         {preview && <p className="tb-preview-label">Предпросмотр · демонстрационные данные <a className="underline" href="/design-system/business-preview?state=create">Первый запуск</a></p>}
         {saveNotice && (
-          <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-4 py-3 rounded-2xl flex items-center gap-2 shadow-sm">
+          <div role="status" className="ui-notice">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span>{saveNotice}</span>
           </div>
         )}
 
         {uploadError && (
-          <div className="mb-4 bg-red-50 border border-red-200 text-red-700 text-sm px-4 py-3 rounded-2xl shadow-sm">
+          <div role="alert" className="mb-4 bg-red-50 text-red-700 text-sm px-4 py-3 rounded-2xl">
             {uploadError}
           </div>
         )}
@@ -2635,7 +2635,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {/* TAB 1: HOME */}
         {activeTab === "home" && (
           <div className="tb-stack">
-            <header className="tb-row"><div className="tb-grow"><p className="tb-muted">TIYIN OS</p><h1 className="tb-title">Мой бизнес</h1></div>
+            <header className="tb-row workspace-header">
+              <Link href="/" aria-label="TIYIN OS"><TiyinLogo variant="icon" size="md" /></Link>
+              <div className="tb-grow"><h1 className="truncate">{business.name}</h1>
+                <p className="tb-muted truncate">{[business.city, business.category].filter(Boolean).join(" · ")}</p></div>
               <button type="button" className="tb-icon" aria-label="Уведомления" onClick={() => openSettings("account")}><Bell size={20} /></button>
             </header>
             {(billingInfo.status === "expiring_soon" ||
@@ -2672,15 +2675,17 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 </a>
               </div>
             )}
-            <section className="tb-hero" aria-label="Выручка">
+            <section className="workspace-summary" aria-label="Выручка">
               <div className="tb-row flex-wrap">
                 <span className="tb-muted tb-grow">Выручка по заказам</span>
+              </div>
+              <div className="tb-amount">{formatKZT(completedRevenue)}</div>
+              <div>
                 <div className="tb-period" role="group" aria-label="Период выручки">
                   {revenuePeriods.map(period => <button key={period.id} type="button"
                     aria-pressed={period.id === revenuePeriod} onClick={() => setRevenuePeriod(period.id)}>{period.label}</button>)}
                 </div>
               </div>
-              <div className="tb-amount">{formatKZT(completedRevenue)}</div>
               <div className="tb-summary-metrics">
                 <Metrics items={[
                   { value: periodOrders.length, label: "Заказов" },
@@ -2689,12 +2694,19 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 ]} />
               </div>
             </section>
+            <div className="workspace-actions">
+              <button type="button" onClick={() => { setCatalogPanel("editor"); setActiveTab("catalog"); setAddProductOpen(true); }}><PlusCircle/>Добавить</button>
+              <button type="button" onClick={() => { setCatalogPanel("links"); setActiveTab("catalog"); }}><QrCode/>Мой QR</button>
+              <button type="button" onClick={() => openSettings("cashback")}><Gift/>Бонусы</button>
+              <button type="button" onClick={() => openSettings("payments")}><CreditCard/>Оплата</button>
+            </div>
+            <h2 className="tb-section">Требуют внимания</h2>
             <div className="tb-card tb-menu">
-              <MenuRow icon={<ShoppingBag />} title="Новые заказы" description={`Ожидают обработки: ${newOrdersCount}`} onClick={() => openOrders("new")} />
-              <MenuRow icon={<Receipt />} title="Чеки на проверку" description={`Ожидают проверки: ${checksCount}`} onClick={() => openOrders("checks")} />
+              <MenuRow icon={<ShoppingBag />} title="Новые заказы" count={newOrdersCount} onClick={() => openOrders("new")} />
+              <MenuRow icon={<Receipt />} title="Чеки на проверку" count={checksCount} onClick={() => openOrders("checks")} />
             </div>
             {(homeServices.own || business.delivery_api_enabled || visitStats.totalVisits > 0 || homeServices.ai) && (
-              <><h2 className="tb-section">Ваши сервисы</h2><div className="tb-grid">
+              <><h2 className="tb-section">Сервисы</h2><div className="tb-grid workspace-services">
                 {homeServices.own && <Card><MenuRow icon={<Truck />} title="TIYIN Доставка" description="Диспетчерская и свои курьеры" href={preview ? "/design-system/business-preview/delivery" : "/delivery"} /></Card>}
                 {business.delivery_api_enabled && <Card><MenuRow icon={<Truck />} title="Яндекс Доставка" description="Управление подключением" onClick={() => { openSettings("delivery"); setDeliveryPanel("yandex"); }} /></Card>}
                 {visitStats.totalVisits > 0 && <Card><MenuRow icon={<BarChart3 />} title="Статистика витрины" description="Источники переходов" onClick={() => openSettings("share")} /></Card>}
@@ -2704,12 +2716,12 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
             {/* CLASSIC iOS GROUPED QUICK LAUNCH CHECKLIST */}
             {(products.length === 0 || !hasPaymentConfigured || !hasContactsConfigured) && (
-              <div className="bg-white rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
+              <div className="ui-panel shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-[#E5E5EA]/70 flex items-center justify-between gap-2">
-                  <div className="text-[15px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                  <div className="text-[15px] font-semibold text-tiyin-ink tracking-[-0.015em]">
                     Быстрый запуск витрины
                   </div>
-                  <span className="text-[11px] font-medium text-[#86868B]">
+                  <span className="text-[11px] font-medium text-tiyin-muted">
                     Настройка
                   </span>
                 </div>
@@ -2728,7 +2740,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                           1
                         </span>
-                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
+                        <span className="text-[13.5px] font-medium text-tiyin-ink">
                           Добавьте первые товары или услуги с фото
                         </span>
                       </span>
@@ -2745,7 +2757,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                           2
                         </span>
-                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
+                        <span className="text-[13.5px] font-medium text-tiyin-ink">
                           Подключите Kaspi Pay или Halyk Bank
                         </span>
                       </span>
@@ -2762,7 +2774,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                           3
                         </span>
-                        <span className="text-[13.5px] font-medium text-[#1D1D1F]">
+                        <span className="text-[13.5px] font-medium text-tiyin-ink">
                           Укажите Instagram, WhatsApp или телефон
                         </span>
                       </span>
@@ -2774,9 +2786,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             )}
 
             {/* RECENT ORDERS (APPLE CLASSIC) */}
-            <div className="bg-white rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <div className="ui-panel overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
               <div className="px-5 py-4 border-b border-[#E5E5EA]/70 flex items-center justify-between">
-                <h2 className="font-semibold text-[16px] text-[#1D1D1F] tracking-[-0.015em]">
+                <h2 className="font-semibold text-[16px] text-tiyin-ink tracking-[-0.015em]">
                   Последние заказы
                 </h2>
                 <button
@@ -2790,7 +2802,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
               {orders.length === 0 ? (
                 <div className="p-7 text-center space-y-3.5">
-                  <p className="text-[13.5px] text-[#86868B] max-w-xs mx-auto">
+                  <p className="text-[13.5px] text-tiyin-muted max-w-xs mx-auto">
                     Заказов пока нет — поделитесь ссылкой или QR-кодом витрины с клиентами.
                   </p>
                   <button
@@ -2814,7 +2826,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       >
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-sm text-[#08090D]">
+                            <span className="font-bold text-sm text-tiyin-ink">
                               {ord.order_code}
                             </span>
                             <span
@@ -2828,16 +2840,16 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                               {st.label}
                             </span>
                           </div>
-                          <div className="text-xs text-[#858B98] truncate mt-0.5">
+                          <div className="text-xs text-tiyin-muted truncate mt-0.5">
                             {ord.client_name} • {ord.client_phone}
                           </div>
                         </div>
 
                         <div className="text-right shrink-0">
-                          <div className="font-extrabold text-sm text-[#08090D] tiyin-price">
+                          <div className="font-extrabold text-sm text-tiyin-ink tiyin-price">
                             {formatKZT(ord.total_price)}
                           </div>
-                          <div className="text-[11px] text-[#858B98]">
+                          <div className="text-[11px] text-tiyin-muted">
                             {formatDate(ord.created_at)}
                           </div>
                         </div>
@@ -2855,18 +2867,18 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">
+                <h1 className="text-[24px] font-bold tracking-[-0.025em] text-tiyin-ink">
                   {ordersSubTab === "orders" ? "Заказы" : "База клиентов"}
                 </h1>
-                <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+                <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
                   {ordersSubTab === "orders"
-                    ? "Заявки, чеки оплаты Kaspi и мгновенная доставка в Telegram"
-                    : "Все клиенты, которые оформляли заказы или записи"}
+                    ? "Заявки и оплата"
+                    : "История заказов и записей"}
                 </p>
               </div>
 
               {/* Classic Apple iOS Segmented Control */}
-              <div className="relative grid grid-cols-2 p-1 rounded-[12px] bg-[#E5E5EA]/80 self-start">
+              <div className="ui-segments relative grid grid-cols-2 self-stretch">
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[9px] bg-white shadow-sm transition-transform duration-300 ease-spring"
@@ -2880,8 +2892,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   onClick={() => setOrdersSubTab("orders")}
                   className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
                     ordersSubTab === "orders"
-                      ? "text-[#1D1D1F]"
-                      : "text-[#86868B] hover:text-[#1D1D1F]"
+                      ? "text-tiyin-ink"
+                      : "text-tiyin-muted hover:text-tiyin-ink"
                   }`}
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
@@ -2892,8 +2904,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   onClick={() => setOrdersSubTab("clients")}
                   className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
                     ordersSubTab === "clients"
-                      ? "text-[#1D1D1F]"
-                      : "text-[#86868B] hover:text-[#1D1D1F]"
+                      ? "text-tiyin-ink"
+                      : "text-tiyin-muted hover:text-tiyin-ink"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5" />
@@ -2914,8 +2926,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
               return (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1.5">
+                <div className="ui-filter-row">
+                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
                     {[
                       { id: "all", label: "Все" },
                       { id: "invoice", label: "Счета" },
@@ -2927,6 +2939,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       <button
                         key={f.id}
                         type="button"
+                        aria-pressed={orderSourceFilter === f.id}
                         onClick={() => {
                           setOrderSourceFilter(f.id);
                           setShowOrdersArchive(false);
@@ -2934,7 +2947,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tiyin-press ${
                           orderSourceFilter === f.id
                             ? "bg-[#1D1D1F] text-white"
-                            : "bg-white border border-[#E5E5EA] text-[#1D1D1F] hover:bg-[#F5F5F7]"
+                            : "bg-white border border-[#E5E5EA] text-tiyin-ink hover:bg-tiyin-bg"
                         }`}
                       >
                         {f.label}
@@ -2947,8 +2960,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     onClick={() => setShowOrdersArchive((prev) => !prev)}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition tiyin-press ${
                       showOrdersArchive
-                        ? "bg-[#0071E3] text-white border-[#0071E3]"
-                        : "bg-white text-[#1D1D1F] border-[#E5E5EA] hover:bg-[#F5F5F7]"
+                        ? "bg-tiyin-blue text-white border-[#0071E3]"
+                        : "bg-white text-tiyin-ink border-[#E5E5EA] hover:bg-tiyin-bg"
                     }`}
                   >
                     <Archive className="w-3.5 h-3.5" />
@@ -2962,7 +2975,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                 {showOrdersArchive && (
                   <div className="px-4 py-2.5 rounded-[14px] bg-white border border-[#E5E5EA] flex items-center justify-between gap-2 text-xs">
-                    <span className="text-[#86868B]">
+                    <span className="text-tiyin-muted">
                       Архив заказов (все заказы и счета старше последних 10)
                     </span>
                     <button
@@ -2976,7 +2989,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 )}
 
                 {visibleOrdersList.length === 0 ? (
-                  <div className="bg-white p-8 rounded-[24px] border border-[#E9ECF1] text-center text-sm text-[#858B98] font-medium shadow-tiyin-card">
+                  <div className="ui-panel p-8  text-center text-sm text-tiyin-muted font-medium shadow-tiyin-card">
                     {showOrdersArchive
                       ? "В архиве пока пусто — сюда попадают заказы после первых 10."
                       : "Заказов в этом разделе пока нет."}
@@ -2993,7 +3006,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       return (
                         <div
                           key={ord.id}
-                          className="tb-panel space-y-3"
+                          className="tb-panel ui-order space-y-3"
                         >
                           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                             <div className="space-y-1.5">
@@ -3058,7 +3071,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                                 )}
                               </div>
                               {ord.delivery_address && (
-                                <div className="text-xs font-semibold text-[#1D1D1F]">
+                                <div className="text-xs font-semibold text-tiyin-ink">
                                   Адрес доставки: {ord.delivery_address}
                                 </div>
                               )}
@@ -3077,7 +3090,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                                       setCopiedInvoiceCode(ord.order_code);
                                       setTimeout(() => setCopiedInvoiceCode(null), 2000);
                                     }}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[11px] font-semibold text-[#1D1D1F]"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] bg-tiyin-bg hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[11px] font-semibold text-tiyin-ink"
                                   >
                                     {copiedInvoiceCode === ord.order_code ? (
                                       <>
@@ -3086,7 +3099,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                                       </>
                                     ) : (
                                       <>
-                                        <Copy className="w-3 h-3 text-[#86868B]" />
+                                        <Copy className="w-3 h-3 text-tiyin-muted" />
                                         <span>Ссылка на счёт</span>
                                       </>
                                     )}
@@ -3095,7 +3108,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteInvoiceByCode(ord.id, ord.order_code)}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-[11px] font-medium text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[9px] text-[11px] font-medium text-tiyin-muted hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
                                     >
                                       <Trash2 className="w-3 h-3" />
                                       <span>Удалить счёт</span>
@@ -3211,10 +3224,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         <Bell className="w-5 h-5" />
                       </span>
                       <div>
-                        <h2 className="font-bold text-base text-[#1D1D1F]">
+                        <h2 className="font-bold text-base text-tiyin-ink">
                           Пуш-уведомления и звук на телефоне (PWA)
                         </h2>
-                        <p className="text-xs text-[#86868B] mt-0.5 leading-relaxed">
+                        <p className="text-xs text-tiyin-muted mt-0.5 leading-relaxed">
                           Получайте системные уведомления со звуком на экран блокировки, даже когда приложение или браузер закрыты.
                         </p>
                       </div>
@@ -3226,7 +3239,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border shrink-0 self-start transition ${
                         soundEnabled
                           ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
-                          : "bg-[#F5F5F7] text-[#86868B] border-[#E5E5EA]"
+                          : "bg-tiyin-bg text-tiyin-muted border-[#E5E5EA]"
                       }`}
                     >
                       {soundEnabled ? (
@@ -3260,7 +3273,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       type="button"
                       disabled={pushSubscribing}
                       onClick={handleEnableDevicePush}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#0071E3] hover:bg-[#0062C4] text-white text-xs font-semibold transition disabled:opacity-50"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-tiyin-blue hover:bg-[#0062C4] text-white text-xs font-semibold transition disabled:opacity-50"
                     >
                       <Smartphone className="w-4 h-4" />
                       <span>
@@ -3277,7 +3290,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         type="button"
                         disabled={pushTesting}
                         onClick={handleTestDevicePush}
-                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold transition disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] border border-[#E5E5EA] text-tiyin-ink text-xs font-semibold transition disabled:opacity-50"
                       >
                         <BellRing className="w-3.5 h-3.5 text-[#0071E3]" />
                         <span>{pushTesting ? "Отправка..." : "Тестовый пуш"}</span>
@@ -3301,9 +3314,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                           `preview-${Date.now()}`
                         );
                       }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[#1D1D1F] text-xs font-semibold transition"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] border border-[#E5E5EA] text-tiyin-ink text-xs font-semibold transition"
                     >
-                      <Volume2 className="w-3.5 h-3.5 text-[#86868B]" />
+                      <Volume2 className="w-3.5 h-3.5 text-tiyin-muted" />
                       <span>Проверить звук и баннер</span>
                     </button>
                   </div>
@@ -3322,7 +3335,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                   {pushSubscriptions.length > 0 && (
                     <div className="space-y-2 pt-1">
-                      <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                      <div className="text-[11px] font-semibold uppercase tracking-wider text-tiyin-muted">
                         Подключённые устройства ({pushSubscriptions.length})
                       </div>
                       {pushSubscriptions.map((sub) => (
@@ -3331,10 +3344,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                           className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/80"
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#1D1D1F] truncate">
+                            <div className="text-xs font-semibold text-tiyin-ink truncate">
                               {sub.device_label || "Устройство"}
                             </div>
-                            <div className="text-[11px] text-[#86868B]">
+                            <div className="text-[11px] text-tiyin-muted">
                               Подключено {formatDate(sub.created_at)}
                             </div>
                           </div>
@@ -3441,7 +3454,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     <button
                       type="submit"
                       disabled={tgRecipientsSaving}
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs sm:text-sm font-semibold transition"
                     >
                       <UserPlus className="w-4 h-4" />
                       <span>Добавить</span>
@@ -3603,7 +3616,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               <>
                 <div>
                   <h1 className="text-2xl font-bold text-neutral-950">
-                    Управление и настройки
+                    Настройки
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-500">
                     {business.name} • {business.city}
@@ -3713,7 +3726,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       type="button"
                       disabled={activatingPro}
                       onClick={handleActivateProTrial}
-                      className="px-5 py-2.5 rounded-full bg-[#0071E3] hover:bg-[#0062C4] text-white text-xs font-semibold shrink-0 tiyin-press disabled:opacity-50"
+                      className="px-5 py-2.5 rounded-full bg-tiyin-blue hover:bg-[#0062C4] text-white text-xs font-semibold shrink-0 tiyin-press disabled:opacity-50"
                     >
                       {activatingPro ? "Включаем..." : "Включить PRO бесплатно"}
                     </button>
@@ -3897,7 +3910,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         <button
                           type="submit"
                           disabled={linkingEmail}
-                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-semibold transition"
+                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs font-semibold transition"
                         >
                           {linkingEmail ? "Сохраняем..." : "Привязать почту"}
                         </button>
@@ -3906,7 +3919,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   </div>
                 </div>
 
-                <div className="bg-white rounded-3xl border border-slate-200/90 px-5 py-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                <div className="ui-panel px-5 py-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                   <span className="font-semibold text-neutral-800">Правовые документы (РУС / ҚАЗ)</span>
                   <div className="flex flex-wrap items-center gap-3">
                     <Link href="/offer" target="_blank" className="hover:text-neutral-950 underline">
@@ -4040,7 +4053,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2.5">
-                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer transition">
+                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl ui-primary  text-xs font-semibold cursor-pointer transition">
                       <Upload className="w-3.5 h-3.5" />
                       <span>
                         {uploadingLogo
@@ -4446,10 +4459,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               }} className="space-y-4 max-w-2xl">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h1 className="text-2xl font-bold text-[#1D1D1F]">
+                    <h1 className="text-2xl font-bold text-tiyin-ink">
                       {{ menu: "Оплата", kaspi: "Kaspi Pay", halyk: "Halyk ePay", freedom: "Freedom Pay", invoice: "Страница счёта" }[paymentPanel]}
                     </h1>
-                    <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+                    <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
                       Настройте приём платежей и внешний вид страницы счёта для клиентов из WhatsApp.
                     </p>
                   </div>
@@ -4464,16 +4477,16 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 </div>
 
                 {/* INVOICE SLIDE CONSTRUCTOR */}
-                <div hidden={paymentPanel !== "invoice"} className="bg-white p-5 rounded-[20px] border border-[#E5E5EA] shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
+                <div hidden={paymentPanel !== "invoice"} className="ui-panel p-5  shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-4">
                   <div className="flex items-start gap-3">
                     <span className="w-9 h-9 rounded-[11px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
                       <Receipt className="w-4 h-4" />
                     </span>
                     <div>
-                      <div className="font-semibold text-sm text-[#1D1D1F]">
+                      <div className="font-semibold text-sm text-tiyin-ink">
                         Настройка страницы счёта для клиента
                       </div>
-                      <div className="text-xs text-[#86868B] mt-0.5">
+                      <div className="text-xs text-tiyin-muted mt-0.5">
                         Выберите, какие банки, контакты и поля увидит клиент, когда откроет ссылку на оплату
                       </div>
                     </div>
@@ -4481,14 +4494,14 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                   {/* Banks shown on invoice */}
                   <div className="space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-tiyin-muted">
                       Способы оплаты на странице счёта
                     </div>
                     <div className="grid sm:grid-cols-3 gap-2">
-                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-tiyin-bg border border-[#E5E5EA]/80 cursor-pointer">
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#1D1D1F]">Kaspi Pay</div>
-                          <div className="text-[10px] text-[#86868B]">
+                          <div className="text-xs font-semibold text-tiyin-ink">Kaspi Pay</div>
+                          <div className="text-[10px] text-tiyin-muted">
                             {business.kaspi_pay_link?.trim() ? "Подключён" : "Не настроен"}
                           </div>
                         </div>
@@ -4500,10 +4513,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         />
                       </label>
 
-                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-tiyin-bg border border-[#E5E5EA]/80 cursor-pointer">
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#1D1D1F]">Halyk ePay</div>
-                          <div className="text-[10px] text-[#86868B]">
+                          <div className="text-xs font-semibold text-tiyin-ink">Halyk ePay</div>
+                          <div className="text-[10px] text-tiyin-muted">
                             {halykApiEnabled ? "Apple / Google Pay" : "Не настроен"}
                           </div>
                         </div>
@@ -4515,10 +4528,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         />
                       </label>
 
-                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 cursor-pointer">
+                      <label className="flex items-center justify-between gap-2 p-3 rounded-[13px] bg-tiyin-bg border border-[#E5E5EA]/80 cursor-pointer">
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-[#1D1D1F]">Freedom Pay</div>
-                          <div className="text-[10px] text-[#86868B]">
+                          <div className="text-xs font-semibold text-tiyin-ink">Freedom Pay</div>
+                          <div className="text-[10px] text-tiyin-muted">
                             {freedomApiEnabled ? "Apple / Google Pay" : "Не настроен"}
                           </div>
                         </div>
@@ -4534,14 +4547,14 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                   {/* Card blocks & fields */}
                   <div className="space-y-2">
-                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-tiyin-muted">
                       Блоки и поля в счёте
                     </div>
                     <div className="rounded-[14px] border border-[#E5E5EA] divide-y divide-[#E5E5EA]/70 overflow-hidden">
                       <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
                         <div>
-                          <div className="text-xs font-semibold text-[#1D1D1F]">Логотип компании</div>
-                          <div className="text-[11px] text-[#86868B]">Показывать аватар бренда в шапке счёта</div>
+                          <div className="text-xs font-semibold text-tiyin-ink">Логотип компании</div>
+                          <div className="text-[11px] text-tiyin-muted">Показывать аватар бренда в шапке счёта</div>
                         </div>
                         <input
                           type="checkbox"
@@ -4553,8 +4566,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                       <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
                         <div>
-                          <div className="text-xs font-semibold text-[#1D1D1F]">Адрес и 2ГИС компании</div>
-                          <div className="text-[11px] text-[#86868B]">Отключите, если работаете онлайн или на выезд</div>
+                          <div className="text-xs font-semibold text-tiyin-ink">Адрес и 2ГИС компании</div>
+                          <div className="text-[11px] text-tiyin-muted">Отключите, если работаете онлайн или на выезд</div>
                         </div>
                         <input
                           type="checkbox"
@@ -4566,8 +4579,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                       <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
                         <div>
-                          <div className="text-xs font-semibold text-[#1D1D1F]">Телефон и WhatsApp продавца</div>
-                          <div className="text-[11px] text-[#86868B]">Кнопки быстрой связи с вами внутри счёта</div>
+                          <div className="text-xs font-semibold text-tiyin-ink">Телефон и WhatsApp продавца</div>
+                          <div className="text-[11px] text-tiyin-muted">Кнопки быстрой связи с вами внутри счёта</div>
                         </div>
                         <input
                           type="checkbox"
@@ -4579,8 +4592,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                       <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
                         <div>
-                          <div className="text-xs font-semibold text-[#1D1D1F]">Поле телефона клиента</div>
-                          <div className="text-[11px] text-[#86868B]">Для квитанции и сохранения клиента в вашу базу</div>
+                          <div className="text-xs font-semibold text-tiyin-ink">Поле телефона клиента</div>
+                          <div className="text-[11px] text-tiyin-muted">Для квитанции и сохранения клиента в вашу базу</div>
                         </div>
                         <input
                           type="checkbox"
@@ -4592,12 +4605,12 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                       <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
                         <div>
-                          <div className="text-xs font-semibold text-[#1D1D1F]">
+                          <div className="text-xs font-semibold text-tiyin-ink">
                             Доставка и адрес клиента
                           </div>
-                          <div className="text-[11px] text-[#86868B]">
+                          <div className="text-[11px] text-tiyin-muted">
                             Тариф из «Настройки → Доставка»:{" "}
-                            <strong className="text-[#1D1D1F]">
+                            <strong className="text-tiyin-ink">
                               {evaluateClientDelivery({ ...business, delivery_enabled: true }, 0).shortBadge || "Бесплатно"}
                             </strong>
                             {business.delivery_api_enabled ? " · Яндекс Доставка" : ""}
@@ -4613,10 +4626,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                       <label className="px-3.5 py-2.5 bg-[#FBFBFD] flex items-center justify-between gap-3 cursor-pointer">
                         <div>
-                          <div className="text-xs font-semibold text-[#1D1D1F]">
+                          <div className="text-xs font-semibold text-tiyin-ink">
                             Кэшбэк и списание бонусов в счёте
                           </div>
-                          <div className="text-[11px] text-[#86868B]">
+                          <div className="text-[11px] text-tiyin-muted">
                             {cashbackEnabled
                               ? `Активен (${cashbackPercent}% кэшбэк · списание до ${cashbackMaxRedeem}%)`
                               : "Сначала включите кэшбэк в «Настройки → Кэшбэк и бонусы»"}
@@ -4719,7 +4732,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         type="button"
                         disabled={activatingPro}
                         onClick={handleActivateProTrial}
-                        className="px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-bold shrink-0 transition disabled:opacity-50"
+                        className="px-4 py-2 rounded-xl ui-primary  text-xs font-bold shrink-0 transition disabled:opacity-50"
                       >
                         {activatingPro ? "Включаем..." : "Включить PRO (1 мес. 0 ₸)"}
                       </button>
@@ -5290,10 +5303,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               return (
                 <div className="space-y-5">
                   <div>
-                    <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">
+                    <h1 className="text-[24px] font-bold tracking-[-0.025em] text-tiyin-ink">
                       Ссылка и QR-код витрины
                     </h1>
-                    <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+                    <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
                       Делитесь витриной и отслеживайте, откуда приходят ваши клиенты
                     </p>
                   </div>
@@ -5305,7 +5318,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     </div>
                     <div className="flex-1 space-y-4 w-full">
                       <div>
-                        <label className="text-xs font-medium text-[#86868B] block mb-1.5">
+                        <label className="text-xs font-medium text-tiyin-muted block mb-1.5">
                           Главная ссылка на витрину
                         </label>
                         <div className="flex flex-col sm:flex-row gap-2">
@@ -5313,7 +5326,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                             type="text"
                             readOnly
                             value={publicUrl}
-                            className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F]"
+                            className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-sm text-tiyin-ink"
                           />
                           <button
                             type="button"
@@ -5338,11 +5351,11 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         <button
                           type="button"
                           onClick={() => window.print()}
-                          className="px-4 py-2 rounded-[12px] bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-xs sm:text-sm font-semibold text-[#1D1D1F] tiyin-press"
+                          className="px-4 py-2 rounded-[12px] bg-tiyin-bg hover:bg-[#EBEBF0] border border-[#E5E5EA] text-xs sm:text-sm font-semibold text-tiyin-ink tiyin-press"
                         >
                           Распечатать QR-код
                         </button>
-                        <span className="text-[11px] text-[#86868B]">
+                        <span className="text-[11px] text-tiyin-muted">
                           Переходы по QR считаются отдельно от главной ссылки
                         </span>
                       </div>
@@ -5356,11 +5369,11 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         <span className="w-8 h-8 rounded-[10px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
                           <Link2 className="w-4 h-4" />
                         </span>
-                        <h2 className="text-[16px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                        <h2 className="text-[16px] font-semibold text-tiyin-ink tracking-[-0.015em]">
                           Ссылки для рекламы и соцсетей
                         </h2>
                       </div>
-                      <p className="text-xs sm:text-[13px] text-[#86868B] leading-relaxed">
+                      <p className="text-xs sm:text-[13px] text-tiyin-muted leading-relaxed">
                         Создайте отдельную ссылку для любой площадки — TikTok, Instagram, шапка профиля, блогер или ваш сайт. Назовите её как угодно, скопируйте и разместите там, где нужно — счётчик ниже покажет, откуда приходит больше клиентов.
                       </p>
                     </div>
@@ -5378,12 +5391,12 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                         }}
                         placeholder="Назовите ссылку (например: TikTok, Instagram, Сайт)"
                         maxLength={50}
-                        className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
+                        className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-sm text-tiyin-ink placeholder:text-tiyin-muted focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
                       />
                       <button
                         type="submit"
                         disabled={creatingTrackLink}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#0071E3] hover:bg-[#0062C4] text-white text-sm font-semibold tiyin-press disabled:opacity-50 shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-tiyin-blue hover:bg-[#0062C4] text-white text-sm font-semibold tiyin-press disabled:opacity-50 shrink-0"
                       >
                         <Plus className="w-4 h-4" />
                         <span>
@@ -5409,10 +5422,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                               className="px-4 py-3 bg-[#FBFBFD] flex items-center justify-between gap-3"
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="text-sm font-semibold text-[#1D1D1F] truncate">
+                                <div className="text-sm font-semibold text-tiyin-ink truncate">
                                   {lnk.label}
                                 </div>
-                                <div className="text-xs text-[#86868B] truncate mt-0.5">
+                                <div className="text-xs text-tiyin-muted truncate mt-0.5">
                                   {fullTrackUrl.replace(/^https?:\/\//, "")}
                                 </div>
                               </div>
@@ -5425,7 +5438,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                                     setCopiedLinkCode(lnk.code);
                                     setTimeout(() => setCopiedLinkCode(null), 2000);
                                   }}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-white hover:bg-[#F5F5F7] border border-[#E5E5EA] text-xs font-semibold text-[#1D1D1F] tiyin-press"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-white hover:bg-tiyin-bg border border-[#E5E5EA] text-xs font-semibold text-tiyin-ink tiyin-press"
                                 >
                                   {isCopiedThis ? (
                                     <>
@@ -5434,7 +5447,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                                     </>
                                   ) : (
                                     <>
-                                      <Copy className="w-3.5 h-3.5 text-[#86868B]" />
+                                      <Copy className="w-3.5 h-3.5 text-tiyin-muted" />
                                       <span>Копировать</span>
                                     </>
                                   )}
@@ -5444,7 +5457,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                                   type="button"
                                   onClick={() => handleDeleteTrackingLink(lnk.id)}
                                   title="Удалить ссылку"
-                                  className="p-2 rounded-[10px] text-[#86868B] hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
+                                  className="p-2 rounded-[10px] text-tiyin-muted hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -5460,16 +5473,16 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   <div className="tb-panel space-y-4">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-[10px] bg-[#F5F5F7] text-[#1D1D1F] flex items-center justify-center shrink-0">
+                        <span className="w-8 h-8 rounded-[10px] bg-tiyin-bg text-tiyin-ink flex items-center justify-center shrink-0">
                           <BarChart3 className="w-4 h-4" />
                         </span>
                         <div>
-                          <h2 className="text-[16px] font-semibold text-[#1D1D1F] tracking-[-0.015em]">
+                          <h2 className="text-[16px] font-semibold text-tiyin-ink tracking-[-0.015em]">
                             Откуда приходят клиенты
                           </h2>
-                          <p className="text-xs text-[#86868B]">
+                          <p className="text-xs text-tiyin-muted">
                             Всего переходов за период:{" "}
-                            <strong className="text-[#1D1D1F] tiyin-price">
+                            <strong className="text-tiyin-ink tiyin-price">
                               {totalTraffic}
                             </strong>
                           </p>
@@ -5492,8 +5505,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                             onClick={() => setVisitPeriod(p.id)}
                             className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition ${
                               visitPeriod === p.id
-                                ? "bg-white text-[#1D1D1F] shadow-sm"
-                                : "text-[#86868B] hover:text-[#1D1D1F]"
+                                ? "bg-white text-tiyin-ink shadow-sm"
+                                : "text-tiyin-muted hover:text-tiyin-ink"
                             }`}
                           >
                             {p.label}
@@ -5503,7 +5516,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     </div>
 
                     {trackingLoading ? (
-                      <div className="py-6 text-center text-xs text-[#86868B]">
+                      <div className="py-6 text-center text-xs text-tiyin-muted">
                         Обновляем статистику переходов...
                       </div>
                     ) : (
@@ -5516,21 +5529,21 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                           return (
                             <div
                               key={src.key}
-                              className="p-3.5 rounded-[14px] bg-[#F5F5F7] border border-[#E5E5EA]/70 space-y-2"
+                              className="p-3.5 rounded-[14px] bg-tiyin-bg border border-[#E5E5EA]/70 space-y-2"
                             >
                               <div className="flex items-center justify-between gap-3">
                                 <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-[#1D1D1F] truncate">
+                                  <div className="text-sm font-semibold text-tiyin-ink truncate">
                                     {src.label}
                                   </div>
-                                  <div className="text-[11px] text-[#86868B] truncate">
+                                  <div className="text-[11px] text-tiyin-muted truncate">
                                     {src.subtitle}
                                   </div>
                                 </div>
                                 <div className="text-right shrink-0">
-                                  <div className="text-sm font-bold text-[#1D1D1F] tiyin-price">
+                                  <div className="text-sm font-bold text-tiyin-ink tiyin-price">
                                     {src.count}{" "}
-                                    <span className="text-xs font-medium text-[#86868B]">
+                                    <span className="text-xs font-medium text-tiyin-muted">
                                       перех.
                                     </span>
                                   </div>
@@ -5542,7 +5555,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                               <div className="h-1.5 w-full rounded-full bg-[#E5E5EA] overflow-hidden">
                                 <div
-                                  className="h-full rounded-full bg-[#0071E3] transition-all duration-300"
+                                  className="h-full rounded-full bg-tiyin-blue transition-all duration-300"
                                   style={{ width: `${pct}%` }}
                                 />
                               </div>
@@ -5559,16 +5572,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
       {/* RECEIPT PREVIEW MODAL */}
       {previewReceiptOrder && previewReceiptOrder.receipt_url && (
-        <div
-          onClick={() => setPreviewReceiptOrder(null)}
-          className="fixed inset-0 bg-black/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            role="dialog" aria-modal="true" aria-label="Просмотр чека"
-            className="tb-dialog w-full max-w-lg flex flex-col overflow-hidden"
-          >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <Sheet title="Просмотр чека" close={() => setPreviewReceiptOrder(null)}>
+          <div className="flex flex-col min-h-0">
+            <div className="pl-5 pr-16 pb-3 shrink-0">
               <div>
                 <div className="font-bold text-base text-neutral-950">
                   Чек Kaspi — {previewReceiptOrder.order_code}
@@ -5578,14 +5584,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   <strong>{formatKZT(previewReceiptOrder.total_price)}</strong>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreviewReceiptOrder(null)}
-                aria-label="Закрыть"
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 bg-slate-50 flex items-center justify-center">
@@ -5645,56 +5643,41 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               )}
             </div>
           </div>
-        </div>
+        </Sheet>
       )}
 
       {/* CREATE INVOICE / PAYMENT LINK MODAL */}
       {invoiceModalOpen && (
-        <div
-          onClick={() => setInvoiceModalOpen(false)}
-          className="fixed inset-0 bg-black/50 backdrop-blur-xs z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            role="dialog" aria-modal="true" aria-label="Счёт на оплату"
-            className="tb-dialog w-full max-w-md overflow-y-auto"
-          >
-            <div className="px-5 py-4 border-b border-[#E5E5EA]/70 flex items-center justify-between">
+        <Sheet title="Счёт на оплату" close={() => setInvoiceModalOpen(false)} busy={creatingInvoice}>
+          <div className="overflow-y-auto">
+            <div className="pl-5 pr-16 pb-3 shrink-0">
               <div>
-                <div className="font-bold text-base text-[#1D1D1F]">
+                <div className="font-bold text-base text-tiyin-ink">
                   Счёт на оплату по ссылке
                 </div>
-                <div className="text-xs text-[#86868B]">
+                <div className="text-xs text-tiyin-muted">
                   Счёт сразу появится в «Заказах» с пометкой «Счёт»
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setInvoiceModalOpen(false)}
-                aria-label="Закрыть"
-                className="p-1.5 rounded-full bg-[#F5F5F7] text-[#86868B] hover:text-[#1D1D1F]"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
             {createdInvoiceResult ? (
               <div className="p-5 space-y-4">
-                <div className="p-4 rounded-[18px] bg-[#F5F5F7] border border-[#E5E5EA] space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-[#86868B]">
+                <div className="p-4 rounded-[18px] bg-tiyin-bg border border-[#E5E5EA] space-y-1.5">
+                  <div className="flex items-center justify-between text-xs text-tiyin-muted">
                     <span>Счёт {createdInvoiceResult.code}</span>
                     <span className="font-semibold text-[#248A3D]">Готов к отправке</span>
                   </div>
-                  <div className="text-sm font-semibold text-[#1D1D1F]">
+                  <div className="text-sm font-semibold text-tiyin-ink">
                     {createdInvoiceResult.title}
                   </div>
-                  <div className="text-2xl font-bold text-[#1D1D1F] tiyin-price">
+                  <div className="text-2xl font-bold text-tiyin-ink tiyin-price">
                     {formatKZT(createdInvoiceResult.amount)}
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-medium text-[#86868B] block mb-1">
+                  <label className="text-[11px] font-medium text-tiyin-muted block mb-1">
                     Персональная ссылка для клиента
                   </label>
                   <div className="flex gap-2">
@@ -5702,7 +5685,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       type="text"
                       readOnly
                       value={`${origin}/pay/${createdInvoiceResult.code}`}
-                      className="flex-1 px-3 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-xs text-[#1D1D1F]"
+                      className="flex-1 px-3 py-2.5 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-xs text-tiyin-ink"
                     />
                     <button
                       type="button"
@@ -5738,7 +5721,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   <button
                     type="button"
                     onClick={() => setCreatedInvoiceResult(null)}
-                    className="py-2.5 px-3 rounded-[12px] bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] text-xs font-semibold"
+                    className="py-2.5 px-3 rounded-[12px] bg-tiyin-bg hover:bg-[#EBEBF0] text-tiyin-ink text-xs font-semibold"
                   >
                     Создать ещё счёт
                   </button>
@@ -5753,7 +5736,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 )}
 
                 <div>
-                  <label className="text-xs font-semibold text-[#1D1D1F] block mb-1.5">
+                  <label className="text-xs font-semibold text-tiyin-ink block mb-1.5">
                     За что оплата
                   </label>
                   <input
@@ -5762,7 +5745,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     onChange={(e) => setNewInvoiceTitle(e.target.value)}
                     placeholder="Например: Пицца Пепперони или Замена масла"
                     maxLength={140}
-                    className="w-full px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-sm text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
+                    className="w-full px-3.5 py-2.5 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-sm text-tiyin-ink focus:outline-none focus:bg-white focus:border-[#0071E3]"
                   />
 
                   {products.length > 0 && (
@@ -5775,7 +5758,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                             setNewInvoiceTitle(p.name);
                             setNewInvoiceAmount(String(p.price));
                           }}
-                          className="px-2.5 py-1 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[11px] font-medium text-[#1D1D1F] truncate max-w-[190px]"
+                          className="px-2.5 py-1 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] border border-[#E5E5EA] text-[11px] font-medium text-tiyin-ink truncate max-w-[190px]"
                         >
                           {p.name} · {formatKZT(p.price)}
                         </button>
@@ -5785,7 +5768,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-[#1D1D1F] block mb-1.5">
+                  <label className="text-xs font-semibold text-tiyin-ink block mb-1.5">
                     Сумма к оплате (₸)
                   </label>
                   <input
@@ -5795,18 +5778,18 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     value={newInvoiceAmount}
                     onChange={(e) => setNewInvoiceAmount(e.target.value)}
                     placeholder="15000"
-                    className="w-full px-3.5 py-2.5 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-base font-bold text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
+                    className="w-full px-3.5 py-2.5 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-base font-bold text-tiyin-ink focus:outline-none focus:bg-white focus:border-[#0071E3]"
                   />
                 </div>
 
-                <label className="p-3 rounded-[13px] bg-[#F5F5F7] border border-[#E5E5EA]/80 flex items-center justify-between gap-3 cursor-pointer">
+                <label className="p-3 rounded-[13px] bg-tiyin-bg border border-[#E5E5EA]/80 flex items-center justify-between gap-3 cursor-pointer">
                   <div>
-                    <div className="text-xs font-semibold text-[#1D1D1F]">
+                    <div className="text-xs font-semibold text-tiyin-ink">
                       Запросить адрес доставки у клиента
                     </div>
-                    <div className="text-[11px] text-[#86868B]">
+                    <div className="text-[11px] text-tiyin-muted">
                       Стоимость:{" "}
-                      <strong className="text-[#1D1D1F]">
+                      <strong className="text-tiyin-ink">
                         {evaluateClientDelivery(
                           { ...business, delivery_enabled: true },
                           Math.round(Number(newInvoiceAmount || 0))
@@ -5823,7 +5806,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 </label>
 
                 <div>
-                  <label className="text-xs font-medium text-[#86868B] block mb-1">
+                  <label className="text-xs font-medium text-tiyin-muted block mb-1">
                     Комментарий (необязательно)
                   </label>
                   <input
@@ -5832,7 +5815,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     onChange={(e) => setNewInvoiceComment(e.target.value)}
                     placeholder="Например: Заказ из WhatsApp"
                     maxLength={250}
-                    className="w-full px-3.5 py-2 rounded-[12px] bg-[#F5F5F7] border border-[#E5E5EA] text-xs text-[#1D1D1F] focus:outline-none focus:bg-white focus:border-[#0071E3]"
+                    className="w-full px-3.5 py-2 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-xs text-tiyin-ink focus:outline-none focus:bg-white focus:border-[#0071E3]"
                   />
                 </div>
 
@@ -5852,26 +5835,19 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               </form>
             )}
           </div>
-        </div>
+        </Sheet>
       )}
 
       {/* CLIENT BONUS HISTORY & MANUAL ADJUSTMENT MODAL */}
       {bonusModalClient && (
-        <div
-          onClick={() => setBonusModalClient(null)}
-          className="fixed inset-0 z-[110] bg-black/45 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            role="dialog" aria-modal="true" aria-label="Бонусный счёт клиента"
-            className="tb-dialog w-full sm:max-w-[460px] p-4 space-y-4 overflow-y-auto"
-          >
-            <div className="flex items-start justify-between gap-3">
+        <Sheet title="Бонусный счёт клиента" close={() => setBonusModalClient(null)} busy={bonusModalSaving}>
+          <div className="overflow-y-auto p-4 space-y-4">
+            <div className="pl-5 pr-16 pb-3 shrink-0">
               <div>
-                <div className="text-xs font-semibold text-[#86868B]">
+                <div className="text-xs font-semibold text-tiyin-muted">
                   Бонусный счёт клиента
                 </div>
-                <div className="text-lg font-bold text-[#1D1D1F] mt-0.5">
+                <div className="text-lg font-bold text-tiyin-ink mt-0.5">
                   {bonusModalClient.name} • {bonusModalClient.phone}
                 </div>
                 <div className="inline-flex items-center gap-1.5 mt-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-sm font-extrabold">
@@ -5879,21 +5855,13 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   Баланс: {formatKZT(Number(bonusModalClient.bonus_balance || 0))}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setBonusModalClient(null)}
-                aria-label="Закрыть"
-                className="p-2 rounded-full bg-[#F5F5F7] text-[#86868B] hover:text-[#1D1D1F]"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
             <form
               onSubmit={handleSubmitManualBonus}
-              className="rounded-2xl bg-[#F5F5F7] border border-[#E5E5EA] p-3.5 space-y-3"
+              className="rounded-2xl bg-tiyin-bg border border-[#E5E5EA] p-3.5 space-y-3"
             >
-              <div className="text-xs font-bold text-[#1D1D1F]">
+              <div className="text-xs font-bold text-tiyin-ink">
                 Ручное начисление или списание (на кассе / подарок)
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -5929,7 +5897,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   value={bonusModalAmount}
                   onChange={(e) => setBonusModalAmount(e.target.value)}
                   placeholder="Сумма ₸"
-                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-bold text-[#1D1D1F] focus:outline-none focus:border-[#0071E3]"
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-sm font-bold text-tiyin-ink focus:outline-none focus:border-[#0071E3]"
                 />
                 <input
                   type="text"
@@ -5937,7 +5905,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   onChange={(e) => setBonusModalNote(e.target.value)}
                   placeholder="Комментарий (напр. Покупка на кассе)"
                   maxLength={120}
-                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-[#1D1D1F] focus:outline-none focus:border-[#0071E3]"
+                  className="px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-tiyin-ink focus:outline-none focus:border-[#0071E3]"
                 />
               </div>
 
@@ -5955,7 +5923,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             </form>
 
             <div className="space-y-2">
-              <div className="text-xs font-bold text-[#1D1D1F]">
+              <div className="text-xs font-bold text-tiyin-ink">
                 История начислений и списаний
               </div>
               {bonusModalLoading ? (
@@ -5997,42 +5965,11 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               )}
             </div>
           </div>
-        </div>
+        </Sheet>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (CLASSIC APPLE iOS TAB BAR) */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-30" aria-label="Разделы кабинета">
-        <div className="tb-nav max-w-md mx-auto">
-          {navItems.map((item) => {
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => handleSelectMainTab(item.id)}
-                className={`relative flex flex-col items-center justify-center py-1 transition-colors ${
-                  active
-                    ? "text-[#101114]"
-                    : "text-[#86868B] hover:text-[#1D1D1F]"
-                }`}
-              >
-                <span className="p-1 flex items-center justify-center">
-                  {item.icon}
-                </span>
-                <span className="text-[10px] font-medium mt-0.5 leading-none tracking-[-0.01em]">
-                  {item.label}
-                </span>
-                {item.badge && (
-                  <span className="absolute top-0.5 right-3 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF3B30] text-white text-[9px] font-bold flex items-center justify-center border border-white tiyin-price">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      <Navigation items={navItems} current={activeTab} label="Разделы кабинета"
+        className="tb-nav md:hidden" onSelect={handleSelectMainTab} />
     </div>
   );
 }

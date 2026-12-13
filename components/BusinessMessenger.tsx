@@ -330,16 +330,16 @@ export function BusinessMessenger({
 
   if (needsSetup) {
     return (
-      <div className="bg-white rounded-[24px] border border-[#E5E5EA] p-6 space-y-4 shadow-xs">
+      <div className="ui-panel p-6 space-y-4 shadow-xs">
         <div className="flex items-start gap-3">
           <span className="w-10 h-10 rounded-2xl bg-blue-50 text-[#0071E3] flex items-center justify-center shrink-0">
             <Database className="w-5 h-5" />
           </span>
           <div>
-            <h2 className="text-base font-bold text-[#1D1D1F]">
+            <h2 className="text-base font-bold text-tiyin-ink">
               Активируйте таблицы чатов в Supabase (10 секунд)
             </h2>
-            <p className="text-xs text-[#86868B] mt-0.5 leading-relaxed">
+            <p className="text-xs text-tiyin-muted mt-0.5 leading-relaxed">
               Скопируйте SQL ниже и выполните один раз в <strong>Supabase → SQL Editor</strong>, после чего обновлённый мессенджер сразу заработает.
             </p>
           </div>
@@ -365,7 +365,7 @@ export function BusinessMessenger({
           <button
             type="button"
             onClick={() => fetchThreadsAndMessages(null, false)}
-            className="px-4 py-2.5 rounded-xl bg-[#F5F5F7] text-[#1D1D1F] text-xs font-semibold"
+            className="px-4 py-2.5 rounded-xl bg-tiyin-bg text-tiyin-ink text-xs font-semibold"
           >
             Проверить подключение
           </button>
@@ -395,10 +395,10 @@ export function BusinessMessenger({
     <div className="space-y-4">
       <div className={`${activeThread ? "hidden md:flex" : "flex"} items-center justify-between gap-3`}>
         <div>
-          <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">
+          <h1 className="text-[24px] font-bold tracking-[-0.025em] text-tiyin-ink">
             Чаты и сообщения
           </h1>
-          <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
+          <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
             Вопросы покупателей с витрины, WhatsApp и связь с поддержкой TIYIN
           </p>
         </div>
@@ -406,7 +406,7 @@ export function BusinessMessenger({
           <button
             type="button"
             onClick={onOpenAiSettings}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#E5E5EA] hover:bg-[#F5F5F7] text-xs font-semibold text-[#1D1D1F] shrink-0 transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-[#E5E5EA] hover:bg-tiyin-bg text-xs font-semibold text-tiyin-ink shrink-0 transition"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#0071E3]" />
             <span>Настройки TIYIN AI</span>
@@ -414,7 +414,7 @@ export function BusinessMessenger({
         )}
       </div>
 
-      <div className="bg-white rounded-[24px] border border-[#E5E5EA] shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden grid grid-cols-1 md:grid-cols-[330px_1fr] min-h-[72vh] md:h-[74vh]">
+      <div className="ui-panel shadow-[0_1px_3px_rgba(0,0,0,0.04)] overflow-hidden grid grid-cols-1 md:grid-cols-[330px_1fr] min-h-[72vh] md:h-[74vh]">
         <div
           className={`${
             activeThread ? "hidden md:flex" : "flex"
@@ -422,13 +422,13 @@ export function BusinessMessenger({
         >
           <div className="p-3.5 border-b border-[#E5E5EA]/80 space-y-2.5 bg-white">
             <div className="relative">
-              <Search className="w-4 h-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-tiyin-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Поиск по клиенту, товару..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#F5F5F7] text-xs text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:ring-2 focus:ring-[#0071E3]/30"
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-tiyin-bg text-xs text-tiyin-ink placeholder:text-tiyin-muted focus:outline-none focus:ring-2 focus:ring-[#0071E3]/30"
               />
             </div>
 
@@ -448,7 +448,7 @@ export function BusinessMessenger({
                     className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1 transition ${
                       active
                         ? "bg-[#1D1D1F] text-white"
-                        : "bg-[#F5F5F7] text-[#424245] hover:bg-[#EBEBF0]"
+                        : "bg-tiyin-bg text-[#424245] hover:bg-[#EBEBF0]"
                     }`}
                   >
                     <span>{tab.label}</span>
@@ -477,16 +477,16 @@ export function BusinessMessenger({
 
           <div className="flex-1 overflow-y-auto divide-y divide-[#E5E5EA]/60">
             {loading && threads.length === 0 ? (
-              <div className="p-6 text-center text-xs text-[#86868B]">
+              <div className="p-6 text-center text-xs text-tiyin-muted">
                 Загружаем диалоги...
               </div>
             ) : visibleThreads.length === 0 ? (
               <div className="p-8 text-center space-y-2">
                 <MessageCircle className="w-8 h-8 text-slate-300 mx-auto" />
-                <div className="text-xs font-semibold text-[#1D1D1F]">
+                <div className="text-xs font-semibold text-tiyin-ink">
                   Диалогов пока нет
                 </div>
-                <p className="text-[11px] text-[#86868B] leading-relaxed">
+                <p className="text-[11px] text-tiyin-muted leading-relaxed">
                   Когда покупатель нажмёт «Чат» на витрине или спросит о товаре, переписка сразу появится здесь.
                 </p>
               </div>
@@ -507,7 +507,7 @@ export function BusinessMessenger({
                         ? "bg-[#0071E3]/[0.09]"
                         : isSupport
                         ? "bg-amber-50/40 hover:bg-amber-50/70"
-                        : "hover:bg-[#F5F5F7]"
+                        : "hover:bg-tiyin-bg"
                     }`}
                   >
                     {isSupport ? (
@@ -519,7 +519,7 @@ export function BusinessMessenger({
                         className={`w-11 h-11 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 ${
                           isWhatsApp
                             ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-200/80 text-[#1D1D1F]"
+                            : "bg-slate-200/80 text-tiyin-ink"
                         }`}
                       >
                         {(t.client_name || "К").slice(0, 2).toUpperCase()}
@@ -532,11 +532,11 @@ export function BusinessMessenger({
                           {t.is_pinned && (
                             <Pin className="w-3 h-3 text-[#0071E3] shrink-0" />
                           )}
-                          <span className="text-[13px] font-bold text-[#1D1D1F] truncate">
+                          <span className="text-[13px] font-bold text-tiyin-ink truncate">
                             {t.client_name}
                           </span>
                         </div>
-                        <span className="text-[10.5px] text-[#86868B] shrink-0">
+                        <span className="text-[10.5px] text-tiyin-muted shrink-0">
                           {formatShortTime(t.last_message_at)}
                         </span>
                       </div>
@@ -567,11 +567,11 @@ export function BusinessMessenger({
                       </div>
 
                       <div className="flex items-center justify-between gap-2 mt-1">
-                        <p className="text-xs text-[#86868B] truncate">
+                        <p className="text-xs text-tiyin-muted truncate">
                           {t.last_message_text || "Новый диалог"}
                         </p>
                         {unread > 0 && (
-                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0071E3] text-white text-[10px] font-bold flex items-center justify-center shrink-0">
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-tiyin-blue text-white text-[10px] font-bold flex items-center justify-center shrink-0">
                             {unread}
                           </span>
                         )}
@@ -594,10 +594,10 @@ export function BusinessMessenger({
               <div className="w-12 h-12 rounded-2xl bg-white border border-[#E5E5EA] flex items-center justify-center text-[#0071E3] shadow-xs">
                 <MessageCircle className="w-6 h-6" />
               </div>
-              <div className="text-sm font-bold text-[#1D1D1F]">
+              <div className="text-sm font-bold text-tiyin-ink">
                 Выберите диалог слева
               </div>
-              <p className="text-xs text-[#86868B] max-w-xs leading-relaxed">
+              <p className="text-xs text-tiyin-muted max-w-xs leading-relaxed">
                 Отвечайте покупателям с витрины, выставляйте счета прямо в переписке или напишите в Поддержку TIYIN.
               </p>
             </div>
@@ -608,19 +608,19 @@ export function BusinessMessenger({
                   <button
                     type="button"
                     onClick={() => setActiveThreadId(null)}
-                    className="md:hidden w-8 h-8 rounded-full bg-[#F5F5F7] flex items-center justify-center text-[#1D1D1F] shrink-0"
+                    className="md:hidden w-8 h-8 rounded-full bg-tiyin-bg flex items-center justify-center text-tiyin-ink shrink-0"
                   >
                     <ChevronLeft className="w-4 h-4" />
                   </button>
 
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#1D1D1F] truncate flex items-center gap-1.5">
+                    <div className="text-sm font-bold text-tiyin-ink truncate flex items-center gap-1.5">
                       <span>{activeThread.client_name}</span>
                       {activeThread.source === "support" && (
                         <ShieldCheck className="w-4 h-4 text-[#34C759] shrink-0" />
                       )}
                     </div>
-                    <div className="text-[11px] text-[#86868B] truncate">
+                    <div className="text-[11px] text-tiyin-muted truncate">
                       {activeThread.source === "support"
                         ? "Официальный канал поддержки кабинета TIYIN OS"
                         : activeThread.client_phone || "Покупатель с витрины"}
@@ -634,7 +634,7 @@ export function BusinessMessenger({
                     activeThread.client_phone.replace(/\D/g, "").length >= 10 && (
                       <a
                         href={`tel:${activeThread.client_phone}`}
-                        className="w-8 h-8 rounded-full bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] flex items-center justify-center"
+                        className="w-8 h-8 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-tiyin-ink flex items-center justify-center"
                         title="Позвонить клиенту"
                       >
                         <Phone className="w-3.5 h-3.5" />
@@ -678,7 +678,7 @@ export function BusinessMessenger({
                         className="w-10 h-10 rounded-xl object-cover border border-[#E5E5EA] shrink-0"
                       />
                     ) : (
-                      <div className="w-10 h-10 rounded-xl bg-[#F5F5F7] flex items-center justify-center text-slate-400 shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-tiyin-bg flex items-center justify-center text-slate-400 shrink-0">
                         <Package className="w-4 h-4" />
                       </div>
                     )}
@@ -686,7 +686,7 @@ export function BusinessMessenger({
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#0071E3]">
                         Вопрос по товару
                       </div>
-                      <div className="text-xs font-bold text-[#1D1D1F] truncate">
+                      <div className="text-xs font-bold text-tiyin-ink truncate">
                         {activeThread.product_name}
                         {activeThread.product_price > 0
                           ? ` · ${formatKZT(activeThread.product_price)}`
@@ -706,7 +706,7 @@ export function BusinessMessenger({
                       );
                       setInvoiceDrawerOpen(true);
                     }}
-                    className="px-3 py-1.5 rounded-xl bg-[#0071E3] hover:bg-[#0062C4] text-white text-[11px] font-bold shrink-0 transition"
+                    className="px-3 py-1.5 rounded-xl bg-tiyin-blue hover:bg-[#0062C4] text-white text-[11px] font-bold shrink-0 transition"
                   >
                     + Счёт
                   </button>
@@ -729,9 +729,9 @@ export function BusinessMessenger({
                       <div
                         className={`max-w-[82%] rounded-2xl px-3.5 py-2.5 text-[13.5px] leading-relaxed shadow-2xs space-y-2 ${
                           isClient
-                            ? "bg-white border border-[#E5E5EA] text-[#1D1D1F] rounded-bl-sm"
+                            ? "bg-white border border-[#E5E5EA] text-tiyin-ink rounded-bl-sm"
                             : isSupportMsg
-                            ? "bg-white border border-amber-200 text-[#1D1D1F] rounded-bl-sm"
+                            ? "bg-white border border-amber-200 text-tiyin-ink rounded-bl-sm"
                             : isAi
                             ? "bg-[#E8F3FF] border border-blue-200/80 text-[#0B3B6E] rounded-br-sm"
                             : "bg-[#1D1D1F] text-white rounded-br-sm"
@@ -744,7 +744,7 @@ export function BusinessMessenger({
                         )}
 
                         {m.product_name && (
-                          <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-100/90 text-[#1D1D1F] text-xs">
+                          <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-100/90 text-tiyin-ink text-xs">
                             {m.product_image ? (
                               <img
                                 src={m.product_image}
@@ -766,8 +766,8 @@ export function BusinessMessenger({
                         )}
 
                         {m.invoice_code ? (
-                          <div className="rounded-xl bg-white text-[#1D1D1F] p-3 space-y-2 border border-slate-200">
-                            <div className="flex items-center justify-between text-[10px] font-bold text-[#86868B]">
+                          <div className="rounded-xl bg-white text-tiyin-ink p-3 space-y-2 border border-slate-200">
+                            <div className="flex items-center justify-between text-[10px] font-bold text-tiyin-muted">
                               <span>СЧЁТ {m.invoice_code}</span>
                               <span className="text-emerald-600">Оплата онлайн</span>
                             </div>
@@ -779,7 +779,7 @@ export function BusinessMessenger({
                               href={`/pay/${encodeURIComponent(m.invoice_code)}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="w-full py-2 px-3 rounded-lg bg-[#0071E3] text-white text-xs font-bold flex items-center justify-center gap-1"
+                              className="w-full py-2 px-3 rounded-lg bg-tiyin-blue text-white text-xs font-bold flex items-center justify-center gap-1"
                             >
                               <span>Открыть страницу оплаты</span>
                               <ExternalLink className="w-3 h-3" />
@@ -790,7 +790,7 @@ export function BusinessMessenger({
                         )}
                       </div>
 
-                      <span className="text-[10px] text-[#86868B] mt-1 px-1">
+                      <span className="text-[10px] text-tiyin-muted mt-1 px-1">
                         {formatShortTime(m.created_at)}
                       </span>
                     </div>
@@ -805,7 +805,7 @@ export function BusinessMessenger({
                   className="p-3 bg-blue-50/90 border-t border-blue-200 space-y-2 shrink-0"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#1D1D1F] flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-tiyin-ink flex items-center gap-1.5">
                       <Receipt className="w-3.5 h-3.5 text-[#0071E3]" />
                       <span>Выставить счёт прямо в чат</span>
                     </span>
@@ -838,7 +838,7 @@ export function BusinessMessenger({
                     <button
                       type="submit"
                       disabled={sendingInvoice}
-                      className="px-3.5 py-2 rounded-xl bg-[#0071E3] text-white text-xs font-bold shrink-0"
+                      className="px-3.5 py-2 rounded-xl bg-tiyin-blue text-white text-xs font-bold shrink-0"
                     >
                       {sendingInvoice ? "..." : "Отправить"}
                     </button>
@@ -855,7 +855,7 @@ export function BusinessMessenger({
                     type="button"
                     onClick={() => setInvoiceDrawerOpen((prev) => !prev)}
                     title="Выставить счёт на оплату в чат"
-                    className="px-3 py-2.5 rounded-xl bg-[#F5F5F7] hover:bg-[#EBEBF0] text-[#1D1D1F] text-xs font-bold inline-flex items-center gap-1 shrink-0 transition"
+                    className="px-3 py-2.5 rounded-xl bg-tiyin-bg hover:bg-[#EBEBF0] text-tiyin-ink text-xs font-bold inline-flex items-center gap-1 shrink-0 transition"
                   >
                     <Receipt className="w-4 h-4 text-[#0071E3]" />
                     <span className="hidden sm:inline">Счёт</span>
@@ -871,7 +871,7 @@ export function BusinessMessenger({
                       ? "Напишите вопрос в поддержку TIYIN..."
                       : "Написать ответ клиенту..."
                   }
-                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F5F5F7] text-sm text-[#1D1D1F] placeholder:text-[#86868B] focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0071E3]/30"
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-tiyin-bg text-sm text-tiyin-ink placeholder:text-tiyin-muted focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0071E3]/30"
                 />
 
                 <button

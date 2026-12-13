@@ -86,7 +86,7 @@ export function LiveTrackingEmbed({
   const trackHref = `/track/${encodeURIComponent(trackCode)}?shop=${encodeURIComponent(shop)}`;
 
   return (
-    <div className="rounded-2xl bg-[#111115] text-white p-4 space-y-3.5 text-left shadow-lg border border-white/10">
+    <div className="rounded-[var(--ui-radius)] bg-tiyin-ink text-white p-4 space-y-3.5 text-left">
       <div className="flex items-start justify-between gap-2.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 mb-1">
@@ -188,7 +188,7 @@ export function LiveTrackingEmbed({
           type="button"
           onClick={() => onOpenFullTracking(trackCode)}
           style={{ backgroundColor: brandColor }}
-          className="w-full py-3 px-4 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition"
+          className="w-full py-3 px-4 rounded-full text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition"
         >
           <Navigation className="w-3.5 h-3.5" />
           <span>Отследить доставку на карте</span>
@@ -197,7 +197,7 @@ export function LiveTrackingEmbed({
         <a
           href={trackHref}
           style={{ backgroundColor: brandColor }}
-          className="w-full py-3 px-4 rounded-xl text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition"
+          className="w-full py-3 px-4 rounded-full text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 transition"
         >
           <Navigation className="w-3.5 h-3.5" />
           <span>Отследить доставку на карте</span>

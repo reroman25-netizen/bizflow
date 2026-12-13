@@ -1,4 +1,5 @@
 "use client";
+import { Loading } from "@/components/ui/Loading";
 
 import { Suspense, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
@@ -35,14 +36,16 @@ function TrackingPage() {
 
   return (
     <>
+      <div className="ui-recovery">
       <a href={`/api/orders/access?shop=${encodeURIComponent(shop)}`}>Есть код восстановления</a>
       {shop && <button type="button" onClick={attach}>Добавить восстановленный заказ в аккаунт</button>}
       {message && <p role="status">{message}</p>}
+      </div>
       <LiveTrackingView key={version} code={code} shop={shop} />
     </>
   );
 }
 
 export default function OrderTrackingPage() {
-  return <Suspense fallback={null}><TrackingPage /></Suspense>;
+  return <Suspense fallback={<Loading label="Загружаем заказ…" />}><TrackingPage /></Suspense>;
 }

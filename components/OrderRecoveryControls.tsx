@@ -30,10 +30,10 @@ export function OrderRecoveryControls({ orderId, accessToken }: { orderId: strin
     }
   }
 
-  return <details>
+  return <details className="ui-recovery">
     <summary>Доступ покупателя</summary>
     <p>Если личность получателя нельзя подтвердить, код не выдавайте.</p>
-    <select aria-label="Как проверен получатель" value={method} onChange={event => setMethod(event.target.value)}>
+    <select className="ui-field" aria-label="Как проверен получатель" value={method} onChange={event => setMethod(event.target.value)}>
       <option value="">Выберите способ проверки</option>
       <option value="in_person">Проверен лично</option>
       <option value="verified_existing_channel">Подтверждён согласованный канал</option>

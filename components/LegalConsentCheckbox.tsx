@@ -19,7 +19,7 @@ export function LegalConsentCheckbox({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="w-4 h-4 mt-0.5 rounded border-slate-300 accent-neutral-950 shrink-0"
+        className="w-5 h-5 mt-0.5 rounded border-slate-300 accent-[var(--accent,var(--tiyin-blue))] shrink-0"
         required
       />
       <span className="leading-relaxed">

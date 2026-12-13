@@ -32,6 +32,10 @@ export function feedback(
     /* Older WebViews may expose unsupported methods. */
   }
 }
+// One SDK subscription. A sheet above a menu consumes Back first.
+const backActions: Array<() => void> = [];
+const dispatchBack = () => backActions[backActions.length - 1]?.();
+let back: Bridge["BackButton"];
 export function useTelegramBack(action?: () => void) {
   const current = useRef(action);
   current.current = action;
@@ -42,21 +46,26 @@ export function useTelegramBack(action?: () => void) {
     const sdk = document.querySelector(
       'script[src="https://telegram.org/js/telegram-web-app.js"]',
     );
-    let back: Bridge["BackButton"];
     const run = () => current.current?.();
+    backActions.push(run);
     function connect() {
       if (back) return;
       back = bridge()?.BackButton;
       if (!back) return;
-      back.onClick(run);
+      back.onClick(dispatchBack);
       back.show();
     }
     connect();
     sdk?.addEventListener("load", connect);
     return () => {
       sdk?.removeEventListener("load", connect);
-      back?.offClick(run);
-      back?.hide();
+      const index = backActions.indexOf(run);
+      if (index >= 0) backActions.splice(index, 1);
+      if (!backActions.length) {
+        back?.offClick(dispatchBack);
+        back?.hide();
+        back = undefined;
+      }
     };
   }, [enabled]);
 }

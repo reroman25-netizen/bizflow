@@ -1,4 +1,5 @@
 "use client";
+import { Loading } from "@/components/ui/Loading";
 
 import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
 
@@ -293,23 +294,19 @@ export default function AdminPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center text-slate-500">
-        Загрузка панели администратора...
-      </div>
-    );
+    return <Loading label="Загрузка панели администратора…" />;
   }
 
   if (errorMsg) {
     return (
-      <div className="min-h-screen flex items-center justify-center px-4 bg-[#FAFAFB]">
-        <div className="max-w-md w-full bg-white p-8 rounded-3xl border border-slate-200 text-center space-y-4">
+      <div className="min-h-screen flex items-center justify-center px-4 bg-tiyin-bg">
+        <div className="max-w-md w-full ui-panel p-8  text-center space-y-4">
           <Lock className="w-10 h-10 text-purple-600 mx-auto" />
           <h1 className="text-xl font-bold text-neutral-950">Нет прав доступа</h1>
           <p className="text-sm text-slate-500">{errorMsg}</p>
           <Link
             href="/"
-            className="inline-block px-5 py-2.5 rounded-xl bg-neutral-950 text-white text-sm font-medium"
+            className="inline-block px-5 py-2.5 ui-primary text-sm font-medium"
           >
             На главную
           </Link>
@@ -339,8 +336,8 @@ export default function AdminPage() {
   ).length;
 
   return (
-    <div className="min-h-screen bg-[#FAFAFB]">
-      <header className="bg-neutral-950 text-white px-4 h-16 flex items-center justify-between gap-3">
+    <div className="min-h-dvh bg-tiyin-bg">
+      <header className="ui-admin-header sticky top-0 z-30">
         <div className="flex items-center gap-3 min-w-0">
           <Shield className="w-5 h-5 text-purple-400 shrink-0" />
           <span className="font-bold text-sm sm:text-base truncate">
@@ -348,25 +345,25 @@ export default function AdminPage() {
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div className="ui-segments flex items-center overflow-x-auto no-scrollbar">
           <button
             type="button"
-            onClick={() => setAdminView("businesses")}
+            aria-pressed={adminView === "businesses"} onClick={() => setAdminView("businesses")}
             className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
               adminView === "businesses"
                 ? "bg-white text-neutral-950"
-                : "text-neutral-300 hover:bg-neutral-800"
+                : "text-tiyin-muted"
             }`}
           >
             Компании ({bundles.length})
           </button>
           <button
             type="button"
-            onClick={() => setAdminView("billing")}
+            aria-pressed={adminView === "billing"} onClick={() => setAdminView("billing")}
             className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
               adminView === "billing"
                 ? "bg-white text-neutral-950"
-                : "text-neutral-300 hover:bg-neutral-800"
+                : "text-tiyin-muted"
             }`}
           >
             <CreditCard className="w-3.5 h-3.5" />
@@ -379,15 +376,15 @@ export default function AdminPage() {
           </button>
           <button
             type="button"
-            onClick={() => setAdminView("requests")}
+            aria-pressed={adminView === "requests"} onClick={() => setAdminView("requests")}
             className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
               adminView === "requests"
                 ? "bg-white text-neutral-950"
-                : "text-neutral-300 hover:bg-neutral-800"
+                : "text-tiyin-muted"
             }`}
           >
             <Inbox className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Заявки</span>
+            <span >Заявки</span>
             {newReqCount > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[10px]">
                 {newReqCount}
@@ -396,7 +393,7 @@ export default function AdminPage() {
           </button>
           <Link
             href="/"
-            className="inline-flex items-center gap-1 text-xs text-neutral-300 hover:text-white ml-1"
+            className="inline-flex items-center gap-1 text-xs text-tiyin-muted ml-auto px-2"
           >
             <ArrowLeft className="w-4 h-4" />
             <span className="hidden sm:inline">На сайт</span>
@@ -404,7 +401,7 @@ export default function AdminPage() {
         </div>
       </header>
 
-      <div className="max-w-6xl mx-auto p-4 sm:p-6">
+      <div className="ui-screen max-w-6xl mx-auto p-4 sm:p-6">
         {notice && (
           <div className="mb-5 bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm px-4 py-3 rounded-xl">
             {notice}
@@ -427,7 +424,7 @@ export default function AdminPage() {
                 type="button"
                 onClick={handleRunBillingReminders}
                 disabled={runningReminders}
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-semibold transition shrink-0"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs font-semibold transition shrink-0"
               >
                 <Bell className="w-4 h-4" />
                 {runningReminders
@@ -437,26 +434,26 @@ export default function AdminPage() {
             </div>
 
             {/* Summary KPIs */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+            <div className="ui-admin-stats ui-panel grid grid-cols-2 sm:grid-cols-4">
+              <div className="ui-panel p-4">
                 <div className="text-xs text-slate-500">Всего компаний</div>
                 <div className="text-2xl font-extrabold text-neutral-950 mt-1">
                   {bundles.length}
                 </div>
               </div>
-              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="ui-panel p-4">
                 <div className="text-xs text-slate-500">На бесплатных 6 мес.</div>
                 <div className="text-2xl font-extrabold text-emerald-700 mt-1">
                   {trialCount}
                 </div>
               </div>
-              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="ui-panel p-4">
                 <div className="text-xs text-slate-500">Скоро оплата / просрочка</div>
                 <div className="text-2xl font-extrabold text-amber-600 mt-1">
                   {attentionCount}
                 </div>
               </div>
-              <div className="bg-white p-4 rounded-2xl border border-slate-200">
+              <div className="ui-panel p-4">
                 <div className="text-xs text-slate-500">На TIYIN AI (25 000 ₸)</div>
                 <div className="text-2xl font-extrabold text-blue-600 mt-1">
                   {aiTierCount}
@@ -465,7 +462,7 @@ export default function AdminPage() {
             </div>
 
             {billingRows.length === 0 ? (
-              <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-sm text-slate-500">
+              <div className="ui-panel p-8 text-center text-sm text-slate-500">
                 Пока нет зарегистрированных бизнесов.
               </div>
             ) : (
@@ -498,7 +495,7 @@ export default function AdminPage() {
                   return (
                     <div
                       key={biz.id}
-                      className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      className="ui-panel p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                     >
                       <div className="space-y-1.5 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
@@ -586,7 +583,7 @@ export default function AdminPage() {
                               comment: `+1 год База (${BASE_PLAN_YEARLY_PRICE} ₸)`,
                             })
                           }
-                          className="px-3 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-semibold transition"
+                          className="px-3 py-2 rounded-xl ui-primary disabled:opacity-50  text-xs font-semibold transition"
                         >
                           +1 год ({formatKZT(BASE_PLAN_YEARLY_PRICE)})
                         </button>
@@ -624,7 +621,7 @@ export default function AdminPage() {
               Заявки бизнесов на подключение TIYIN AI
             </h2>
             {requests.length === 0 ? (
-              <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-sm text-slate-500">
+              <div className="ui-panel p-8 text-center text-sm text-slate-500">
                 Заявок на подключение TIYIN AI пока нет.
               </div>
             ) : (
@@ -632,7 +629,7 @@ export default function AdminPage() {
                 {requests.map((req) => (
                   <div
                     key={req.id}
-                    className="bg-white p-5 rounded-2xl border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    className="ui-panel p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -697,7 +694,7 @@ export default function AdminPage() {
                 Все компании ({bundles.length})
               </div>
               {bundles.length === 0 ? (
-                <div className="bg-white p-5 rounded-2xl border border-slate-200 text-sm text-slate-500">
+                <div className="ui-panel p-5 text-sm text-slate-500">
                   Пока нет зарегистрированных бизнесов.
                 </div>
               ) : (
@@ -738,7 +735,7 @@ export default function AdminPage() {
                   <button className="rounded-xl border px-4 py-2" type="button" onClick={()=>setSupportOpen(!supportOpen)}>{supportOpen ? "Закрыть поддержку" : "Открыть поддержку TIYIN"}</button>
                   {supportOpen && token && <ConnectWorkspace key={current.business.id} live={{mode:"operator",businessId:current.business.id,accessToken:token}} />}
                   {/* Business profile */}
-                  <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="ui-panel p-6 space-y-4">
                     <div className="flex items-center justify-between gap-3">
                       <h2 className="font-bold text-lg text-neutral-950 flex items-center gap-2">
                         <Store className="w-5 h-5 text-blue-600" />
@@ -768,7 +765,7 @@ export default function AdminPage() {
                               business: { ...item.business, name: e.target.value },
                             }))
                           }
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+                          className="w-full px-3.5 py-2 ui-field text-sm"
                         />
                       </div>
                       <div>
@@ -783,7 +780,7 @@ export default function AdminPage() {
                               business: { ...item.business, category: e.target.value },
                             }))
                           }
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                          className="w-full px-3.5 py-2 ui-field text-sm bg-white"
                         >
                           {BUSINESS_CATEGORIES.map((cat) => (
                             <option key={cat} value={cat}>
@@ -804,7 +801,7 @@ export default function AdminPage() {
                               business: { ...item.business, city: e.target.value },
                             }))
                           }
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                          className="w-full px-3.5 py-2 ui-field text-sm bg-white"
                         >
                           {KZ_CITIES.map((c) => (
                             <option key={c} value={c}>
@@ -829,7 +826,7 @@ export default function AdminPage() {
                               business: { ...item.business, tagline: e.target.value },
                             }))
                           }
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+                          className="w-full px-3.5 py-2 ui-field text-sm"
                         />
                       </div>
                       <div>
@@ -849,7 +846,7 @@ export default function AdminPage() {
                             }))
                           }
                           placeholder="https://pay.kaspi.kz/pay/..."
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+                          className="w-full px-3.5 py-2 ui-field text-sm"
                         />
                       </div>
                     </div>
@@ -870,7 +867,7 @@ export default function AdminPage() {
                               },
                             }))
                           }
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
+                          className="w-full px-3.5 py-2 ui-field text-sm bg-white"
                         >
                           <option value="base">База (6 мес. 0 ₸ → 990 ₸/мес)</option>
                           <option value="ai_autopilot">
@@ -895,7 +892,7 @@ export default function AdminPage() {
                             }))
                           }
                           placeholder="Например: Оплатил Kaspi за год"
-                          className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+                          className="w-full px-3.5 py-2 ui-field text-sm"
                         />
                       </div>
                     </div>
@@ -970,7 +967,7 @@ export default function AdminPage() {
                             aiConfig: { ...item.aiConfig, status_label: e.target.value },
                           }))
                         }
-                        className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm"
+                        className="w-full px-3.5 py-2 ui-field text-sm"
                       />
                     </div>
 
@@ -988,7 +985,7 @@ export default function AdminPage() {
                           }))
                         }
                         placeholder="Опишите роль, тон общения, правила продаж..."
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+                        className="w-full px-3.5 py-2.5 ui-field text-sm"
                       />
                     </div>
 
@@ -1001,7 +998,7 @@ export default function AdminPage() {
                   </div>
 
                   {/* Channels & Integrations Module Control */}
-                  <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="ui-panel p-6 space-y-4">
                     <h2 className="font-bold text-lg text-neutral-950 flex items-center gap-2">
                       <Layers className="w-5 h-5 text-emerald-600" />
                       Модули каналов и ключи интеграций
@@ -1173,7 +1170,7 @@ export default function AdminPage() {
                   </div>
 
                   {/* Products */}
-                  <div className="bg-white p-6 rounded-2xl border border-slate-200 space-y-4">
+                  <div className="ui-panel p-6 space-y-4">
                     <h2 className="font-bold text-lg text-neutral-950 flex items-center gap-2">
                       <Package className="w-5 h-5 text-slate-700" />
                       Товары и услуги на витрине ({current.products.length})
@@ -1188,7 +1185,7 @@ export default function AdminPage() {
                         placeholder="Название"
                         value={prodName}
                         onChange={(e) => setProdName(e.target.value)}
-                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                        className="px-3 py-2 ui-field text-sm"
                         required
                       />
                       <input
@@ -1196,7 +1193,7 @@ export default function AdminPage() {
                         placeholder="Цена ₸"
                         value={prodPrice}
                         onChange={(e) => setProdPrice(e.target.value)}
-                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                        className="px-3 py-2 ui-field text-sm"
                         required
                       />
                       <input
@@ -1204,11 +1201,11 @@ export default function AdminPage() {
                         placeholder="Категория"
                         value={prodCat}
                         onChange={(e) => setProdCat(e.target.value)}
-                        className="px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                        className="px-3 py-2 ui-field text-sm"
                       />
                       <button
                         type="submit"
-                        className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-neutral-950 text-white text-sm font-medium"
+                        className="inline-flex items-center justify-center gap-1 px-3 py-2 ui-primary text-sm font-medium"
                       >
                         <Plus className="w-4 h-4" />
                         Добавить
@@ -1240,7 +1237,7 @@ export default function AdminPage() {
                   </div>
                 </>
               ) : (
-                <div className="bg-white p-8 rounded-2xl border border-slate-200 text-center text-sm text-slate-500">
+                <div className="ui-panel p-8 text-center text-sm text-slate-500">
                   Выберите компанию слева для управления.
                 </div>
               )}

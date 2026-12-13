@@ -1,9 +1,10 @@
 "use client";
+import { Sheet } from "./ui/Sheet";
 
 import { useEffect, useState } from "react";
 import { storefrontPwaPaths } from "@/lib/storefrontPwa";
 import { useStorefrontInstallPrompt } from "./StorefrontPwaWorker";
-import { Download, Share, PlusSquare, ExternalLink, X, Smartphone } from "lucide-react";
+import { Download, Share, PlusSquare, ExternalLink, Smartphone } from "lucide-react";
 
 interface PwaInstallButtonProps {
   slug: string;
@@ -94,22 +95,16 @@ export function PwaInstallButton({
         type="button"
         onClick={handleClick}
         disabled={installing}
-        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-semibold shadow-sm active:scale-[0.98] transition ${className}`}
+        className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-2xl ui-primary  text-xs font-semibold shadow-sm active:scale-[0.98] transition ${className}`}
       >
         <Download className="w-3.5 h-3.5" />
         <span>{installing ? "Установка..." : "Установить приложение"}</span>
       </button>
 
       {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
-          onClick={() => setModalOpen(false)}
-        >
-          <div
-            className="w-full max-w-sm rounded-3xl bg-white p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
+        <Sheet title="Установка приложения" close={() => setModalOpen(false)}>
+          <div className="overflow-y-auto px-5 pb-5 space-y-4">
+            <div className="pr-11">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 flex items-center justify-center">
                   {logoUrl ? (
@@ -132,13 +127,6 @@ export function PwaInstallButton({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setModalOpen(false)}
-                className="rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"
-              >
-                <X className="h-5 w-5" />
-              </button>
             </div>
 
             <div className="mt-4 space-y-3 text-sm text-slate-700">
@@ -221,7 +209,7 @@ export function PwaInstallButton({
               Понятно
             </button>
           </div>
-        </div>
+        </Sheet>
       )}
     </>
   );

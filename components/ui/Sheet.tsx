@@ -1,4 +1,4 @@
-import { useEffect, useRef, ReactNode } from "react";
+import { useLayoutEffect, useRef, ReactNode } from "react";
 import { X } from "lucide-react";
 import { useTelegramBack } from "./interaction";
 
@@ -24,12 +24,15 @@ export function Sheet({
     closing: false,
     height: 1,
   });
-  const drag = useRef<{
-    start: number;
-    time: number;
-    last: number;
-    id: number;
-  } | undefined>(undefined);
+  const drag = useRef<
+    | {
+        start: number;
+        time: number;
+        last: number;
+        id: number;
+      }
+    | undefined
+  >(undefined);
   const latest = useRef({ close, busy });
   latest.current = { close, busy };
   function paint(y: number) {
@@ -75,10 +78,12 @@ export function Sheet({
     if (!latest.current.busy) settle(true);
   }
   useTelegramBack(dismiss);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = dialog.current!;
     const root = document.documentElement;
     const prev = root.style.overflow;
+    const y = window.scrollY;
+    const trigger = document.activeElement;
     root.style.overflow = "hidden";
     el.showModal();
     const viewport = window.visualViewport;
@@ -95,6 +100,10 @@ export function Sheet({
       cancelAnimationFrame(state.current.frame);
       el.close();
       root.style.overflow = prev;
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+      if (window.scrollY !== y)
+        window.scrollTo({ top: y, behavior: "instant" });
       viewport?.removeEventListener("resize", resize);
       viewport?.removeEventListener("scroll", resize);
     };

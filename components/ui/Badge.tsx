@@ -23,7 +23,7 @@ const toneClasses: Record<BadgeTone, string> = {
 };
 
 const dotClasses: Record<BadgeTone, string> = {
-  blue: "bg-[#168BFF]",
+  blue: "bg-tiyin-blue",
   dark: "bg-white",
   success: "bg-[#12B76A]",
   warning: "bg-[#F79009]",

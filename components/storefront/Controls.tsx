@@ -8,7 +8,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { formatKZT } from "@/lib/format";
-import { feedback } from "./interaction";
+import { Navigation } from "../ui/Navigation";
 const tabs = [
   ["shop", "Магазин", Store],
   ["catalog", "Каталог", LayoutGrid],
@@ -27,42 +27,12 @@ export function Dock({
   total: number;
   select: (tab: Tab) => void;
 }) {
-  return (
-    <nav className="store-dock" aria-label="Навигация магазина">
-      <div
-        aria-hidden
-        style={{
-          transform:
-            "translateX(" + tabs.findIndex((t) => t[0] === tab) * 100 + "%)",
-        }}
-      />
-      {tabs.map(([key, label, Icon]) => (
-        <button
-          key={key}
-          aria-current={tab === key ? "page" : undefined}
-          aria-label={
-            key === "cart" && count
-              ? "Корзина, " + count + ", " + formatKZT(total)
-              : label
-          }
-          onClick={() => {
-            feedback();
-            select(key);
-          }}
-        >
-          <Icon size={22} strokeWidth={tab === key ? 2.45 : 2} />
-          {key === "cart" && count > 0 ? (
-            <>
-              <b key={count}>{count}</b>
-              <span>{formatKZT(total)}</span>
-            </>
-          ) : (
-            label
-          )}
-        </button>
-      ))}
-    </nav>
-  );
+  return <Navigation className="store-dock" label="Навигация магазина" current={tab}
+    onSelect={select} items={tabs.map(([id, label, Icon]) => ({
+      id, label, icon: <Icon size={22} />,
+      accessibleName: id === "cart" && count ? `Корзина, ${count}, ${formatKZT(total)}` : label,
+      ...(id === "cart" && count ? { badge: count, caption: formatKZT(total) } : {})
+    }))} />;
 }
 export function Gallery({ photos, name }: { photos: string[]; name: string }) {
   const strip = useRef<HTMLDivElement>(null);

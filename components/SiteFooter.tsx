@@ -31,10 +31,10 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
               <ShieldCheck className="w-3.5 h-3.5 text-[#12B76A]" />
               <span>Чистый SaaS · 0% комиссии с ваших продаж</span>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#08090D] tracking-[-0.025em]">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-tiyin-ink tracking-[-0.025em]">
               Тарифы платформы TIYIN OS
             </h2>
-            <p className="text-sm text-[#858B98] leading-relaxed font-medium">
+            <p className="text-sm text-tiyin-muted leading-relaxed font-medium">
               Облачная операционная система для бизнеса в Казахстане: витрина, PWA-приложение,
               Telegram Mini App, прямые API-интеграции с банками и Яндекс Доставкой, ИИ-ассистент 24/7.
             </p>
@@ -42,15 +42,15 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
 
           <div className="grid md:grid-cols-3 gap-4">
             {/* Plan 1: Base 990 ₸ */}
-            <div className="bg-white rounded-[24px] border border-[#E9ECF1] p-6 shadow-tiyin-card flex flex-col justify-between space-y-5">
+            <div className="ui-panel p-6 shadow-tiyin-card flex flex-col justify-between space-y-5">
               <div className="space-y-3">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#858B98]">
+                <div className="text-xs font-bold uppercase tracking-wider text-tiyin-muted">
                   Базовый
                 </div>
                 <div>
-                  <div className="text-3xl font-extrabold text-[#08090D] tiyin-price">
+                  <div className="text-3xl font-extrabold text-tiyin-ink tiyin-price">
                     {formatKZT(SAAS_BASE_MONTHLY_PRICE)}
-                    <span className="text-sm font-medium text-[#858B98]"> / мес</span>
+                    <span className="text-sm font-medium text-tiyin-muted"> / мес</span>
                   </div>
                   <div className="text-xs font-bold text-[#027A48] mt-1">
                     Первые {SAAS_BASE_TRIAL_MONTHS} месяца — бесплатно (0 ₸)
@@ -77,7 +77,7 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
               </div>
               <Link
                 href="/auth?mode=business&tab=register"
-                className="w-full py-3.5 rounded-[14px] bg-[#F1F3F6] hover:bg-[#E6E9EF] text-[#08090D] text-xs font-bold text-center tiyin-press"
+                className="w-full py-3.5 rounded-[14px] bg-[#F1F3F6] hover:bg-[#E6E9EF] text-tiyin-ink text-xs font-bold text-center tiyin-press"
               >
                 Попробовать 3 месяца бесплатно
               </Link>
@@ -96,9 +96,9 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
                   </span>
                 </div>
                 <div>
-                  <div className="text-3xl font-extrabold text-[#08090D] tiyin-price">
+                  <div className="text-3xl font-extrabold text-tiyin-ink tiyin-price">
                     {formatKZT(SAAS_PRO_MONTHLY_PRICE)}
-                    <span className="text-sm font-medium text-[#858B98]"> / мес</span>
+                    <span className="text-sm font-medium text-tiyin-muted"> / мес</span>
                   </div>
                   <div className="text-xs font-bold text-[#027A48] mt-1">
                     1 месяц бесплатно при подключении или переходе
@@ -112,13 +112,13 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#168BFF] shrink-0 mt-0.5" />
                     <span>
-                      <strong className="text-[#08090D]">API банков (Halyk ePay, Freedom Pay)</strong> — авто-оплата картами и Apple/Google Pay напрямую на ваш счёт
+                      <strong className="text-tiyin-ink">API банков (Halyk ePay, Freedom Pay)</strong> — авто-оплата картами и Apple/Google Pay напрямую на ваш счёт
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="w-4 h-4 text-[#168BFF] shrink-0 mt-0.5" />
                     <span>
-                      <strong className="text-[#08090D]">API Яндекс Доставки (свой токен)</strong> — вызов курьера в 1 клик из кабинета и Telegram
+                      <strong className="text-tiyin-ink">API Яндекс Доставки (свой токен)</strong> — вызов курьера в 1 клик из кабинета и Telegram
                     </span>
                   </li>
                   <li className="flex items-start gap-2">
@@ -129,7 +129,7 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
               </div>
               <Link
                 href="/auth?mode=business&tab=register"
-                className="w-full py-3.5 rounded-[14px] bg-[#168BFF] hover:bg-[#0C79EB] text-white text-xs font-bold text-center tiyin-press shadow-tiyin-blue"
+                className="w-full py-3.5 rounded-[14px] bg-tiyin-blue hover:bg-[#0C79EB] text-white text-xs font-bold text-center tiyin-press shadow-tiyin-blue"
               >
                 Включить PRO (1 мес. бесплатно)
               </Link>
@@ -150,9 +150,9 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
                 <div>
                   <div className="text-3xl font-extrabold tiyin-price">
                     {formatKZT(AI_AUTOPILOT_MONTHLY_PRICE)}
-                    <span className="text-sm font-medium text-[#858B98]"> / мес</span>
+                    <span className="text-sm font-medium text-tiyin-muted"> / мес</span>
                   </div>
-                  <div className="text-xs text-[#858B98] mt-1">
+                  <div className="text-xs text-tiyin-muted mt-1">
                     Всё из «Бизнес PRO» + ИИ-продавец 24/7
                   </div>
                 </div>
@@ -177,7 +177,7 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
               </div>
               <Link
                 href="/auth?mode=business&tab=register"
-                className="w-full py-3.5 rounded-[14px] bg-white hover:bg-[#F1F3F6] text-[#08090D] text-xs font-bold text-center tiyin-press"
+                className="w-full py-3.5 rounded-[14px] bg-white hover:bg-[#F1F3F6] text-tiyin-ink text-xs font-bold text-center tiyin-press"
               >
                 Подключить TIYIN AI
               </Link>
@@ -192,7 +192,7 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-8 text-xs">
             <div className="space-y-3">
               <BrandLogo size="sm" />
-              <p className="text-[#858B98] leading-relaxed">
+              <p className="text-tiyin-muted leading-relaxed">
                 TIYIN OS — облачная SaaS-платформа для бизнеса в Казахстане: витрины,
                 PWA-приложения, техническая API-интеграция банков и Яндекс Доставки, ИИ-ассистент.
               </p>
@@ -203,47 +203,47 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
             </div>
 
             <div className="space-y-2.5">
-              <div className="font-bold text-[#08090D] uppercase tracking-wider text-[11px]">
+              <div className="font-bold text-tiyin-ink uppercase tracking-wider text-[11px]">
                 О компании и реквизиты
               </div>
               <div className="space-y-1.5 text-[#4E5564]">
-                <div className="font-semibold text-[#08090D]">{r.companyNameRu}</div>
+                <div className="font-semibold text-tiyin-ink">{r.companyNameRu}</div>
                 <div className="font-mono text-[11px]">ИИН/БИН: {r.iinBin}</div>
                 <div className="flex items-start gap-1.5">
-                  <MapPin className="w-3.5 h-3.5 text-[#858B98] shrink-0 mt-0.5" />
+                  <MapPin className="w-3.5 h-3.5 text-tiyin-muted shrink-0 mt-0.5" />
                   <span>{r.addressRu}</span>
                 </div>
                 <div className="flex items-start gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-[#858B98] shrink-0 mt-0.5" />
+                  <Clock className="w-3.5 h-3.5 text-tiyin-muted shrink-0 mt-0.5" />
                   <span>Поддержка: {r.workingHours}</span>
                 </div>
               </div>
             </div>
 
             <div className="space-y-2.5">
-              <div className="font-bold text-[#08090D] uppercase tracking-wider text-[11px]">
+              <div className="font-bold text-tiyin-ink uppercase tracking-wider text-[11px]">
                 Контакты и поддержка
               </div>
               <div className="space-y-2">
                 <a
                   href={`tel:${r.phone.replace(/[^\d+]/g, "")}`}
-                  className="flex items-center gap-2 hover:text-[#08090D] transition"
+                  className="flex items-center gap-2 hover:text-tiyin-ink transition"
                 >
-                  <Phone className="w-3.5 h-3.5 text-[#858B98]" />
+                  <Phone className="w-3.5 h-3.5 text-tiyin-muted" />
                   <span>{r.phone}</span>
                 </a>
                 <a
                   href={`mailto:${r.email}`}
-                  className="flex items-center gap-2 hover:text-[#08090D] transition"
+                  className="flex items-center gap-2 hover:text-tiyin-ink transition"
                 >
-                  <Mail className="w-3.5 h-3.5 text-[#858B98]" />
+                  <Mail className="w-3.5 h-3.5 text-tiyin-muted" />
                   <span>{r.email}</span>
                 </a>
                 <a
                   href={r.telegramUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-2 hover:text-[#08090D] transition"
+                  className="flex items-center gap-2 hover:text-tiyin-ink transition"
                 >
                   <Send className="w-3.5 h-3.5 text-[#168BFF]" />
                   <span>Telegram: {r.telegram}</span>
@@ -252,7 +252,7 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
                   href={r.whatsappUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-2 hover:text-[#08090D] transition"
+                  className="flex items-center gap-2 hover:text-tiyin-ink transition"
                 >
                   <Phone className="w-3.5 h-3.5 text-[#12B76A]" />
                   <span>WhatsApp: {r.whatsapp}</span>
@@ -261,17 +261,17 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
             </div>
 
             <div className="space-y-2.5">
-              <div className="font-bold text-[#08090D] uppercase tracking-wider text-[11px]">
+              <div className="font-bold text-tiyin-ink uppercase tracking-wider text-[11px]">
                 Правовые документы (РУС / ҚАЗ)
               </div>
               <div className="flex flex-col space-y-2">
-                <Link href="/offer" className="hover:text-[#08090D] underline">
+                <Link href="/offer" className="hover:text-tiyin-ink underline">
                   Оферта SaaS для бизнеса (B2B)
                 </Link>
-                <Link href="/terms" className="hover:text-[#08090D] underline">
+                <Link href="/terms" className="hover:text-tiyin-ink underline">
                   Пользовательское соглашение (B2C)
                 </Link>
-                <Link href="/privacy" className="hover:text-[#08090D] underline">
+                <Link href="/privacy" className="hover:text-tiyin-ink underline">
                   Политика конфиденциальности (№ 94-V)
                 </Link>
                 <Link href="/auth?mode=business&tab=register" className="hover:text-[#168BFF] font-semibold">
@@ -281,15 +281,15 @@ export function SiteFooter({ showPricingSection = true }: SiteFooterProps) {
             </div>
           </div>
 
-          <div className="pt-6 border-t border-[#F1F3F6] flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[11px] text-[#858B98]">
+          <div className="pt-6 border-t border-[#F1F3F6] flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-[11px] text-tiyin-muted">
             <div>
               © {new Date().getFullYear()} TIYIN OS ({r.companyNameRu}). Все права защищены.
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-1 rounded-full bg-[#F7F8FA] border border-[#E9ECF1] font-bold text-[#4E5564]">
+              <span className="px-2.5 py-1 rounded-full bg-tiyin-bg border border-[#E9ECF1] font-bold text-[#4E5564]">
                 VISA
               </span>
-              <span className="px-2.5 py-1 rounded-full bg-[#F7F8FA] border border-[#E9ECF1] font-bold text-[#4E5564]">
+              <span className="px-2.5 py-1 rounded-full bg-tiyin-bg border border-[#E9ECF1] font-bold text-[#4E5564]">
                 Mastercard
               </span>
               <span className="px-2.5 py-1 rounded-full bg-[#ECFDF3] border border-[#D1FADF] font-bold text-[#00805F]">

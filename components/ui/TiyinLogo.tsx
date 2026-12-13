@@ -63,7 +63,7 @@ export function TiyinLogo({
       <span className="flex flex-col leading-none">
         <span
           className={`font-extrabold tracking-[-0.03em] ${s.text} ${
-            theme === "dark" ? "text-white" : "text-[#08090D]"
+            theme === "dark" ? "text-white" : "text-tiyin-ink"
           }`}
         >
           TIYIN <span className="text-[#168BFF]">OS</span>
@@ -71,7 +71,7 @@ export function TiyinLogo({
         {subtitle && (
           <span
             className={`mt-1 font-medium uppercase tracking-[0.14em] ${s.sub} ${
-              theme === "dark" ? "text-white/55" : "text-[#858B98]"
+              theme === "dark" ? "text-white/55" : "text-tiyin-muted"
             }`}
           >
             BUSINESS ECOSYSTEM

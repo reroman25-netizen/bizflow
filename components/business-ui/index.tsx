@@ -14,12 +14,14 @@ type MenuRowProps = {
   icon: ReactNode;
   title: string;
   description?: string;
+  count?: number;
 } & ({ onClick: () => void; href?: never } | { href: string; onClick?: never });
 
-export function MenuRow({ icon, title, description, ...action }: MenuRowProps) {
+export function MenuRow({ icon, title, description, count, ...action }: MenuRowProps) {
   const content = <>
     <span className="tb-icon">{icon}</span>
     <span className="tb-grow"><strong>{title}</strong>{description && <span className="tb-muted block">{description}</span>}</span>
+    {count !== undefined && <strong className="ui-count">{count}</strong>}
     <ChevronRight aria-hidden="true" className="tb-chevron" />
   </>;
   return action.href !== undefined

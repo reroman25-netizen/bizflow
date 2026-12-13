@@ -1,20 +1,15 @@
 .tiyin-store {
-  --canvas: #f2f2f7;
-  --ink: #121216;
-  --quiet: #63636d;
+  --canvas: var(--tiyin-bg);
+  --ink: var(--tiyin-ink);
+  --quiet: var(--tiyin-muted);
   --paper: white;
   --tint: #edf0f5;
-  --ease: cubic-bezier(0.2, 0.8, 0.18, 1);
-  --bottom: max(
-    10px,
-    env(safe-area-inset-bottom),
-    var(--tg-content-safe-area-inset-bottom, 0px)
-  );
+  --ease: var(--ui-ease);
+  --bottom: var(--ui-bottom);
   background: var(--canvas);
   color: var(--ink);
   min-height: 100dvh;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-family: var(--ui-font);
   padding-bottom: calc(94px + var(--bottom));
   font-variant-numeric: tabular-nums;
 }
@@ -122,7 +117,7 @@
 }
 .store-card {
   background: white;
-  border-radius: 21px;
+  border-radius: var(--ui-radius);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -176,7 +171,7 @@
 }
 .store-step {
   justify-content: space-between;
-  animation: store-enter 0.2s var(--ease);
+  animation: ui-appear 0.2s var(--ease);
 }
 .store-step span {
   color: inherit;
@@ -197,7 +192,7 @@
 }
 .store-list {
   overflow: hidden;
-  border-radius: 21px;
+  border-radius: var(--ui-radius);
   background: white;
 }
 .store-list > button {
@@ -245,159 +240,8 @@
 .store-list > button:has(small):after {
   margin-left: 0;
 }
-.store-dock {
-  display: flex;
-  position: fixed;
-  bottom: var(--bottom);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 35;
-  width: min(94%, 500px);
-  border-radius: 40px;
-  padding: 5px;
-  background: #fff;
-  border: 1px solid white;
-  box-shadow:
-    0 4px 22px #13172b1c,
-    0 1px 4px #080a1912;
-}
-@supports (
-  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
-) {
-  .store-dock {
-    background: #ffffffcf;
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-  }
-}
-.store-dock > div {
-  position: absolute;
-  height: calc(100% - 10px);
-  width: calc(25% - 2.5px);
-  border-radius: 34px;
-  background: #6868771c;
-  transition: transform 0.36s cubic-bezier(0.24, 1.25, 0.32, 1);
-}
-.store-dock button {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  height: 54px;
-  width: 25%;
-  font-size: 11px;
-  font-weight: 600;
-  color: #393941;
-}
-.store-dock button[aria-current] {
-  color: var(--accent);
-}
-.store-dock b {
-  position: absolute;
-  top: 0;
-  left: 55%;
-  padding: 1px 5px;
-  border-radius: 20px;
-  background: var(--brand);
-  color: var(--on-brand);
-  animation: store-pop 0.32s var(--ease);
-}
-.store-dock span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .store-view {
-  animation: store-enter 0.24s var(--ease);
-}
-@keyframes store-enter {
-  from {
-    opacity: 0.4;
-    translate: 0 7px;
-  }
-}
-@keyframes store-pop {
-  from {
-    scale: 0.6;
-  }
-  55% {
-    scale: 1.25;
-  }
-}
-.native-dialog {
-  position: fixed;
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  width: 100%;
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  background: transparent;
-  overflow: hidden;
-  color: inherit;
-}
-.native-dialog[open] {
-  display: flex;
-  justify-content: center;
-  align-items: end;
-}
-.native-dialog::backdrop {
-  background: transparent;
-}
-.native-dialog .veil {
-  position: absolute;
-  inset: 0;
-  background: rgba(9, 12, 23, 0.38);
-  opacity: 0;
-}
-.native-panel {
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  width: min(100%, 540px);
-  max-height: 95%;
-  background: white;
-  border-radius: 28px 28px 0 0;
-  overflow: hidden;
-  padding-bottom: var(--bottom);
-  transform: translateY(100%);
-}
-.native-panel > .grip {
-  display: grid;
-  place-items: center;
-  min-height: 32px;
-  touch-action: none;
-  cursor: grab;
-}
-.native-panel > .grip:after {
-  content: "";
-  height: 5px;
-  width: 39px;
-  border-radius: 5px;
-  background: #d5d5da;
-}
-.native-panel > .dismiss {
-  position: absolute;
-  top: 9px;
-  right: 12px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  background: #f1f1f5ee;
-  border-radius: 50%;
-  width: 44px;
-  height: 44px;
-}
-.native-panel > .overflow-y-auto,
-.store-scroll {
-  overflow: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
+  animation: ui-appear 0.24s var(--ease);
 }
 .store-gallery {
   position: relative;
@@ -411,7 +255,7 @@
 .store-gallery img {
   flex: 0 0 100%;
   width: 100%;
-  height: min(84vw, 40dvh, 380px);
+  height: min(84vw, 40svh, 380px);
   object-fit: contain;
   scroll-snap-align: start;
 }
@@ -472,7 +316,7 @@
   border-top: 1px solid #eee;
 }
 .store-actions > button,
-.native-panel button[form] {
+.tiyin-store .native-panel button[form] {
   border-radius: 24px;
   min-height: 48px;
   color: var(--on-brand);
@@ -500,14 +344,6 @@
   font-size: 22px;
   margin: 0 20px 6px;
 }
-@media (min-width: 650px) {
-  .native-dialog[open] {
-    align-items: center;
-  }
-  .native-panel {
-    border-radius: 28px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .tiyin-store * {
     animation: none !important;
@@ -521,9 +357,7 @@
     backdrop-filter: none;
   }
 }
-.store-grid {
-  animation: store-enter 0.22s var(--ease);
-}
+
 .store-checkout {
   background: var(--canvas);
   padding: 16px;
@@ -634,5 +468,194 @@
   }
   .store-actions > div button {
     width: 34px;
+  }
+}
+
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.store-results {
+  grid-template-columns: 1fr;
+  background: var(--paper);
+  border-radius: var(--ui-radius);
+  padding: 0 14px;
+  gap: 0;
+}
+.store-results .store-card {
+  border-radius: 0;
+  padding: 12px 0;
+  position: relative;
+}
+.store-results .store-card + .store-card {
+  border-top: 1px solid var(--tiyin-border);
+}
+.store-results .store-open {
+  display: grid;
+  grid-template-columns: 32% 1fr;
+  align-items: start;
+  min-height: 132px;
+}
+.store-results .store-open > div:first-child {
+  border-radius: var(--ui-control);
+}
+.store-results .store-open > div:last-child {
+  padding: 2px 0 52px 12px;
+}
+.store-results .store-buy {
+  position: absolute;
+  bottom: 12px;
+  right: 0;
+  width: calc(68% - 12px);
+  padding: 0;
+}
+.store-results .store-buy > *,
+.store-grid .store-step,
+.store-grid .store-add {
+  border-radius: 28px;
+}
+.store-results .store-price {
+  margin: 6px 0 0;
+}
+.store-results .store-open .line-clamp-2 {
+  font-size: 17px;
+}
+.store-cart-title {
+  padding-right: 48px;
+}
+.store-scroll,
+.store-checkout,
+#booking-form {
+  overflow-anchor: none;
+}
+.store-actions {
+  min-height: 76px;
+}
+.store-actions button {
+  min-height: 44px;
+}
+.store-actions button[style],
+#booking-form + div button[style] {
+  color: var(--on-brand);
+}
+@media (min-width: 640px) {
+  .store-grid:not(.store-results) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.store-identity {
+  display: grid;
+  text-align: left;
+  line-height: 1.2;
+  min-width: 0;
+}
+.store-identity > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.store-identity small {
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--quiet);
+  margin-top: 2px;
+}
+.store-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -6px 0 6px;
+}
+.store-toolbar h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 630;
+}
+.store-toolbar button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.store-grid:not(.store-results) .store-open > div:last-child {
+  display: flex;
+  flex-direction: column-reverse;
+  padding: 0 12px 8px;
+}
+.store-grid:not(.store-results) .store-price {
+  margin: 12px 0 6px;
+}
+.store-grid:not(.store-results) .store-price > div:last-child {
+  font-size: 19px;
+}
+.store-grid:not(.store-results) .store-open .line-clamp-2 {
+  font-size: 14px;
+  font-weight: 470;
+  color: var(--quiet);
+}
+.store-buy .store-step button {
+  border-radius: 50%;
+}
+.store-service {
+  padding: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+.store-service button {
+  border-radius: 32px;
+  min-height: 44px;
+  color: var(--on-brand);
+}
+.store-info .ui-amount {
+  padding: 0;
+  font-size: 30px;
+}
+.store-info h2 {
+  font-size: 20px;
+  line-height: 1.15;
+  font-weight: 600;
+}
+.store-info > div:first-child:empty {
+  display: none;
+}
+.store-info > div:first-child span {
+  border-radius: 20px;
+  font-size: 12px;
+}
+.store-info p {
+  font-size: 15px;
+  line-height: 1.45;
+}
+.cart-photo {
+  height: 44px;
+  width: 44px;
+  object-fit: cover;
+  border-radius: 12px;
+}
+@media (max-width: 360px) {
+  .cart-photo {
+    display: none;
+  }
+  .store-service {
+    display: grid;
+  }
+  .store-results .store-open .absolute {
+    position: static;
+  }
+  .store-results .store-open > div:first-child {
+    position: relative;
+    overflow: visible;
+  }
+  .store-results .store-open > div:first-child img {
+    border-radius: var(--ui-control);
+  }
+  .store-results .store-open > div:first-child > span {
+    display: none;
   }
 }

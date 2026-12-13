@@ -1,4 +1,5 @@
 "use client";
+import { Sheet } from "./ui/Sheet";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
@@ -686,15 +687,15 @@ export function VisualStorefrontEditor({
       {/* TOP EDITOR HEADER (CLASSIC APPLE) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-[24px] font-bold tracking-[-0.025em] text-[#1D1D1F]">Витрина и каталог</h1>
-          <p className="text-xs sm:text-sm text-[#86868B] mt-0.5">
-            Редактируйте витрину прямо здесь — нажимайте на <strong className="text-[#1D1D1F]">+</strong> или на любой элемент.
+          <h1 className="ui-title">Витрина и каталог</h1>
+          <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
+            Для редактирования нажмите на <strong className="text-tiyin-ink">+</strong> или на любой элемент.
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
           {/* Classic Apple iOS Segmented Control */}
-          <div className="relative grid grid-cols-2 p-1 rounded-[12px] bg-[#E5E5EA]/80">
+          <div className="ui-segments relative grid grid-cols-2">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[9px] bg-white shadow-sm transition-transform duration-300 ease-spring"
@@ -710,8 +711,8 @@ export function VisualStorefrontEditor({
               }}
               className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 viewMode === "shop"
-                  ? "text-[#1D1D1F]"
-                  : "text-[#86868B] hover:text-[#1D1D1F]"
+                  ? "text-tiyin-ink"
+                  : "text-tiyin-muted hover:text-tiyin-ink"
               }`}
             >
               <Store className="w-3.5 h-3.5" />
@@ -722,8 +723,8 @@ export function VisualStorefrontEditor({
               onClick={() => setViewMode("catalog")}
               className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
                 viewMode === "catalog"
-                  ? "text-[#1D1D1F]"
-                  : "text-[#86868B] hover:text-[#1D1D1F]"
+                  ? "text-tiyin-ink"
+                  : "text-tiyin-muted hover:text-tiyin-ink"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -734,16 +735,16 @@ export function VisualStorefrontEditor({
           <Link
             href={`/${business.slug}`}
             target="_blank"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] text-xs font-semibold text-[#1D1D1F] tiyin-press"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white hover:bg-[#FAFAFC] border border-[#E5E5EA] text-xs font-semibold text-tiyin-ink tiyin-press"
           >
-            <ExternalLink className="w-3.5 h-3.5 text-[#86868B]" />
+            <ExternalLink className="w-3.5 h-3.5 text-tiyin-muted" />
             <span className="hidden sm:inline">Как видит клиент</span>
           </Link>
         </div>
       </div>
 
       {/* LIVE VISUAL STOREFRONT CANVAS */}
-      <div className="bg-[#F5F5F7] rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <div className="bg-tiyin-bg rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
         {/* Mini App Header Preview */}
         <div className="bg-white px-4 py-3 border-b border-[#F1F3F6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -1095,7 +1096,7 @@ export function VisualStorefrontEditor({
                           !product.is_available ? "opacity-60" : ""
                         }`}
                       >
-                        <div className="relative aspect-square bg-[#F4F5F7] overflow-hidden">
+                        <div className="relative aspect-square bg-tiyin-bg overflow-hidden">
                           {product.image_url ? (
                             <img
                               src={product.image_url}
@@ -1328,27 +1329,8 @@ export function VisualStorefrontEditor({
 
       {/* ==================== MODAL 1: ADD / EDIT SLIDE ==================== */}
       {slideModalOpen && (
-        <div
-          onClick={closeSlideModal}
-          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-md max-h-[90vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
-          >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h2 className="font-bold text-base text-neutral-950">
-                {editingSlide ? "Редактировать слайд" : "Новый слайд (акция / видео)"}
-              </h2>
-              <button
-                type="button"
-                onClick={closeSlideModal}
-                className="p-1.5 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <Sheet title={editingSlide ? "Редактировать слайд" : "Новый слайд (акция / видео)"} close={closeSlideModal} busy={savingSlide || uploadingSlide}>
+          <h2 className="ui-sheet-title">{editingSlide ? "Редактировать слайд" : "Новый слайд (акция / видео)"}</h2>
             <form
               id="slide-editor-form"
               onSubmit={handleSaveSlide}
@@ -1499,38 +1481,18 @@ export function VisualStorefrontEditor({
                 type="submit"
                 form="slide-editor-form"
                 disabled={savingSlide || uploadingSlide || !slideMediaUrl}
-                className="px-5 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition"
+                className="px-5 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs sm:text-sm font-semibold transition"
               >
                 {savingSlide ? "Сохраняем..." : "Сохранить слайд"}
               </button>
             </div>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* ==================== MODAL 2: ADD / EDIT CATEGORY (24 PRESETS) ==================== */}
       {catModalOpen && (
-        <div
-          onClick={() => setCatModalOpen(false)}
-          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg max-h-[90vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
-          >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h2 className="font-bold text-base text-neutral-950">
-                {editingCat ? "Настройка категории" : "Добавить категорию"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setCatModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <Sheet title={editingCat ? "Настройка категории" : "Добавить категорию"} close={() => setCatModalOpen(false)} busy={savingCat || uploadingCatImg}>
+          <h2 className="ui-sheet-title">{editingCat ? "Настройка категории" : "Добавить категорию"}</h2>
             <form
               id="cat-editor-form"
               onSubmit={handleSaveCategory}
@@ -1671,38 +1633,18 @@ export function VisualStorefrontEditor({
                 type="submit"
                 form="cat-editor-form"
                 disabled={savingCat || uploadingCatImg || !catName.trim()}
-                className="px-5 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition"
+                className="px-5 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs sm:text-sm font-semibold transition"
               >
                 {savingCat ? "Сохраняем..." : "Сохранить категорию"}
               </button>
             </div>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* ==================== MODAL 3: ADD / EDIT PRODUCT ==================== */}
       {prodModalOpen && (
-        <div
-          onClick={() => setProdModalOpen(false)}
-          className="fixed inset-0 bg-black/55 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg max-h-[92vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
-          >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h2 className="font-bold text-base text-neutral-950">
-                {editingProd ? "Редактировать позицию" : "Новый товар или услуга"}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setProdModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
+        <Sheet title={editingProd ? "Редактировать позицию" : "Новый товар или услуга"} close={() => setProdModalOpen(false)} busy={savingProd || uploadingProdImg}>
+          <h2 className="ui-sheet-title">{editingProd ? "Редактировать позицию" : "Новый товар или услуга"}</h2>
             <form
               id="prod-editor-form"
               onSubmit={handleSaveProduct}
@@ -2009,13 +1951,12 @@ export function VisualStorefrontEditor({
                 type="submit"
                 form="prod-editor-form"
                 disabled={savingProd || uploadingProdImg}
-                className="px-5 py-2.5 rounded-xl bg-neutral-950 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs sm:text-sm font-semibold transition"
+                className="px-5 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs sm:text-sm font-semibold transition"
               >
                 {savingProd ? "Сохраняем..." : editingProd ? "Сохранить" : "Добавить"}
               </button>
             </div>
-          </div>
-        </div>
+        </Sheet>
       )}
     </div>
   );

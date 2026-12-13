@@ -265,8 +265,8 @@ export function LiveTrackingView({
   }
 
   const isDark = theme === "dark";
-  const bgPage = isDark ? "bg-[#09090B] text-white" : "bg-[#F4F4F6] text-[#111115]";
-  const bgCard = isDark ? "bg-[#121216] border-[#222229]" : "bg-white border-[#E5E7EB]";
+  const bgPage = isDark ? "bg-[#09090B] text-white" : "bg-tiyin-bg text-tiyin-ink";
+  const bgCard = isDark ? "bg-[#121216] border-[#222229]" : "ui-panel border-transparent";
   const bgSubtle = isDark ? "bg-[#1A1A21] border-[#272731]" : "bg-[#F8F9FA] border-[#E5E7EB]";
   const textMuted = isDark ? "text-zinc-400" : "text-zinc-500";
 

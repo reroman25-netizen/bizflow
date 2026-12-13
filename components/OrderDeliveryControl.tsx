@@ -282,7 +282,7 @@ export function OrderDeliveryControl({
           <button
             type="button"
             onClick={openCourierPicker}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-bold shadow-xs transition"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full ui-primary  text-xs font-bold shadow-xs transition"
           >
             <Bike className="w-3.5 h-3.5 text-emerald-400" />
             <span>Назначить курьера</span>

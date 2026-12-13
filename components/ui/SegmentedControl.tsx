@@ -54,7 +54,7 @@ export function SegmentedControl<T extends string>({
             aria-selected={isActive}
             onClick={() => onChange(option.value)}
             className={`relative z-10 flex flex-col items-center justify-center rounded-[12px] px-3 py-2 text-center transition-colors duration-200 ${
-              isActive ? "text-[#08090D]" : "text-[#858B98] hover:text-[#08090D]"
+              isActive ? "text-tiyin-ink" : "text-tiyin-muted hover:text-tiyin-ink"
             }`}
           >
             <span className="inline-flex items-center gap-1.5 text-[14px] font-semibold leading-tight">
@@ -64,7 +64,7 @@ export function SegmentedControl<T extends string>({
             {option.subtitle && (
               <span
                 className={`mt-0.5 text-[11px] font-medium leading-tight ${
-                  isActive ? "text-[#168BFF]" : "text-[#858B98]"
+                  isActive ? "text-[#168BFF]" : "text-tiyin-muted"
                 }`}
               >
                 {option.subtitle}

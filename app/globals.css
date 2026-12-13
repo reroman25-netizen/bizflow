@@ -2,16 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --tiyin-ink: #08090D;
-  --tiyin-blue: #168BFF;
-  --tiyin-blue-soft: #E8F3FF;
-  --tiyin-bg: #F7F8FA;
-  --tiyin-surface: #FFFFFF;
-  --tiyin-muted: #858B98;
-  --tiyin-border: #E9ECF1;
-}
-
 @layer base {
   html {
     overscroll-behavior: none;
@@ -68,7 +58,7 @@
       box-shadow 0.16s ease;
   }
   .tiyin-press:active {
-    transform: scale(0.97);
+    opacity: .84;
   }
 
   /* Полупрозрачная подложка с размытием для нижнего меню и шапки */
