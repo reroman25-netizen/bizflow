@@ -1,5 +1,6 @@
 "use client";
 
+import { consumerGoogle, consumerTelegram } from "@/lib/consumerProviders";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -87,6 +88,7 @@ function AuthForm() {
   const initialTab = searchParams.get("tab") === "login" ? "login" : "register";
 
   const [roleMode, setRoleMode] = useState<"business" | "client">(initialMode);
+  const consumer = roleMode === "client" && searchParams.get("from") === "consumer";
   const [authTab, setAuthTab] = useState<"register" | "login">(initialTab);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -119,6 +121,7 @@ function AuthForm() {
       return;
     }
 
+    if (consumer) { router.replace("/consumer/home"); return; }
     const checkRes = await fetch("/api/admin/check", {
       headers: { Authorization: `Bearer ${data.session.access_token}` },
     });
@@ -191,7 +194,7 @@ function AuthForm() {
     setGoogleLoading(true);
     try {
       const supabase = getSupabaseClient();
-      const redirectTo = `${window.location.origin}/auth/callback?role=${roleMode}`;
+      const redirectTo = `${window.location.origin}/auth/callback?role=${roleMode}${consumer ? "&from=consumer" : ""}`;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -329,6 +332,7 @@ function AuthForm() {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
+          ...(consumer ? { options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin + "/auth/callback?role=client&from=consumer" } } : {}),
         });
 
         if (error) {
@@ -337,13 +341,14 @@ function AuthForm() {
           return;
         }
 
-        if (data.user) {
-          await supabase.from("profiles").upsert({
+        if (data.user && data.session) {
+          const { error: createError } = await supabase.from("profiles").insert({
             id: data.user.id,
             email: data.user.email,
             full_name: fullName.trim(),
             role: roleMode,
           });
+          if (createError && createError.code !== "23505") throw createError;
         }
 
         if (!data.session) {
@@ -354,8 +359,8 @@ function AuthForm() {
           return;
         }
 
-        await tryAutoLinkTelegramWebApp(data.session.access_token);
-        router.push(roleMode === "business" ? "/dashboard" : "/");
+        if (!consumer) await tryAutoLinkTelegramWebApp(data.session.access_token);
+        router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
         return;
       }
 
@@ -373,8 +378,9 @@ function AuthForm() {
       const user = data.user;
       if (user) {
         if (data.session?.access_token) {
-          await tryAutoLinkTelegramWebApp(data.session.access_token);
+          if (!consumer) await tryAutoLinkTelegramWebApp(data.session.access_token);
         }
+        if (consumer) { router.replace("/consumer/home"); return; }
         const checkRes = await fetch("/api/admin/check", {
           headers: { Authorization: `Bearer ${data.session.access_token}` },
         });
@@ -393,12 +399,13 @@ function AuthForm() {
           .maybeSingle();
 
         if (!prof) {
-          await supabase.from("profiles").upsert({
+          const { error: createError } = await supabase.from("profiles").insert({
             id: user.id,
             email: user.email,
             role: roleMode,
           });
-          router.push(roleMode === "business" ? "/dashboard" : "/");
+          if (createError && createError.code !== "23505") throw createError;
+          router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
           return;
         }
 
@@ -424,11 +431,11 @@ function AuthForm() {
             <BrandLogo size="sm" />
           </Link>
           <Link
-            href="/"
+            href={consumer ? "/consumer/home" : "/"}
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-slate-500 hover:text-neutral-900"
           >
             <ArrowLeft className="w-4 h-4" />
-            К поиску
+            {consumer ? "В TIYIN" : "К поиску"}
           </Link>
         </div>
 
@@ -568,7 +575,7 @@ function AuthForm() {
               )}
 
               <div className="space-y-2 mb-3">
-                {!isMiniApp && (
+                {!isMiniApp && (!consumer || consumerGoogle) && (
                   <button
                     type="button"
                     disabled={googleLoading || loading}
@@ -584,21 +591,21 @@ function AuthForm() {
                   </button>
                 )}
 
-                <TelegramAuthButton
+                {(!consumer || consumerTelegram) && <TelegramAuthButton
                   roleMode={roleMode}
                   action="login"
                   allowCreate={false}
                   onSuccess={handleTelegramSuccess}
                   onError={(msg) => setErrorMsg(msg)}
-                />
+                />}
 
-                <div className="relative flex items-center py-1">
+                {(!consumer || consumerTelegram || (!isMiniApp && consumerGoogle)) && <div className="relative flex items-center py-1">
                   <div className="flex-grow border-t border-slate-200" />
                   <span className="mx-3 text-[11px] font-medium uppercase tracking-wider text-slate-400">
                     или по почте
                   </span>
                   <div className="flex-grow border-t border-slate-200" />
-                </div>
+                </div>}
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-3">

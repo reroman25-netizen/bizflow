@@ -455,7 +455,9 @@ function BusinessStorefront({ slug }: { slug: string }) {
         if (targetPhone && targetPhone.replace(/\D/g, "").length >= 10) {
           qs.set("phone", targetPhone);
         }
+        const token = (await getSupabaseClient().auth.getSession()).data.session?.access_token;
         const res = await fetch(`/api/storefront/cashback?${qs.toString()}`, {
+          headers: token ? {Authorization:"Bearer "+token} : {},
           cache: "no-store",
         });
         const json = await res.json();

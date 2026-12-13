@@ -46,6 +46,71 @@ async function run(){
     INSERT INTO products VALUES ('${product}','${A}','Чашка «Туман»',6900,null,true,'Керамика');
   `);
   await db.exec(readFileSync(join(__dirname,"../supabase/tiyin_connect.sql"),"utf8"));
+  if(process.env.TIYIN_CONSUMER_FIXTURE==="1"){
+    users["fixture-buyer"].email_confirmed_at=new Date().toISOString();
+    users["fixture-new"]={id:"20000000-0000-4000-8000-000000000005",email:"new@example.test"};
+    await db.exec(`
+      create table profiles(id uuid primary key, full_name text,role text,email text);
+      insert into profiles values ('${buyer}','Алия','client',null);
+      alter table profiles add column telegram_id text;
+      create table deliveries(id uuid, business_id uuid, order_id uuid);
+      create table order_access_ratings(business_id uuid, order_id uuid);
+      create table business_visits(business_id uuid, ref_code text);
+      create table business_slides(business_id uuid, is_active boolean,sort_order int);
+      create table business_categories(business_id uuid, sort_order int);
+      create table business_ai_configs(business_id uuid);
+      alter table businesses add column cashback_expire_days int;
+      update businesses set name='Книжная полка' where id='${B}';
+      insert into businesses(id,name,slug,category,city) values
+       ('10000000-0000-4000-8000-000000000003','Sulu Studio','sulu-demo','Красота','Алматы'),
+       ('10000000-0000-4000-8000-000000000004','Unlisted','hidden-demo','Прочее','Алматы');
+      insert into clients values ('${B}','${buyer}',1,now(),0750,null),('${A}','${ownerB}',5,now(),98765,null);
+      alter table clients add column id uuid primary key default gen_random_uuid();
+      insert into clients(id,business_id,bonus_balance) values('40000000-0000-4000-8000-000000000001','${A}',456);
+      update businesses set owner_id='${owner}' where owner_id is null;
+      alter table products add column old_price int,add column item_type text,add column created_at timestamptz default now();
+      update products set old_price=8900;
+      insert into products(id,business_id,name,category,price,is_available,item_type) values
+       (gen_random_uuid(),'${B}','Город и книги','Проза',3200,true,'product'),
+       (gen_random_uuid(),'10000000-0000-4000-8000-000000000003','Стрижка','Уход',7500,true,'service'),
+       (gen_random_uuid(),'${B}','Скрытый товар','Проза',7500,false,'product');
+      alter table orders add column id uuid default gen_random_uuid(), add column created_at timestamptz default now(), add column order_code text, add column delivery_method text, add column total_price int;
+      insert into orders(business_id,user_id,order_code,delivery_method,status,total_price) values
+       ('${A}','${buyer}','TM-204','Самовывоз','in_progress',6900),
+       ('${B}','${buyer}','BK-114','Самовывоз','done',3200),
+       ('${B}','${ownerB}','PRIVATE','Самовывоз','done',123),
+       ('${A}','${buyer}','REVOKED','Самовывоз','new',124),
+       ('10000000-0000-4000-8000-000000000003','${buyer}','SL-021','Запись на услугу','new',7500);
+      create table order_access_grants as select id order_id,business_id,user_id buyer_id,created_at issued_at,array['history','track'] actions,case when order_code='REVOKED' then now() end revoked_at from orders;
+      insert into connect_threads(business_id,scope,subject) values ('${A}','customer','user:${buyer}'),('${B}','customer','user:${buyer}'),('${A}','customer','user:${ownerB}');
+      insert into connect_messages(business_id,thread_id,sender,operation_id,body) select business_id,id,'business',gen_random_uuid(),case when subject='user:${ownerB}' then 'PRIVATE' when business_id='${A}' then 'Ваша чашка готова к выдаче' else 'Спасибо за заказ!' end from connect_threads;
+    `);
+    await db.exec(readFileSync(join(__dirname,"../supabase/consumer_v1.sql"),"utf8"));
+    await db.exec(`
+      grant select on public.businesses,public.clients,public.connect_threads,public.connect_thread_state,public.connect_messages to service_role;
+      grant update on public.businesses,public.clients to service_role;
+      do $$ begin
+        if has_function_privilege('anon','public.consumer_v1(uuid,text,uuid,uuid,text,text)','execute')
+          or has_function_privilege('authenticated','public.consumer_v1(uuid,text,uuid,uuid,text,text)','execute')
+          or has_schema_privilege('authenticated','tiyin_app','usage')
+          or exists(select from pg_class where relnamespace='tiyin_app'::regnamespace and relkind='r' and not relrowsecurity)
+        then raise exception 'Invalid consumer privileges'; end if;
+      end $$;
+      begin;
+      insert into tiyin_app.catalog values ('${A}','${owner}',true,now());
+      insert into tiyin_app.claims values ('${operator}','${A}','${owner}','expired',now()-interval '1 second');
+      set local role service_role;
+      do $$ begin
+        if public.consumer_v1('${owner}','confirm','${A}','40000000-0000-4000-8000-000000000001','expired') is not null
+        then raise exception 'Expired claim'; end if;
+        update public.businesses set owner_id='${ownerB}' where id='${A}';
+        if public.consumer_v1(null,'read')->'listed'<>'[]'::jsonb then raise exception 'Transfer leaked listing'; end if;
+      end $$;
+      rollback;
+    `);
+    await db.exec("insert into tiyin_app.catalog(shop,proprietor,published) select id,owner_id,true from businesses where slug<>'hidden-demo'");
+
+  }
   const objects=new Map();
   const server=createServer(async(req,res)=>{
     const u=new URL(req.url,"http://127.0.0.1");
@@ -61,6 +126,10 @@ async function run(){
       res.setHeader("Access-Control-Allow-Methods","GET, POST, PATCH, DELETE, HEAD, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers",req.headers["access-control-request-headers"]||"*");
       if(req.method==="OPTIONS")return send(null,204);
+      if(process.env.TIYIN_CONSUMER_FIXTURE==="1" && ["/auth/v1/token","/auth/v1/signup"].includes(u.pathname)){
+        const token=u.pathname.endsWith("signup")?"fixture-new":"fixture-buyer";
+        return send({access_token:token,user:users[token],expires_in:3600,refresh_token:"fixture-refresh",token_type:"bearer"});
+      }
       if(u.pathname==="/auth/v1/user"){
         const actor=users[(req.headers.authorization||"").replace("Bearer ","")];
         return actor?send(actor):send({message:"Invalid fixture session"},401);
@@ -98,6 +167,7 @@ async function run(){
         if(op==="is.null"||op==="not.is.null"){filters.push(column(key)+(op.startsWith("not")?" is not null":" is null"));continue;}
         const dot=op.indexOf(".");
         const method=op.slice(0,dot), value=op.slice(dot+1);
+        if(method==="cs" && key==="actions"){filters.push(column(key)+" @> "+bind(value)+"::text[]");continue;}
         if(method==="in"){
           filters.push(column(key)+" in ("+value.slice(1,-1).split(",").map(bind).join(",")+")");continue;
         }

@@ -37,19 +37,14 @@ export interface UnifiedClientRecord {
   last_order_at: string | null;
 }
 
-/**
- * Находит клиента по номеру телефона внутри бизнеса (игнорируя пробелы, скобки и 8/+7).
- * Если в базе исторически образовались дубли (например '+7 777 ...' и '+7777...'),
- * автоматически объединяет их и суммирует bonus_balance.
- */
-export async function findOrMergeClientByPhone(params: {
+// A phone is a search hint only. Never consolidate cards or infer a TIYIN ID.
+export async function findClientByPhone(params: {
   businessId: string;
   rawPhone: string;
+  buyer?: string | null;
   createIfMissing?: boolean;
   clientName?: string;
   initialSpent?: number;
-  readOnly?: boolean;
-  userId?: string | null;
 }): Promise<UnifiedClientRecord | null> {
   const { businessId, rawPhone } = params;
   if (!businessId || !rawPhone) return null;
@@ -62,51 +57,46 @@ export async function findOrMergeClientByPhone(params: {
 
   const admin = getSupabaseAdmin();
 
+  // Verified historical cards may use punctuation or an older phone format.
+  if (params.buyer && tail10) {
+    const {data,error} = await admin.from("clients")
+      .select("id, business_id, name, phone, orders_count, total_spent, bonus_balance, bonus_expires_at, last_order_at")
+      .eq("business_id", businessId).eq("user_id", params.buyer);
+    if (error) throw error;
+    const owned = (data ?? []).filter(row => extractPhoneTail10(row.phone) === tail10);
+    if (owned.length === 1) return owned[0] as UnifiedClientRecord;
+    if (owned.length > 1) return null;
+  }
   let matchedRows: UnifiedClientRecord[] = [];
   if (tail10) {
-    const { data: candidates } = await admin
+    const { data: candidates, error } = await admin
       .from("clients")
       .select("id, business_id, name, phone, orders_count, total_spent, bonus_balance, bonus_expires_at, last_order_at")
       .eq("business_id", businessId)
       .ilike("phone", `%${tail10.slice(-7)}%`);
 
+    if (error) throw error;
     if (Array.isArray(candidates)) {
       matchedRows = (candidates as UnifiedClientRecord[]).filter(
         (c) => extractPhoneTail10(c.phone) === tail10
       );
     }
   } else {
-    const { data: exactRows } = await admin
+    const { data: exactRows, error } = await admin
       .from("clients")
       .select("id, business_id, name, phone, orders_count, total_spent, bonus_balance, bonus_expires_at, last_order_at")
       .eq("business_id", businessId)
       .eq("phone", canonicalPhone);
 
+    if (error) throw error;
     if (Array.isArray(exactRows)) {
       matchedRows = exactRows as UnifiedClientRecord[];
     }
   }
 
   if (matchedRows.length > 0) {
-    // Сортируем: приоритет записи с ненулевым балансом и нормальным именем
-    matchedRows.sort((a, b) => {
-      const balDiff = Number(b.bonus_balance || 0) - Number(a.bonus_balance || 0);
-      if (balDiff !== 0) return balDiff;
-      const aGeneric = !a.name || a.name.startsWith("Клиент");
-      const bGeneric = !b.name || b.name.startsWith("Клиент");
-      if (aGeneric !== bGeneric) return aGeneric ? 1 : -1;
-      return 0;
-    });
-
-    const primary = matchedRows[0];
-    if (params.readOnly) return primary;
-
-    if (matchedRows.length === 1 && primary.phone === canonicalPhone) return primary;
-    const { data, error } = await admin.rpc("merge_bonus_clients", {
-      p_business: businessId, p_phone: canonicalPhone,
-    });
-    if (error) throw error;
-    return (data as UnifiedClientRecord)?.id ? data as UnifiedClientRecord : null;
+    if (matchedRows.length === 1) return matchedRows[0];
+    return matchedRows.find(row => row.phone === canonicalPhone) ?? null;
   }
 
   if (!params.createIfMissing) {
@@ -114,11 +104,11 @@ export async function findOrMergeClientByPhone(params: {
   }
 
   const nowIso = new Date().toISOString();
-  const { data: created } = await admin
+  const { data: created, error: createError } = await admin
     .from("clients")
     .insert({
       business_id: businessId,
-      user_id: params.userId || null,
+      user_id: null,
       name: String(params.clientName || "Клиент").trim() || "Клиент",
       phone: canonicalPhone,
       orders_count: 1,
@@ -128,6 +118,10 @@ export async function findOrMergeClientByPhone(params: {
     .select("id, business_id, name, phone, orders_count, total_spent, bonus_balance, bonus_expires_at, last_order_at")
     .single();
 
+  if (createError?.code === "23505") {
+    return findClientByPhone({...params, createIfMissing:false});
+  }
+  if (createError) throw createError;
   return (created as UnifiedClientRecord) || null;
 }
 
@@ -158,21 +152,14 @@ export async function awardCashbackForPaidOrder(orderId: string, businessId: str
   if (!orderId || !businessId) return { awarded: 0, welcomeAwarded: 0 };
   const admin = getSupabaseAdmin();
   const { data: order, error } = await admin.from("orders")
-    .select("client_id,client_name,client_phone,total_price,order_code,payment_status,cashback_awarded_at")
+    .select("client_id,payment_status,cashback_awarded_at")
     .eq("id", orderId).eq("business_id", businessId).maybeSingle();
   if (error) throw error;
   if (!order || order.payment_status !== "paid" || order.cashback_awarded_at) return { awarded: 0, welcomeAwarded: 0 };
-  const { data: business, error: businessError } = await admin.from("businesses")
-    .select("cashback_enabled,invoice_cashback_enabled").eq("id", businessId).single();
-  if (businessError) throw businessError;
-  const enabled = business.cashback_enabled &&
-    (!String(order.order_code).toUpperCase().startsWith("INV-") || business.invoice_cashback_enabled !== false);
-  const client = enabled ? await findOrMergeClientByPhone({
-    businessId, rawPhone: order.client_phone || "", createIfMissing: !order.client_id,
-    clientName: order.client_name || "Клиент", initialSpent: order.total_price || 0,
-  }) : null;
+  // Unassigned historical orders stay pending until the original client is verified.
+  if (!order.client_id) return { awarded: 0, welcomeAwarded: 0 };
   const result = await admin.rpc("settle_order_bonus", {
-    p_business: businessId, p_order: orderId, p_action: "award", p_client: client?.id ?? null,
+    p_business: businessId, p_order: orderId, p_action: "award", p_client: order.client_id,
   });
   if (result.error) throw result.error;
   return { awarded: result.data.awarded, welcomeAwarded: result.data.welcomeAwarded };
@@ -204,4 +191,13 @@ export async function adjustClientBonusManually(params: {
   });
   if (error) return { ok: false, error: error.message };
   return { ok: true, balanceAfter: data };
+}
+
+// Only a direct customer account owns the ledger. A consumer_v1 link is display-only.
+export async function ownsBonusAccount(business:string,client:string|null|undefined,buyer:string|null) {
+  if (!buyer || !client) return false;
+  const {data,error}=await getSupabaseAdmin().from("clients").select("id")
+    .eq("business_id",business).eq("id",client).eq("user_id",buyer).maybeSingle();
+  if(error) throw error;
+  return data?.id===client;
 }

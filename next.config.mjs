@@ -1,5 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async redirects() {
+    return [{source:"/",has:[{type:"host",value:"app[.]tiyin[.]kz"}],destination:"/consumer/home",permanent:false}];
+  },
   async headers() {
     return [{
       source: "/design-system/business-preview/:path*",

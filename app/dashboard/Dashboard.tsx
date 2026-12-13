@@ -1,4 +1,5 @@
 "use client";
+import { CatalogSettings } from "./CatalogSettings";
 import { Sheet } from "@/components/ui/Sheet";
 import { Loading } from "@/components/ui/Loading";
 import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
@@ -250,7 +251,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [savingCashback, setSavingCashback] = useState(false);
 
   // Client Bonus History & Manual Adjustment Modal
-  const [bonusModalClient, setBonusModalClient] = useState<(ClientRecord & { bonus_balance?: number }) | null>(null);
+  const [bonusModalClient, setBonusModalClient] = useState<(ClientRecord & { bonus_balance?: number; user_id?: string | null }) | null>(null);
   const [bonusModalMode, setBonusModalMode] = useState<"add" | "deduct">("add");
   const [bonusModalAmount, setBonusModalAmount] = useState("500");
   const [bonusModalNote, setBonusModalNote] = useState("");
@@ -1766,11 +1767,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         setLinkEmailError(json.error || "Не удалось привязать почту.");
         return;
       }
-      setUserEmail(json.email || linkEmailInput.trim().toLowerCase());
       setLinkEmailInput("");
       setLinkPasswordInput("");
       showNotice(
-        "Почта подключена! Теперь вы можете входить через Telegram, по почте или через Google (если указали Gmail)."
+        "Подтвердите адрес по ссылке в письме, затем войдите снова."
       );
     } catch {
       setLinkEmailError("Ошибка соединения с сервером.");
@@ -3624,6 +3624,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 </div>
 
                 <div className="tb-card tb-menu">
+                  {!preview && accessToken && <CatalogSettings key={business.id} token={accessToken} shop={business.id} />}
                   <MenuRow icon={<Building2 />} title="Бизнес" description="Профиль, реквизиты и бренд" onClick={() => openSettings("company")} />
                   <MenuRow icon={<CreditCard />} title="Оплата" description="Платёжные системы и счета" onClick={() => openSettings("payments")} />
                   <MenuRow icon={<Truck />} title="Доставка" description="Свои курьеры, Яндекс и тарифы" onClick={() => openSettings("delivery")} />
@@ -5857,6 +5858,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               </div>
             </div>
 
+            {!preview && accessToken && bonusModalClient.id && !bonusModalClient.user_id && <CatalogSettings key={bonusModalClient.id} token={accessToken} shop={business.id} client={bonusModalClient.id} />}
             <form
               onSubmit={handleSubmitManualBonus}
               className="rounded-2xl bg-tiyin-bg border border-[#E5E5EA] p-3.5 space-y-3"

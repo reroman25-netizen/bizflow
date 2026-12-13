@@ -1,8 +1,9 @@
+import { accessJson, verifiedOrderBuyer } from "@/lib/orderAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
-  findOrMergeClientByPhone,
-  getEffectiveBonusBalance,
+  findClientByPhone,
+  getEffectiveBonusBalance, ownsBonusAccount,
 } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +45,8 @@ export async function GET(req: NextRequest) {
         ? Number(biz.cashback_expire_days)
         : null;
 
-    if (!rawPhone) {
+    const buyer = rawPhone ? await verifiedOrderBuyer(req) : null;
+    if (!buyer) {
       return NextResponse.json({
         ok: true,
         enabled,
@@ -57,13 +59,14 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const client = await findOrMergeClientByPhone({
+    const client = await findClientByPhone({
+      buyer,
       businessId: biz.id,
       rawPhone,
       createIfMissing: false,
     });
 
-    if (!client) {
+    if (!client || !await ownsBonusAccount(biz.id,client.id,buyer)) {
       return NextResponse.json({
         ok: true,
         enabled,
@@ -90,7 +93,7 @@ export async function GET(req: NextRequest) {
       .order("created_at", { ascending: false })
       .limit(20);
 
-    return NextResponse.json({
+    return accessJson({
       ok: true,
       enabled,
       percent,
@@ -101,9 +104,9 @@ export async function GET(req: NextRequest) {
       bonusBalance,
       transactions: Array.isArray(txRows) ? txRows : [],
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка проверки бонусов" },
+      { error: "Ошибка проверки бонусов" },
       { status: 500 }
     );
   }

@@ -30,6 +30,9 @@ export async function POST(req: NextRequest) {
     }
 
     const currentUser = userRes.user;
+    if (currentUser.is_anonymous || !/^tg_[0-9]+@telegram[.]tiyin[.]kz$/i.test(currentUser.email || "")) {
+      return NextResponse.json({error:"Требуется аккаунт Telegram."},{status:403});
+    }
     const body = await req.json();
     const cleanEmail = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
@@ -49,53 +52,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { data: existingEmailProfile } = await admin
-      .from("profiles")
-      .select("id")
-      .ilike("email", cleanEmail)
-      .neq("id", currentUser.id)
-      .maybeSingle();
-
-    if (existingEmailProfile) {
-      return NextResponse.json(
-        { error: "Эта почта уже привязана к другому аккаунту TIYIN Space." },
-        { status: 409 }
-      );
+    const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!anon || cleanEmail === process.env.ADMIN_EMAIL?.trim().toLowerCase()) {
+      return NextResponse.json({ error: "Адрес недоступен." }, { status: 403 });
     }
-
-    const { error: updateErr } = await admin.auth.admin.updateUserById(currentUser.id, {
-      email: cleanEmail,
-      password,
-      email_confirm: true,
+    // Auth must verify the mailbox. Never confirm a user-supplied address as administrator.
+    const change = await fetch(new URL("/auth/v1/user", supabaseUrl), {
+      method: "PUT", redirect: "error", cache: "no-store",
+      headers: { apikey: anon, Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: cleanEmail, password }),
     });
-
-    if (updateErr) {
-      const msg = updateErr.message || "";
-      if (msg.toLowerCase().includes("already") || msg.toLowerCase().includes("exists")) {
-        return NextResponse.json(
-          { error: "Эта почта уже используется в другом аккаунте." },
-          { status: 409 }
-        );
-      }
-      return NextResponse.json(
-        { error: msg || "Не удалось обновить почту и пароль." },
-        { status: 400 }
-      );
-    }
-
-    await admin
-      .from("profiles")
-      .update({ email: cleanEmail })
-      .eq("id", currentUser.id);
-
-    return NextResponse.json({
-      ok: true,
-      email: cleanEmail,
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка привязки почты." },
-      { status: 500 }
-    );
+    if (!change.ok) return NextResponse.json({error:"Не удалось начать привязку. Повторите вход и проверьте адрес."},{status:400});
+    return NextResponse.json({ok:true,pending:true});
+  } catch {
+    return NextResponse.json({error:"Привязка временно недоступна."},{status:503});
   }
 }
