@@ -26,7 +26,7 @@ export async function verifyAdminRequest(authHeader: string | null) {
   const token = authHeader.slice(7).trim();
   const admin = getSupabaseAdmin();
   const { data: userData, error } = await admin.auth.getUser(token);
-  if (error || !userData?.user) {
+  if (error || !userData?.user || userData.user.is_anonymous) {
     return { ok: false as const, error: "Недействительная сессия" };
   }
 
@@ -34,7 +34,7 @@ export async function verifyAdminRequest(authHeader: string | null) {
   const envAdminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
   const userEmail = (user.email || "").trim().toLowerCase();
 
-  let isAdmin = Boolean(envAdminEmail && userEmail && userEmail === envAdminEmail);
+  let isAdmin = Boolean(user.email_confirmed_at && envAdminEmail && userEmail && userEmail === envAdminEmail);
 
   if (!isAdmin) {
     const { data: profile } = await admin
@@ -61,7 +61,7 @@ export async function verifyBusinessOwnerRequest(authHeader: string | null) {
   const token = authHeader.slice(7).trim();
   const admin = getSupabaseAdmin();
   const { data: userData, error } = await admin.auth.getUser(token);
-  if (error || !userData?.user) {
+  if (error || !userData?.user || userData.user.is_anonymous) {
     return { ok: false as const, error: "Недействительная сессия" };
   }
 

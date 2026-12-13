@@ -1,7 +1,8 @@
+import { accessJson, verifiedOrderBuyer } from "@/lib/orderAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { findOrMergeClientByPhone, getEffectiveBonusBalance } from "@/lib/cashback";
+import { ownsBonusAccount, findOrMergeClientByPhone, getEffectiveBonusBalance } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
 
@@ -137,7 +138,8 @@ export async function GET(
     let clientBonusBalance = 0;
     let clientBonusTransactions: unknown[] = [];
 
-    if (cashbackEnabled && (invoice.client_id || lookupPhone)) {
+    const buyer = await verifiedOrderBuyer(req);
+    if (buyer && cashbackEnabled && (invoice.client_id || lookupPhone)) {
       let clientRow: {
         id: string;
         bonus_balance?: number | null;
@@ -148,7 +150,7 @@ export async function GET(
         clientRow = await findOrMergeClientByPhone({
           businessId: invoice.business_id,
           rawPhone: lookupPhone,
-          createIfMissing: false,
+          createIfMissing: false, readOnly:true,
         });
       }
       if (!clientRow && invoice.client_id) {
@@ -163,14 +165,14 @@ export async function GET(
             (await findOrMergeClientByPhone({
               businessId: invoice.business_id,
               rawPhone: cById.phone,
-              createIfMissing: false,
+              createIfMissing: false, readOnly:true,
             })) || cById;
         } else {
           clientRow = cById;
         }
       }
 
-      if (clientRow) {
+      if (clientRow && await ownsBonusAccount(invoice.business_id,clientRow.id,buyer)) {
         clientBonusBalance = getEffectiveBonusBalance({
           bonusBalance: clientRow.bonus_balance,
           bonusExpiresAt: clientRow.bonus_expires_at,
@@ -194,7 +196,7 @@ export async function GET(
     const hasFreedomApi =
       Boolean(biz.freedom_api_enabled) && biz.invoice_show_freedom !== false;
 
-    return NextResponse.json({
+    return accessJson({
       ok: true,
       invoice: {
         id: invoice.id,
@@ -375,10 +377,13 @@ export async function POST(
     let clientId: string | null = invoice.client_id || null;
     if (formattedPhone) {
       const unified = await findOrMergeClientByPhone({
-        businessId: invoice.business_id, rawPhone: formattedPhone, createIfMissing: true,
+        businessId: invoice.business_id, rawPhone: formattedPhone, createIfMissing: !useBonus, readOnly: true,
         clientName: "Клиент (по счёту)", initialSpent: rawTotalBeforeBonus,
       });
-      clientId = unified?.id || clientId;
+      clientId = unified?.id ?? (useBonus ? null : clientId);
+    }
+    if (useBonus && !await ownsBonusAccount(invoice.business_id, clientId, await verifiedOrderBuyer(req))) {
+      return accessJson({error:"Для списания войдите в аккаунт владельца бонусов."},403);
     }
     const label = provider === "kaspi" ? "Kaspi Pay" : provider === "halyk" ? "Halyk ePay" : "Freedom Pay";
     const { data: prepared, error: prepareError } = await admin.rpc("prepare_invoice_bonus_order", {

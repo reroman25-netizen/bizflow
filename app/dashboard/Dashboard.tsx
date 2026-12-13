@@ -1767,11 +1767,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         setLinkEmailError(json.error || "Не удалось привязать почту.");
         return;
       }
-      setUserEmail(json.email || linkEmailInput.trim().toLowerCase());
       setLinkEmailInput("");
       setLinkPasswordInput("");
       showNotice(
-        "Почта подключена! Теперь вы можете входить через Telegram, по почте или через Google (если указали Gmail)."
+        "Подтвердите адрес по ссылке в письме, затем войдите снова."
       );
     } catch {
       setLinkEmailError("Ошибка соединения с сервером.");

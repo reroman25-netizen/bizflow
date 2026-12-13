@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     });
 
     const { data: userRes, error: userErr } = await admin.auth.getUser(accessToken);
-    if (userErr || !userRes.user) {
+    if (userErr || !userRes.user || userRes.user.is_anonymous) {
       return NextResponse.json({ error: "Сессия недействительна." }, { status: 401 });
     }
 

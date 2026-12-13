@@ -341,13 +341,14 @@ function AuthForm() {
           return;
         }
 
-        if (data.user && (!consumer || data.session)) {
-          await supabase.from("profiles").upsert({
+        if (data.user && data.session) {
+          const { error: createError } = await supabase.from("profiles").insert({
             id: data.user.id,
             email: data.user.email,
             full_name: fullName.trim(),
             role: roleMode,
           });
+          if (createError && createError.code !== "23505") throw createError;
         }
 
         if (!data.session) {
@@ -398,11 +399,12 @@ function AuthForm() {
           .maybeSingle();
 
         if (!prof) {
-          await supabase.from("profiles").upsert({
+          const { error: createError } = await supabase.from("profiles").insert({
             id: user.id,
             email: user.email,
             role: roleMode,
           });
+          if (createError && createError.code !== "23505") throw createError;
           router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
           return;
         }

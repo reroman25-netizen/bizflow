@@ -167,12 +167,13 @@ export async function awardCashbackForPaidOrder(orderId: string, businessId: str
   if (businessError) throw businessError;
   const enabled = business.cashback_enabled &&
     (!String(order.order_code).toUpperCase().startsWith("INV-") || business.invoice_cashback_enabled !== false);
-  const client = enabled ? await findOrMergeClientByPhone({
-    businessId, rawPhone: order.client_phone || "", createIfMissing: !order.client_id,
+  // Keep the client bound at checkout. A payment callback must not merge identities.
+  const client = enabled && !order.client_id ? await findOrMergeClientByPhone({
+    businessId, rawPhone: order.client_phone || "", createIfMissing: true, readOnly: true,
     clientName: order.client_name || "Клиент", initialSpent: order.total_price || 0,
   }) : null;
   const result = await admin.rpc("settle_order_bonus", {
-    p_business: businessId, p_order: orderId, p_action: "award", p_client: client?.id ?? null,
+    p_business: businessId, p_order: orderId, p_action: "award", p_client: order.client_id ?? client?.id ?? null,
   });
   if (result.error) throw result.error;
   return { awarded: result.data.awarded, welcomeAwarded: result.data.welcomeAwarded };
@@ -204,4 +205,13 @@ export async function adjustClientBonusManually(params: {
   });
   if (error) return { ok: false, error: error.message };
   return { ok: true, balanceAfter: data };
+}
+
+// Only a direct customer account owns the ledger. A consumer_v1 link is display-only.
+export async function ownsBonusAccount(business:string,client:string|null|undefined,buyer:string|null) {
+  if (!buyer || !client) return false;
+  const {data,error}=await getSupabaseAdmin().from("clients").select("id")
+    .eq("business_id",business).eq("id",client).eq("user_id",buyer).maybeSingle();
+  if(error) throw error;
+  return data?.id===client;
 }

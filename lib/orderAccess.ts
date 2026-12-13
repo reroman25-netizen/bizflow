@@ -72,7 +72,7 @@ export async function verifiedOrderBuyer(req: NextRequest) {
   const auth = req.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) return null;
   const { data, error } = await getSupabaseAdmin().auth.getUser(auth.slice(7));
-  return error ? null : data.user?.id ?? null;
+  return error || data.user?.is_anonymous ? null : data.user?.id ?? null;
 }
 
 type Action = "history" | "track" | "rate";

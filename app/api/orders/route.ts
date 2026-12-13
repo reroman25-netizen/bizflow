@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { findOrMergeClientByPhone, normalizeKzPhoneForCashback } from "@/lib/cashback";
+import { ownsBonusAccount, findOrMergeClientByPhone, normalizeKzPhoneForCashback } from "@/lib/cashback";
 
 import { accessOrders, accessJson, activeSession, hashAccess, resolveOrderBusiness, sameOrigin, uuid, verifiedOrderBuyer } from "@/lib/orderAccess";
 
@@ -152,6 +152,9 @@ export async function POST(req: NextRequest) {
 
     const requested = Number(requestedBonusSpent || 0);
     const wantsBonus = Boolean(useBonus) || requested > 0;
+    if (wantsBonus && !await ownsBonusAccount(businessId,existingClient?.id,buyer)) {
+      return accessJson({error:"Для списания войдите в аккаунт владельца бонусов."},403);
+    }
     const requiresOnlinePayment =
       (paymentProvider === "halyk" && Boolean(bizRes.data?.halyk_api_enabled)) ||
       (paymentProvider === "freedom" && Boolean(bizRes.data?.freedom_api_enabled));

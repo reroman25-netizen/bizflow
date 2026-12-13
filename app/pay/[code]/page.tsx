@@ -1,4 +1,5 @@
 "use client";
+import { getSupabaseClient } from "@/lib/supabaseClient";
 import { Loading } from "@/components/ui/Loading";
 
 import { storefrontPhoneKey } from "@/lib/storefrontPwa";
@@ -141,6 +142,11 @@ function loadExternalScript(src: string): Promise<void> {
   });
 }
 
+async function buyerHeaders(): Promise<Record<string,string>> {
+  const token = (await getSupabaseClient().auth.getSession()).data.session?.access_token;
+  return token ? {Authorization:"Bearer "+token} : {};
+}
+
 export default function InvoicePaymentPage() {
   const params = useParams<{ code: string }>();
   const searchParams = useSearchParams();
@@ -195,7 +201,7 @@ export default function InvoicePaymentPage() {
     }
     try {
       const res = await fetch(`/api/pay/${encodeURIComponent(rawCode)}`, {
-        cache: "no-store",
+        headers: await buyerHeaders(), cache: "no-store",
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -258,7 +264,7 @@ export default function InvoicePaymentPage() {
     const checkStatusSilently = async () => {
       try {
         const res = await fetch(`/api/pay/${encodeURIComponent(rawCode)}`, {
-          cache: "no-store",
+          headers: await buyerHeaders(), cache: "no-store",
         });
         const json = await res.json();
         if (!active || !res.ok || !json.ok || !json.invoice) return;
@@ -339,7 +345,7 @@ export default function InvoicePaymentPage() {
           `/api/storefront/cashback?businessId=${encodeURIComponent(
             business.id
           )}&phone=${encodeURIComponent(clientPhone.trim())}`,
-          { cache: "no-store" }
+          { headers: await buyerHeaders(), cache: "no-store" }
         );
         const json = await res.json();
         if (res.ok && json.ok) {
@@ -373,7 +379,7 @@ export default function InvoicePaymentPage() {
     try {
       const prepRes = await fetch(`/api/pay/${encodeURIComponent(invoice.code)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...await buyerHeaders() },
         body: JSON.stringify({
           provider,
           useBonus,
@@ -483,7 +489,7 @@ export default function InvoicePaymentPage() {
     try {
       const prepRes = await fetch(`/api/pay/${encodeURIComponent(invoice.code)}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...await buyerHeaders() },
         body: JSON.stringify({
           provider: "kaspi",
           useBonus,
