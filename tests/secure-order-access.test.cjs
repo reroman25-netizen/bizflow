@@ -292,9 +292,10 @@ for (const bank of ["halyk", "freedom"])
           delete process.env.PAYMENT_SECRETS_ENCRYPTION_KEY;
         else process.env.PAYMENT_SECRETS_ENCRYPTION_KEY = original;
       });
-      let calls = 0;
+      let calls = 0, outage = false;
       t.mock.method(global, "fetch", async () => {
         calls++;
+        if (outage) throw Error("timeout");
         return bank === "halyk"
           ? Response.json({ access_token: "test" })
           : new Response(
@@ -350,6 +351,15 @@ for (const bank of ["halyk", "freedom"])
       assert.equal((await send(invoice)).status, 200);
       rows.business_invoices[0].business_id = b;
       assert.equal((await send(invoice)).status, 403);
+      if (bank === "freedom") {
+        order.source = "web";
+        order.payment_external_id = "";
+        outage = true;
+        const before = calls;
+        assert.equal((await send()).status, 500);
+        assert.equal((await send()).status, 409);
+        assert.equal(calls, before + 1);
+      }
     },
   );
 
