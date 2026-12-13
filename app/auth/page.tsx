@@ -87,6 +87,7 @@ function AuthForm() {
   const initialTab = searchParams.get("tab") === "login" ? "login" : "register";
 
   const [roleMode, setRoleMode] = useState<"business" | "client">(initialMode);
+  const consumer = roleMode === "client" && searchParams.get("from") === "consumer";
   const [authTab, setAuthTab] = useState<"register" | "login">(initialTab);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -119,6 +120,7 @@ function AuthForm() {
       return;
     }
 
+    if (consumer) { router.replace("/consumer/home"); return; }
     const checkRes = await fetch("/api/admin/check", {
       headers: { Authorization: `Bearer ${data.session.access_token}` },
     });
@@ -191,7 +193,7 @@ function AuthForm() {
     setGoogleLoading(true);
     try {
       const supabase = getSupabaseClient();
-      const redirectTo = `${window.location.origin}/auth/callback?role=${roleMode}`;
+      const redirectTo = `${window.location.origin}/auth/callback?role=${roleMode}${consumer ? "&from=consumer" : ""}`;
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -355,7 +357,7 @@ function AuthForm() {
         }
 
         await tryAutoLinkTelegramWebApp(data.session.access_token);
-        router.push(roleMode === "business" ? "/dashboard" : "/");
+        router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
         return;
       }
 
@@ -375,6 +377,7 @@ function AuthForm() {
         if (data.session?.access_token) {
           await tryAutoLinkTelegramWebApp(data.session.access_token);
         }
+        if (consumer) { router.replace("/consumer/home"); return; }
         const checkRes = await fetch("/api/admin/check", {
           headers: { Authorization: `Bearer ${data.session.access_token}` },
         });
@@ -398,7 +401,7 @@ function AuthForm() {
             email: user.email,
             role: roleMode,
           });
-          router.push(roleMode === "business" ? "/dashboard" : "/");
+          router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
           return;
         }
 
@@ -424,11 +427,11 @@ function AuthForm() {
             <BrandLogo size="sm" />
           </Link>
           <Link
-            href="/"
+            href={consumer ? "/consumer/home" : "/"}
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-slate-500 hover:text-neutral-900"
           >
             <ArrowLeft className="w-4 h-4" />
-            К поиску
+            {consumer ? "В TIYIN" : "К поиску"}
           </Link>
         </div>
 

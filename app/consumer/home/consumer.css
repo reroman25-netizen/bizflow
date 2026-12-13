@@ -1,0 +1,361 @@
+.ca-root {
+  min-height: 100dvh;
+  padding: var(--ui-top) 16px calc(100px + var(--ui-bottom));
+  font-size: 15px;
+}
+.ca-root main:not(.native-dialog *) {
+  max-width: 560px;
+  margin: auto;
+}
+.ca-root main > header,
+.ca-city,
+.ca-option,
+.ca-row,
+.ca-row > button:first-child,
+.ca-label,
+.ca-edit,
+.ca-body label,
+.ca-query,
+.ca-bonus,
+.ca-person,
+.ca-link,
+.ca-auth a,
+.ca-body > .ui-primary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ca-root main > header {
+  height: 68px;
+}
+.ca-city,
+.ca-bell,
+.ca-query,
+.ca-scroll button,
+.ca-services > * {
+  background: var(--surface);
+}
+.ca-city,
+.ca-bell,
+.ca-star {
+  border-radius: 50px;
+  min-height: 44px;
+  position: relative;
+}
+.ca-city {
+  padding: 0 12px;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 570;
+}
+.ca-city svg:first-child,
+.ca-link,
+.ca-body > a:not(.ui-primary),
+.ca-auth > a:last-child,
+.ca-label button,
+.ca-services svg {
+  color: var(--accent);
+}
+.ca-bell,
+.ca-star,
+.ca-edit button {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-left: auto;
+}
+.ca-bell i {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  background: #ef394f;
+  width: 9px;
+  height: 9px;
+  border: 1px solid white;
+  border-radius: 100%;
+}
+.ca-bell svg,
+.ca-star svg,
+.ca-query svg,
+.ca-edit svg {
+  width: 20px;
+  flex: none;
+}
+.ca-stack,
+.ca-body,
+.ca-auth {
+  display: grid;
+  gap: var(--ui-gap);
+  grid-template-columns: minmax(0, 1fr);
+}
+.ca-root h1 {
+  font-size: 27px;
+  font-weight: 680;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.ca-stack h2,
+.ca-auth h2 {
+  font-weight: 650;
+  font-size: 18px;
+  letter-spacing: -0.025em;
+}
+.ca-label,
+.ca-stack section > h2 {
+  margin: 3px 4px 8px;
+}
+.ca-label button {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+}
+.ca-widget:empty {
+  display: none;
+}
+.ca-query {
+  padding: 0 14px;
+  border-radius: var(--ui-control);
+  height: 47px;
+  color: var(--muted);
+  font-size: 16px;
+}
+.ca-query input {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  height: 100%;
+  color: var(--ink);
+}
+.ca-group {
+  padding: 0 14px;
+}
+.ca-row,
+.ca-bonus,
+.ca-person,
+.ca-option {
+  width: 100%;
+  text-align: left;
+  min-width: 0;
+}
+.ca-row {
+  min-height: 70px;
+  padding: 10px 0;
+}
+.ca-row + .ca-row,
+.ca-option + .ca-option {
+  border-top: 1px solid var(--line);
+}
+.ca-row > button:first-child,
+.ca-row > span:not(.ca-avatar),
+.ca-row > button > span:not(.ca-avatar),
+.ca-bonus > span:nth-child(2),
+.ca-person > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.ca-row strong,
+.ca-person strong,
+.ca-bonus strong,
+.ca-services strong {
+  font-weight: 610;
+  font-size: 15px;
+  display: block;
+  overflow-wrap: anywhere;
+  letter-spacing: -0.015em;
+}
+.ca-row small,
+.ca-services small,
+.ca-person small,
+.ca-bonus small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.35;
+  margin-top: 3px;
+}
+.ca-row small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ca-avatar,
+.ca-gift,
+.ca-person > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tiyin-blue-soft);
+  font-weight: 680;
+  font-size: 19px;
+  color: var(--accent);
+  overflow: hidden;
+}
+.ca-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ca-row:nth-child(even) .ca-avatar,
+.ca-services > *:nth-child(even) svg {
+  background: #e0f6ee;
+  color: #007c63;
+}
+.ca-row:nth-child(3n) .ca-avatar,
+.ca-earn .ca-gift {
+  background: #f0eaff;
+  color: #7049cd;
+}
+.ca-price {
+  text-align: right;
+  font-weight: 620;
+  font-size: 14px;
+  max-width: 46%;
+  overflow-wrap: anywhere;
+}
+.ca-price small {
+  font-weight: 450;
+  margin-bottom: 4px;
+}
+.ca-star {
+  color: var(--muted);
+  margin-right: -8px;
+}
+.ca-star[aria-pressed="true"] {
+  color: #df3659;
+}
+.ca-bonus,
+.ca-person {
+  padding: 14px;
+  gap: 13px;
+}
+.ca-bonus > svg,
+.ca-person > svg {
+  color: var(--muted);
+  width: 18px;
+}
+.ca-bonus strong,
+.ca-person strong {
+  font-size: 17px;
+}
+.ca-gift {
+  background: var(--tiyin-blue);
+  color: white;
+  border-radius: 16px;
+}
+.ca-person > span:first-child {
+  width: 54px;
+  height: 54px;
+}
+.ca-link,
+.ca-auth a,
+.ca-body > .ui-primary {
+  min-height: 44px;
+  justify-content: center;
+  font-weight: 580;
+}
+.ca-body {
+  padding: 6px 18px 16px;
+  overflow-wrap: anywhere;
+  display: block;
+}
+.ca-body > * + * {
+  margin-top: 10px;
+}
+.ca-body .ca-row + .ca-row {
+  margin-top: 0;
+}
+.ca-body label,
+.ca-option,
+.ca-edit {
+  min-height: 48px;
+  justify-content: space-between;
+}
+.ca-body input[type="checkbox"] {
+  accent-color: var(--accent);
+  width: 21px;
+  height: 21px;
+}
+.ca-edit label {
+  justify-content: start;
+  flex: 1;
+}
+.ca-edit button {
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--accent);
+}
+.ca-edit button:disabled {
+  opacity: 0.35;
+}
+.ca-note,
+.ca-body > p,
+.ca-auth p {
+  color: var(--muted);
+  line-height: 1.5;
+}
+.ca-services {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ca-services > * {
+  padding: 16px;
+  border-radius: var(--r);
+}
+.ca-services svg {
+  margin-bottom: 12px;
+  background: var(--tiyin-blue-soft);
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  border-radius: 14px;
+}
+.ca-scroll {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin-inline: -16px;
+  padding: 0 16px;
+}
+.ca-scroll button {
+  padding: 0 14px;
+  min-height: 40px;
+  white-space: nowrap;
+  border-radius: 30px;
+}
+.ca-scroll button[aria-pressed="true"] {
+  background: var(--accent);
+  color: white;
+}
+.ca-auth {
+  padding: 20px;
+  text-align: center;
+}
+@media (max-width: 360px) {
+  .ca-root {
+    padding-inline: 12px;
+  }
+  .ca-scroll {
+    margin-inline: -12px;
+  }
+  .ca-root h1 {
+    font-size: 24px;
+  }
+  .ca-query {
+    font-size: 14px;
+  }
+  .ca-avatar {
+    width: 36px;
+    height: 36px;
+  }
+  .ca-row {
+    gap: 7px;
+  }
+}

@@ -66,6 +66,7 @@ function AuthCallbackHandler() {
             .eq("id", user.id);
         }
 
+        if (roleMode === "client" && searchParams.get("from") === "consumer") { router.replace("/consumer/home"); return; }
         const checkRes = await fetch("/api/admin/check", {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
