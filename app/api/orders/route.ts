@@ -123,7 +123,7 @@ export async function POST(req: NextRequest) {
 
     const itemsSubtotal = verifiedItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
     const orderCode = "ORD-" + Math.floor(1000 + Math.random() * 9000);
-    const orderSource = String(source || "web");
+    const orderSource = source === "invoice" ? "web" : String(source || "web");
     const finalDelivery = String(deliveryMethod || "Самовывоз / Уточнить");
     const cleanDeliveryAddress = String(deliveryAddress || "").trim();
 

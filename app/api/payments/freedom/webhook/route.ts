@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 function buildFreedomSignature(
   scriptName: string,
   params: Record<string, string>,
-  secretKey: string
+  secretKey: string,
 ): string {
   const sortedKeys = Object.keys(params)
     .filter((k) => k !== "pg_sig" && params[k] !== undefined)
@@ -21,14 +21,20 @@ function buildFreedomSignature(
   return crypto.createHash("md5").update(parts.join(";"), "utf8").digest("hex");
 }
 
-function xmlResponse(status: "ok" | "error" | "rejected", description: string, secretKey?: string) {
+function xmlResponse(
+  status: "ok" | "error" | "rejected",
+  description: string,
+  secretKey?: string,
+) {
   const salt = crypto.randomBytes(8).toString("hex");
   const respParams: Record<string, string> = {
     pg_status: status,
     pg_description: description,
     pg_salt: salt,
   };
-  const sig = secretKey ? buildFreedomSignature("webhook", respParams, secretKey) : "";
+  const sig = secretKey
+    ? buildFreedomSignature("webhook", respParams, secretKey)
+    : "";
   const xml = [
     `<?xml version="1.0" encoding="utf-8"?>`,
     `<response>`,
@@ -47,7 +53,9 @@ function xmlResponse(status: "ok" | "error" | "rejected", description: string, s
   });
 }
 
-async function parseFreedomBody(req: NextRequest): Promise<Record<string, string>> {
+async function parseFreedomBody(
+  req: NextRequest,
+): Promise<Record<string, string>> {
   const ct = (req.headers.get("content-type") || "").toLowerCase();
   const result: Record<string, string> = {};
 
@@ -92,7 +100,7 @@ export async function POST(req: NextRequest) {
     let orderQuery = admin
       .from("orders")
       .select(
-        "id, order_code, business_id, client_name, client_phone, comment, items, total_price, source, payment_method, delivery_method, delivery_fee, payment_status, notified_at"
+        "id, order_code, business_id, client_name, client_phone, comment, items, total_price, source, payment_method, delivery_method, delivery_fee, payment_status, payment_external_id, notified_at",
       );
 
     if (pgOrderId) {
@@ -101,7 +109,9 @@ export async function POST(req: NextRequest) {
       orderQuery = orderQuery.eq("payment_external_id", pgPaymentId);
     }
 
-    const { data: order } = await orderQuery.maybeSingle();
+    const { data: order } = await orderQuery
+      .eq("payment_provider", "freedom")
+      .maybeSingle();
     if (!order) {
       return xmlResponse("rejected", "Order not found");
     }
@@ -118,7 +128,11 @@ export async function POST(req: NextRequest) {
     }
 
     // Проверяем подпись Freedom Pay
-    const expectedSig = buildFreedomSignature("webhook", params, secretKey).toLowerCase();
+    const expectedSig = buildFreedomSignature(
+      "webhook",
+      params,
+      secretKey,
+    ).toLowerCase();
     const sigValid =
       pgSig.length === expectedSig.length &&
       pgSig.length > 0 &&
@@ -128,12 +142,26 @@ export async function POST(req: NextRequest) {
       return xmlResponse("error", "Invalid signature", secretKey);
     }
 
+    const pending = order.payment_external_id?.startsWith("pending-");
+    if (
+      !pgPaymentId ||
+      (!pending && pgPaymentId !== order.payment_external_id) ||
+      (params.pg_currency && params.pg_currency !== "KZT") ||
+      (pgResult === "1" &&
+        Number(params.pg_amount) !== Number(order.total_price))
+    ) {
+      return xmlResponse("rejected", "Payment mismatch", secretKey);
+    }
+
     if (pgResult !== "1") {
       if (order.payment_status !== "paid") {
         await admin
           .from("orders")
           .update({ payment_status: "failed" })
-          .eq("id", order.id);
+          .eq("id", order.id)
+          .eq("business_id", order.business_id)
+          .eq("payment_external_id", order.payment_external_id)
+          .neq("payment_status", "paid");
       }
       return xmlResponse("ok", "Failure recorded", secretKey);
     }
@@ -143,17 +171,31 @@ export async function POST(req: NextRequest) {
     }
 
     const nowIso = new Date().toISOString();
-    await admin
+    const { data: claimed, error: confirmError } = await admin
       .from("orders")
       .update({
         payment_status: "paid",
+        payment_external_id: pgPaymentId,
         notified_at: nowIso,
       })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .eq("business_id", order.business_id)
+      .eq("payment_external_id", order.payment_external_id)
+      .eq("payment_provider", "freedom")
+      .eq("total_price", order.total_price)
+      .neq("payment_status", "paid")
+      .select("id")
+      .maybeSingle();
+    if (confirmError || !claimed)
+      return xmlResponse("error", "Retry confirmation", secretKey);
 
     if (!order.notified_at) {
       const [bizRes, chanRes] = await Promise.all([
-        admin.from("businesses").select("name").eq("id", order.business_id).maybeSingle(),
+        admin
+          .from("businesses")
+          .select("name")
+          .eq("id", order.business_id)
+          .maybeSingle(),
         admin
           .from("business_channels")
           .select("owner_telegram_chat_id, telegram_order_recipients")
@@ -163,7 +205,7 @@ export async function POST(req: NextRequest) {
 
       const chatIds = resolveOrderRecipientChatIds(
         chanRes.data?.owner_telegram_chat_id,
-        chanRes.data?.telegram_order_recipients
+        chanRes.data?.telegram_order_recipients,
       );
 
       if (chatIds.length > 0) {
@@ -190,7 +232,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     return xmlResponse(
       "error",
-      err instanceof Error ? err.message : "Server error"
+      err instanceof Error ? err.message : "Server error",
     );
   }
 }

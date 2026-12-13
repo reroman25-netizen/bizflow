@@ -1,7 +1,8 @@
+import { claimAttempt, payableOrder } from "@/lib/paymentAccess";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
-import { decryptSecret } from "@/lib/secretCrypto";
+import { encryptSecret, decryptSecret } from "@/lib/secretCrypto";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,10 @@ function getBaseUrl(req: NextRequest): string {
   if (envUrl.startsWith("https://") || envUrl.startsWith("http://")) {
     return envUrl.replace(/\/+$/, "");
   }
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "tiyin.kz";
+  const host =
+    req.headers.get("x-forwarded-host") ||
+    req.headers.get("host") ||
+    "tiyin.kz";
   const proto = req.headers.get("x-forwarded-proto") || "https";
   return `${proto}://${host}`;
 }
@@ -18,10 +22,12 @@ function getBaseUrl(req: NextRequest): string {
 function buildFreedomSignature(
   scriptName: string,
   params: Record<string, string>,
-  secretKey: string
+  secretKey: string,
 ): string {
   const sortedKeys = Object.keys(params)
-    .filter((k) => k !== "pg_sig" && params[k] !== undefined && params[k] !== "")
+    .filter(
+      (k) => k !== "pg_sig" && params[k] !== undefined && params[k] !== "",
+    )
     .sort();
   const parts = [scriptName, ...sortedKeys.map((k) => params[k]), secretKey];
   return crypto.createHash("md5").update(parts.join(";"), "utf8").digest("hex");
@@ -42,22 +48,18 @@ export async function POST(req: NextRequest) {
     if (!orderId || !orderCode) {
       return NextResponse.json(
         { error: "Не указаны данные заказа для оплаты." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const admin = getSupabaseAdmin();
 
-    const { data: order, error: ordErr } = await admin
-      .from("orders")
-      .select("id, order_code, business_id, total_price, client_phone")
-      .eq("id", orderId)
-      .eq("order_code", orderCode)
-      .maybeSingle();
-
-    if (ordErr || !order) {
-      return NextResponse.json({ error: "Заказ не найден." }, { status: 404 });
-    }
+    const order = await payableOrder(req, body, "freedom");
+    if (!order)
+      return NextResponse.json(
+        { error: "Заказ недоступен для оплаты. Обновите историю заказов." },
+        { status: 403 },
+      );
 
     const [bizRes, secRes] = await Promise.all([
       admin
@@ -82,7 +84,7 @@ export async function POST(req: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "Freedom Pay не настроен для этого магазина." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -103,10 +105,10 @@ export async function POST(req: NextRequest) {
       pg_salt: salt,
       pg_result_url: `${baseUrl}/api/payments/freedom/webhook`,
       pg_success_url: `${returnBase}?payment=success&order=${encodeURIComponent(
-        order.order_code
+        order.order_code,
       )}&provider=freedom`,
       pg_failure_url: `${returnBase}?payment=failed&order=${encodeURIComponent(
-        order.order_code
+        order.order_code,
       )}&provider=freedom`,
       pg_request_method: "POST",
       pg_testing_mode: secrets.freedom_test_mode ? "1" : "0",
@@ -121,10 +123,45 @@ export async function POST(req: NextRequest) {
     params.pg_sig = buildFreedomSignature(
       "init_payment.php",
       params,
-      decryptSecret(secrets.freedom_secret_key)
+      decryptSecret(secrets.freedom_secret_key),
     );
 
     const formBody = new URLSearchParams(params);
+    // Reopen the same bank session. Never issue a second payment on an ambiguous timeout.
+    const cookie = "__Host-tiyin-fp-" + order.id;
+    const conflict = () =>
+      NextResponse.json(
+        {
+          error:
+            "Платёж уже запущен. Проверьте статус заказа или свяжитесь с магазином.",
+        },
+        { status: 409 },
+      );
+    const previous = order.payment_external_id;
+    if (previous && body.slug) {
+      const value = req.cookies.get(cookie)?.value;
+      if (value?.startsWith("enc:v1:")) {
+        const payload = decryptSecret(value);
+        if (payload) {
+          const saved = JSON.parse(payload);
+          if (
+            saved.id === order.id &&
+            saved.payment === previous &&
+            saved.amount === order.total_price &&
+            saved.expires > Date.now()
+          )
+            return NextResponse.json({
+              ok: true,
+              redirectUrl: saved.url,
+              paymentId: previous,
+            });
+        }
+      }
+      return conflict();
+    }
+    const marker = "pending-" + crypto.randomUUID();
+    if (body.slug && !(await claimAttempt(order, previous, marker)))
+      return conflict();
     const fpRes = await fetch("https://api.freedompay.kz/init_payment.php", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -138,33 +175,54 @@ export async function POST(req: NextRequest) {
     const paymentId = extractXmlTag(xmlText, "pg_payment_id");
     const errDesc = extractXmlTag(xmlText, "pg_error_description");
 
-    if (pgStatus !== "ok" || !redirectUrl) {
+    if (
+      pgStatus !== "ok" ||
+      !redirectUrl ||
+      !paymentId ||
+      !/^https:\/\//i.test(redirectUrl)
+    ) {
+      if (body.slug && pgStatus === "error" && !paymentId)
+        await claimAttempt(order, marker, previous);
       return NextResponse.json(
         {
           error:
             errDesc ||
             "Freedom Pay не смог создать платёж. Проверьте Merchant ID и Secret Key.",
         },
-        { status: 502 }
+        { status: 502 },
       );
     }
 
-    if (paymentId) {
-      await admin
-        .from("orders")
-        .update({ payment_external_id: paymentId })
-        .eq("id", order.id);
-    }
-
-    return NextResponse.json({
-      ok: true,
-      redirectUrl,
-      paymentId,
-    });
+    if (!(await claimAttempt(order, body.slug ? marker : previous, paymentId)))
+      return conflict();
+    const response = NextResponse.json({ ok: true, redirectUrl, paymentId });
+    const saved = encryptSecret(
+      JSON.stringify({
+        id: order.id,
+        payment: paymentId,
+        amount: order.total_price,
+        url: redirectUrl,
+        expires: Date.now() + 1800000,
+      }),
+    );
+    if (saved.startsWith("enc:v1:") && saved.length < 3500)
+      response.cookies.set(cookie, saved, {
+        path: "/",
+        secure: true,
+        httpOnly: true,
+        sameSite: "lax",
+        maxAge: 1800,
+      });
+    return response;
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка инициализации Freedom Pay" },
-      { status: 500 }
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Ошибка инициализации Freedom Pay",
+      },
+      { status: 500 },
     );
   }
 }

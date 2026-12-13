@@ -13,6 +13,7 @@ async function verifyHalykTransaction(params: {
   clientSecret: string;
   invoiceId: string;
   testMode: boolean;
+  amount: number;
 }): Promise<boolean> {
   const oauthUrl = params.testMode
     ? "https://testoauth.homebank.kz/epay2/oauth2/token"
@@ -20,10 +21,10 @@ async function verifyHalykTransaction(params: {
 
   const statusUrl = params.testMode
     ? `https://testepay.homebank.kz/api/check-status/payment/transaction/${encodeURIComponent(
-        params.invoiceId
+        params.invoiceId,
       )}`
     : `https://epay-api.homebank.kz/check-status/payment/transaction/${encodeURIComponent(
-        params.invoiceId
+        params.invoiceId,
       )}`;
 
   const form = new URLSearchParams();
@@ -56,15 +57,11 @@ async function verifyHalykTransaction(params: {
   const checkJson = await checkRes.json().catch(() => null);
   const tx = checkJson?.transaction || checkJson;
   const statusName = String(tx?.statusName || tx?.status || "").toUpperCase();
-  const resultCode = String(checkJson?.resultCode || tx?.code || "");
-
-  return (
-    statusName === "CHARGE" ||
-    statusName === "AUTH" ||
-    statusName === "PAID" ||
-    resultCode === "00" ||
-    resultCode === "100"
-  );
+  if (tx?.invoiceId != null && String(tx.invoiceId) !== params.invoiceId)
+    return false;
+  if (tx?.currency && tx.currency !== "KZT") return false;
+  if (Number(tx?.amount) !== params.amount) return false;
+  return ["CHARGE", "PAID"].includes(statusName);
 }
 
 export async function POST(req: NextRequest) {
@@ -72,15 +69,19 @@ export async function POST(req: NextRequest) {
     const queryOrderId = (req.nextUrl.searchParams.get("orderId") || "").trim();
     const isFailureLink = req.nextUrl.searchParams.get("failed") === "1";
 
-    const payload = await req.json().catch(() => ({} as Record<string, unknown>));
-    const invoiceId = String(payload.invoiceId || payload.invoiceID || "").trim();
+    const payload = await req
+      .json()
+      .catch(() => ({}) as Record<string, unknown>);
+    const invoiceId = String(
+      payload.invoiceId || payload.invoiceID || "",
+    ).trim();
 
     const admin = getSupabaseAdmin();
 
     let orderQuery = admin
       .from("orders")
       .select(
-        "id, order_code, business_id, client_name, client_phone, comment, items, total_price, source, payment_method, delivery_method, delivery_fee, payment_status, payment_external_id, notified_at"
+        "id, order_code, business_id, client_name, client_phone, comment, items, total_price, source, payment_method, delivery_method, delivery_fee, payment_status, payment_external_id, notified_at",
       );
 
     if (queryOrderId) {
@@ -88,23 +89,30 @@ export async function POST(req: NextRequest) {
     } else if (invoiceId) {
       orderQuery = orderQuery.eq("payment_external_id", invoiceId);
     } else {
-      return NextResponse.json({ ok: false, error: "Missing orderId" }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "Missing orderId" },
+        { status: 400 },
+      );
     }
 
-    const { data: order } = await orderQuery.maybeSingle();
+    const { data: order } = await orderQuery
+      .eq("payment_provider", "halyk")
+      .maybeSingle();
     if (!order) {
-      return NextResponse.json({ ok: false, error: "Order not found" }, { status: 404 });
+      return NextResponse.json(
+        { ok: false, error: "Order not found" },
+        { status: 404 },
+      );
     }
 
-    if (isFailureLink) {
-      if (order.payment_status !== "paid") {
-        await admin
-          .from("orders")
-          .update({ payment_status: "failed" })
-          .eq("id", order.id);
-      }
-      return NextResponse.json({ ok: true });
+    if (
+      !order.payment_external_id ||
+      (invoiceId && invoiceId !== order.payment_external_id)
+    ) {
+      return NextResponse.json({ ok: false }, { status: 409 });
     }
+    // An unsigned failure URL is not proof of a failed transaction.
+    if (isFailureLink) return NextResponse.json({ ok: true });
 
     // Если заказ уже отмечен оплаченным — просто подтверждаем банку 200 OK
     if (order.payment_status === "paid") {
@@ -118,7 +126,10 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
 
     if (!secrets?.halyk_client_id || !secrets?.halyk_client_secret) {
-      return NextResponse.json({ ok: false, error: "Secrets missing" }, { status: 400 });
+      return NextResponse.json(
+        { ok: false, error: "Secrets missing" },
+        { status: 400 },
+      );
     }
 
     const targetInvoiceId = invoiceId || order.payment_external_id;
@@ -127,6 +138,7 @@ export async function POST(req: NextRequest) {
           clientId: secrets.halyk_client_id,
           clientSecret: decryptSecret(secrets.halyk_client_secret),
           invoiceId: targetInvoiceId,
+          amount: Number(order.total_price),
           testMode: Boolean(secrets.halyk_test_mode),
         })
       : false;
@@ -134,22 +146,35 @@ export async function POST(req: NextRequest) {
     if (!isVerifiedPaid) {
       return NextResponse.json(
         { ok: false, error: "Payment not verified by Halyk API" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const nowIso = new Date().toISOString();
-    await admin
+    const { data: claimed, error: confirmError } = await admin
       .from("orders")
       .update({
         payment_status: "paid",
         notified_at: nowIso,
       })
-      .eq("id", order.id);
+      .eq("id", order.id)
+      .eq("business_id", order.business_id)
+      .eq("payment_external_id", order.payment_external_id)
+      .eq("payment_provider", "halyk")
+      .eq("total_price", order.total_price)
+      .neq("payment_status", "paid")
+      .select("id")
+      .maybeSingle();
+    if (confirmError || !claimed)
+      return NextResponse.json({ ok: false }, { status: 503 });
 
     if (!order.notified_at) {
       const [bizRes, chanRes] = await Promise.all([
-        admin.from("businesses").select("name").eq("id", order.business_id).maybeSingle(),
+        admin
+          .from("businesses")
+          .select("name")
+          .eq("id", order.business_id)
+          .maybeSingle(),
         admin
           .from("business_channels")
           .select("owner_telegram_chat_id, telegram_order_recipients")
@@ -159,7 +184,7 @@ export async function POST(req: NextRequest) {
 
       const chatIds = resolveOrderRecipientChatIds(
         chanRes.data?.owner_telegram_chat_id,
-        chanRes.data?.telegram_order_recipients
+        chanRes.data?.telegram_order_recipients,
       );
 
       if (chatIds.length > 0) {
@@ -185,8 +210,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : "Webhook error" },
-      { status: 500 }
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Webhook error",
+      },
+      { status: 500 },
     );
   }
 }

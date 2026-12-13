@@ -210,7 +210,7 @@ function loadExternalScript(src: string): Promise<void> {
     script.src = src;
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Не удалось загрузить платёжный виджет банка."));
+    script.onerror = () => { script.remove(); reject(new Error("Не удалось загрузить платёжный виджет банка.")); };
     document.head.appendChild(script);
   });
 }
@@ -347,6 +347,9 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const bookingRequest = useRef<string | null>(null);
   const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
 
+  const [payError,setPayError]=useState("");
+  const [paying,setPaying]=useState("");
+  const paymentLock=useRef(false);
   const [myOrders, setMyOrders] = useState<ClientOrderRecord[]>([]);
   const [loadingMyOrders, setLoadingMyOrders] = useState(false);
 
@@ -408,7 +411,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
     },
   ]);
 
-  const loadMyOrders = useCallback(async (businessId: string) => {
+  const loadMyOrders = useCallback(async (businessId: string, restore = false) => {
     setLoadingMyOrders(true);
     try {
       const { data } = await getSupabaseClient().auth.getSession();
@@ -422,6 +425,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
         const json = await res.json();
         if (Array.isArray(json.orders)) {
           setMyOrders(json.orders);
+          try {
+            const key = "tiyin:awaiting:"+businessId;
+            const id = sessionStorage.getItem(key);
+            if(restore && id && json.orders.some((o:ClientOrderRecord)=>o.id===id)){
+              sessionStorage.removeItem(key);
+              setBottomTab("orders");
+            }
+          } catch { /* History remains available without storage. */ }
         }
       }
     } catch {
@@ -574,7 +585,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
       }
 
       setLoading(false);
-      loadMyOrders(typedBiz.id);
+      loadMyOrders(typedBiz.id,true);
       fetchClientCashback(typedBiz.id);
 
       if (typeof window !== "undefined") {
@@ -914,10 +925,12 @@ function BusinessStorefront({ slug }: { slug: string }) {
         provider === "halyk"
           ? "/api/payments/halyk/init"
           : "/api/payments/freedom/init";
+      const {data}=await getSupabaseClient().auth.getSession();
+      const token=data.session?.access_token;
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId, orderCode }),
+        headers: { "Content-Type": "application/json", ...(token?{Authorization:"Bearer "+token}:{}) },
+        body: JSON.stringify({ orderId, orderCode, slug, businessId:business.id }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
@@ -958,6 +971,25 @@ function BusinessStorefront({ slug }: { slug: string }) {
       };
     }
   };
+
+  // Once the server accepts a purchase, retries must never re-enter checkout.
+  async function payExisting(provider:"halyk"|"freedom",id:string,code:string) {
+    if(!business || paymentLock.current)return;
+    paymentLock.current=true;
+    setPaying(id);
+    setPayError("");
+    try {
+      try { sessionStorage.setItem("tiyin:awaiting:"+business.id,id); } catch {}
+      const result=await startOnlinePayment(provider,id,code);
+      if(!result.ok){
+        feedback("error");
+        setPayError(result.error || "Не удалось запустить оплату.");
+      }
+    } finally {
+      paymentLock.current=false;
+      setPaying("");
+    }
+  }
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1033,29 +1065,23 @@ function BusinessStorefront({ slug }: { slug: string }) {
         checkoutRequest.current = null;
         if(!json.requiresOnlinePayment) feedback("success")
         if (typeof window !== "undefined" && clientPhone.trim().replace(/\D/g, "").length >= 10) {
-          window.localStorage.setItem(storefrontPhoneKey(business.id), clientPhone.trim());
+          try { window.localStorage.setItem(storefrontPhoneKey(business.id), clientPhone.trim()); } catch { /* Optional autofill. */ }
         }
         setUseBonusInCart(false);
         fetchClientCashback(business.id, clientPhone.trim());
         if (json.orderCode) {
-          loadMyOrders(business.id);
+          void loadMyOrders(business.id);
         }
 
         if (
           json.requiresOnlinePayment &&
           (json.paymentProvider === "halyk" || json.paymentProvider === "freedom")
         ) {
-          const payInit = await startOnlinePayment(
-            json.paymentProvider,
-            json.orderId || "",
-            json.orderCode || ""
-          );
-          if (!payInit.ok) {
-            setOrderError(payInit.error || "Ошибка запуска онлайн-оплаты.");
-            return;
-          }
           setCart({});
           setCheckoutOpen(false);
+          setBottomTab("orders");
+          window.scrollTo(0,0);
+          await payExisting(json.paymentProvider,json.orderId,json.orderCode);
           return;
         }
         setCart({});
@@ -1082,7 +1108,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bookingService || !clientName.trim() || !clientPhone.trim()) return;
+    if (submittingBooking || !bookingService || !clientName.trim() || !clientPhone.trim()) return;
     if (paymentMethod === "Kaspi Pay" && !isValidKzPhone(clientPhone)) {
       setBookingError(
         "Для оплаты через Kaspi Pay введите корректный номер Казахстана (+7 7XX XXX XX XX)."
@@ -1141,24 +1167,18 @@ function BusinessStorefront({ slug }: { slug: string }) {
       if (res.ok) {
         bookingRequest.current = null;
         if (json.orderCode) {
-          loadMyOrders(business.id);
+          void loadMyOrders(business.id);
         }
 
         if (
           json.requiresOnlinePayment &&
           (json.paymentProvider === "halyk" || json.paymentProvider === "freedom")
         ) {
-          const payInit = await startOnlinePayment(
-            json.paymentProvider,
-            json.orderId || "",
-            json.orderCode || ""
-          );
-          if (!payInit.ok) {
-            setBookingError(payInit.error || "Ошибка запуска онлайн-оплаты.");
-            return;
-          }
           setBookingService(null);
           setComment("");
+          setBottomTab("orders");
+          window.scrollTo(0,0);
+          await payExisting(json.paymentProvider,json.orderId,json.orderCode);
           return;
         }
         const bookedTitle = bookingService.name;
@@ -2080,6 +2100,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
               </div>
             )}
 
+            {payError && <p role="alert" className="bg-white rounded-2xl p-4 text-sm">Заказ создан. {payError}</p>}
             {loadingMyOrders && myOrders.length === 0 ? (
               <div className="space-y-3 animate-pulse">
                 {[1, 2].map((i) => (
@@ -2162,6 +2183,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
                         </div>
                       </div>
 
+                      {["new","in_progress"].includes(ord.status) &&
+                        ["unpaid","failed"].includes(ord.payment_status || "") &&
+                        ((ord.payment_method==="Halyk ePay" && hasHalykApi) ||
+                        (ord.payment_method==="Freedom Pay" && hasFreedomApi)) &&
+                        <button type="button" className="store-add" disabled={!!paying}
+                          onClick={()=>void payExisting(ord.payment_method==="Halyk ePay"?"halyk":"freedom",ord.id,ord.order_code)}>
+                          {paying===ord.id?"Открываем оплату…":"Оплатить заказ"}
+                        </button>}
                       {hasDelivery && (
                         <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 flex flex-wrap items-center justify-between gap-2">
                           <div className="space-y-0.5 min-w-0">
@@ -2876,7 +2905,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
       {/* SERVICE BOOKING MODAL */}
       {bookingService && (
         <div
-          onClick={() => setBookingService(null)}
+          onClick={() => {if(!submittingBooking)setBookingService(null)}}
           className="fixed inset-0 bg-black/50 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4"
         >
           <div
@@ -2889,7 +2918,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 <h2 className="text-lg font-bold text-neutral-950">Запись на услугу</h2>
               </div>
               <button
-                onClick={() => setBookingService(null)}
+                onClick={() => {if(!submittingBooking)setBookingService(null)}}
                 className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
               >
                 <X className="w-5 h-5" />
