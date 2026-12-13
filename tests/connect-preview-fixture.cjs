@@ -47,6 +47,7 @@ async function run(){
   `);
   await db.exec(readFileSync(join(__dirname,"../supabase/tiyin_connect.sql"),"utf8"));
   if(process.env.TIYIN_CONSUMER_FIXTURE==="1"){
+    users["fixture-buyer"].email_confirmed_at=new Date().toISOString();
     users["fixture-new"]={id:"20000000-0000-4000-8000-000000000005",email:"new@example.test"};
     await db.exec(`
       create table profiles(id uuid primary key, full_name text,role text,email text);
@@ -64,6 +65,9 @@ async function run(){
        ('10000000-0000-4000-8000-000000000003','Sulu Studio','sulu-demo','Красота','Алматы'),
        ('10000000-0000-4000-8000-000000000004','Unlisted','hidden-demo','Прочее','Алматы');
       insert into clients values ('${B}','${buyer}',1,now(),0750,null),('${A}','${ownerB}',5,now(),98765,null);
+      alter table clients add column id uuid primary key default gen_random_uuid();
+      insert into clients(id,business_id,bonus_balance) values('40000000-0000-4000-8000-000000000001','${A}',456);
+      update businesses set owner_id='${owner}' where owner_id is null;
       alter table products add column old_price int,add column item_type text,add column created_at timestamptz default now();
       update products set old_price=8900;
       insert into products(id,business_id,name,category,price,is_available,item_type) values
@@ -81,6 +85,31 @@ async function run(){
       insert into connect_threads(business_id,scope,subject) values ('${A}','customer','user:${buyer}'),('${B}','customer','user:${buyer}'),('${A}','customer','user:${ownerB}');
       insert into connect_messages(business_id,thread_id,sender,operation_id,body) select business_id,id,'business',gen_random_uuid(),case when subject='user:${ownerB}' then 'PRIVATE' when business_id='${A}' then 'Ваша чашка готова к выдаче' else 'Спасибо за заказ!' end from connect_threads;
     `);
+    await db.exec(readFileSync(join(__dirname,"../supabase/consumer_v1.sql"),"utf8"));
+    await db.exec(`
+      grant select on public.businesses,public.clients,public.connect_threads,public.connect_thread_state,public.connect_messages to service_role;
+      grant update on public.businesses,public.clients to service_role;
+      do $$ begin
+        if has_function_privilege('anon','public.consumer_v1(uuid,text,uuid,uuid,text,text)','execute')
+          or has_function_privilege('authenticated','public.consumer_v1(uuid,text,uuid,uuid,text,text)','execute')
+          or has_schema_privilege('authenticated','tiyin_app','usage')
+          or exists(select from pg_class where relnamespace='tiyin_app'::regnamespace and relkind='r' and not relrowsecurity)
+        then raise exception 'Invalid consumer privileges'; end if;
+      end $$;
+      begin;
+      insert into tiyin_app.catalog values ('${A}','${owner}',true,now());
+      insert into tiyin_app.claims values ('${operator}','${A}','expired',now()-interval '1 second');
+      set local role service_role;
+      do $$ begin
+        if public.consumer_v1('${owner}','confirm','${A}','40000000-0000-4000-8000-000000000001','expired') is not null
+        then raise exception 'Expired claim'; end if;
+        update public.businesses set owner_id='${ownerB}' where id='${A}';
+        if public.consumer_v1(null,'read')->'listed'<>'[]'::jsonb then raise exception 'Transfer leaked listing'; end if;
+      end $$;
+      rollback;
+    `);
+    await db.exec("insert into tiyin_app.catalog(shop,proprietor,published) select id,owner_id,true from businesses where slug<>'hidden-demo'");
+
   }
   const objects=new Map();
   const server=createServer(async(req,res)=>{

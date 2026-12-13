@@ -1,3 +1,4 @@
+import { consumerOrigin } from "@/lib/consumerHost";
 import { claimAttempt, payableOrder } from "@/lib/paymentAccess";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
@@ -89,11 +90,12 @@ export async function POST(req: NextRequest) {
     }
 
     const baseUrl = getBaseUrl(req);
+    const returnOrigin = consumerOrigin(req) ?? baseUrl;
     const encodedSlug = encodeURIComponent(biz.slug);
     const isInvoice = order.order_code.toUpperCase().startsWith("INV-");
     const returnBase = isInvoice
-      ? `${baseUrl}/pay/${encodeURIComponent(order.order_code.toUpperCase())}`
-      : `${baseUrl}/${encodedSlug}`;
+      ? `${returnOrigin}/pay/${encodeURIComponent(order.order_code.toUpperCase())}`
+      : `${returnOrigin}/${encodedSlug}`;
     const salt = crypto.randomBytes(12).toString("hex");
 
     const params: Record<string, string> = {

@@ -27,6 +27,9 @@ export type Purchase = {
   delivery_method: string | null;
 };
 export type Consumer = {
+  sync?: { rev: number; prefs: Record<string, unknown> } | null;
+  linked?: string[];
+  verified?: boolean;
   account: null | { id: string; name: string; providers: string[] };
   companies: Company[];
   popular: string[];
@@ -48,7 +51,6 @@ export const widgets = {
   offers: "Предложения",
   recent: "Недавно открытые",
   popular: "Популярные",
-  earn: "Заработок",
 } as const;
 export type Widget = keyof typeof widgets;
 export type Service = {
@@ -81,7 +83,7 @@ export const services: Service[] = [
   route: "/services/" + key,
   status: "planned",
   permissions: ["consumer"],
-  widgets: key === "earn" ? ["earn", "services"] : ["services"],
+  widgets: ["services"],
 }));
 export type RewardTask = {
   origin: { provider: string; externalId: string; campaignId: string };

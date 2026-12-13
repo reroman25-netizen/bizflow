@@ -208,10 +208,6 @@
   color: #007c63;
 }
 .ca-row:nth-child(3n) .ca-avatar,
-.ca-earn .ca-gift {
-  background: #f0eaff;
-  color: #7049cd;
-}
 .ca-price {
   text-align: right;
   font-weight: 620;

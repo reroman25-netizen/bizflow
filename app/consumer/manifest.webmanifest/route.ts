@@ -1,4 +1,5 @@
-export function GET() {
+import { consumerOrigin } from "@/lib/consumerHost";
+export function GET(req: Request) {
   return Response.json(
     {
       id: "/consumer/home",
@@ -6,7 +7,7 @@ export function GET() {
       short_name: "TIYIN",
       lang: "ru",
       start_url: "/consumer/home",
-      scope: "/consumer/",
+      scope: consumerOrigin(req) ? "/" : "/consumer/",
       display: "standalone",
       background_color: "#f1f3f8",
       theme_color: "#f1f3f8",
@@ -17,6 +18,6 @@ export function GET() {
         purpose: "any maskable",
       })),
     },
-    { headers: { "Content-Type": "application/manifest+json" } },
+    { headers: { Vary: "Host", "Content-Type": "application/manifest+json" } },
   );
 }

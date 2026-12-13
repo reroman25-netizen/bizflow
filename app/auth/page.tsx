@@ -1,5 +1,6 @@
 "use client";
 
+import { consumerGoogle, consumerTelegram } from "@/lib/consumerProviders";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -331,6 +332,7 @@ function AuthForm() {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
+          ...(consumer ? { options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin + "/auth/callback?role=client&from=consumer" } } : {}),
         });
 
         if (error) {
@@ -339,7 +341,7 @@ function AuthForm() {
           return;
         }
 
-        if (data.user) {
+        if (data.user && (!consumer || data.session)) {
           await supabase.from("profiles").upsert({
             id: data.user.id,
             email: data.user.email,
@@ -356,7 +358,7 @@ function AuthForm() {
           return;
         }
 
-        await tryAutoLinkTelegramWebApp(data.session.access_token);
+        if (!consumer) await tryAutoLinkTelegramWebApp(data.session.access_token);
         router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
         return;
       }
@@ -375,7 +377,7 @@ function AuthForm() {
       const user = data.user;
       if (user) {
         if (data.session?.access_token) {
-          await tryAutoLinkTelegramWebApp(data.session.access_token);
+          if (!consumer) await tryAutoLinkTelegramWebApp(data.session.access_token);
         }
         if (consumer) { router.replace("/consumer/home"); return; }
         const checkRes = await fetch("/api/admin/check", {
@@ -571,7 +573,7 @@ function AuthForm() {
               )}
 
               <div className="space-y-2 mb-3">
-                {!isMiniApp && (
+                {!isMiniApp && (!consumer || consumerGoogle) && (
                   <button
                     type="button"
                     disabled={googleLoading || loading}
@@ -587,21 +589,21 @@ function AuthForm() {
                   </button>
                 )}
 
-                <TelegramAuthButton
+                {(!consumer || consumerTelegram) && <TelegramAuthButton
                   roleMode={roleMode}
                   action="login"
                   allowCreate={false}
                   onSuccess={handleTelegramSuccess}
                   onError={(msg) => setErrorMsg(msg)}
-                />
+                />}
 
-                <div className="relative flex items-center py-1">
+                {(!consumer || consumerTelegram || (!isMiniApp && consumerGoogle)) && <div className="relative flex items-center py-1">
                   <div className="flex-grow border-t border-slate-200" />
                   <span className="mx-3 text-[11px] font-medium uppercase tracking-wider text-slate-400">
                     или по почте
                   </span>
                   <div className="flex-grow border-t border-slate-200" />
-                </div>
+                </div>}
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-3">

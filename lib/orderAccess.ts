@@ -1,3 +1,4 @@
+import { consumerOrigin } from "./consumerHost";
 import { createHash, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "./supabaseAdmin";
@@ -15,7 +16,7 @@ export function accessJson(data: unknown, status = 200) {
 
 export function sameOrigin(req: NextRequest) {
   const origin = req.headers.get("origin");
-  const configured = process.env.NEXT_PUBLIC_SITE_URL;
+  const configured = consumerOrigin(req) ?? process.env.NEXT_PUBLIC_SITE_URL;
   const host = req.headers.get("host");
   const expected = configured ? new URL(configured).origin
     : host ? `${req.nextUrl.protocol}//${host}` : req.nextUrl.origin;

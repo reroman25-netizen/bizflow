@@ -122,7 +122,10 @@ async function api(token) {
       await close();
       await tab("Компании");
       await shot("companies");
-      await btn("Избранное · Tamyr Studio").click();
+      const star = btn("Избранное · Tamyr Studio");
+      if (width === 768)
+        assert.equal(await star.getAttribute("aria-pressed"), "true");
+      else await star.click();
       await btn("Избранное").click();
       assert.equal(await text("Книжная полка").count(), 0);
       await btn("Все").click();
@@ -149,6 +152,10 @@ async function api(token) {
         .waitFor();
       await close();
       await tab("Сервисы");
+      assert.doesNotMatch(
+        await page.locator("main").innerText(),
+        /EARN|REWARD|разработке|задания/,
+      );
       await shot("services");
       await tab("Профиль");
       await shot("profile");

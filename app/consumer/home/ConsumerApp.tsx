@@ -1,4 +1,7 @@
 "use client";
+import { consumerTelegram, consumerGoogleLink } from "@/lib/consumerProviders";
+import { BalanceLink } from "./BalanceLink";
+import { consumerAction } from "@/lib/consumerAction";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import {
@@ -21,7 +24,6 @@ import {
   SlidersHorizontal,
   ShieldCheck,
   KeyRound,
-  Wallet,
   Car,
   Users,
   Target,
@@ -82,7 +84,6 @@ const panels = {
   install: "Установить TIYIN",
   conversation: "Диалог",
   detail: "Компания",
-  earn: "TIYIN EARN",
 };
 type Panel = keyof typeof panels;
 const icons: Record<string, LucideIcon> = {
@@ -122,7 +123,9 @@ function read(key: string): Prefs {
       favorites: ids(p.favorites),
       recent: ids(p.recent),
       layout,
-      hidden: ids(p.hidden) as Widget[],
+      hidden: ids(p.hidden).filter((x) =>
+        layout.includes(x as Widget),
+      ) as Widget[],
       alerts: p.alerts !== false,
       remember: p.remember !== false,
     };
@@ -159,6 +162,17 @@ export default function ConsumerApp() {
 function Space({ id, token }: { id: string; token: string }) {
   const key = "tiyin:consumer:v1:" + id;
   const [p, setP] = useState(() => read(key));
+  const revision = useRef(0);
+  const queue = useRef(Promise.resolve());
+  const pendingWrites = useRef(0);
+  const [syncError, report] = useState("");
+  const [seen, mark] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key + ":statuses") || "{}") || {};
+    } catch {
+      return {};
+    }
+  });
   const [data, setData] = useState<Consumer>();
   const [error, setError] = useState("");
   const [reload, refresh] = useState(0);
@@ -178,6 +192,7 @@ function Space({ id, token }: { id: string; token: string }) {
   const [group, filter] = useState("Все");
   const [category, choose] = useState("");
   const [sub, chooseSub] = useState("");
+  const [standalone, setStandalone] = useState(false);
   const [install, setInstall] = useState<Install>();
   const [message, notice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -185,6 +200,7 @@ function Space({ id, token }: { id: string; token: string }) {
   const target = useScreenPosition(tab);
   const field = useRef<HTMLInputElement>(null);
   useEffect(() => {
+    setStandalone(window.matchMedia("(display-mode: standalone)").matches);
     const capture = (e: Event) => {
       e.preventDefault();
       setInstall(e as Install);
@@ -208,6 +224,18 @@ function Space({ id, token }: { id: string; token: string }) {
         const next: Consumer = await res.json();
         if ((next.account?.id ?? "guest") !== id) throw Error();
         if (!ac.signal.aborted) {
+          if (
+            next.sync &&
+            !pendingWrites.current &&
+            next.sync.rev >= revision.current
+          ) {
+            revision.current = next.sync.rev;
+            const remote = next.sync.prefs as Omit<Prefs, "recent">;
+            setP((prev) => ({
+              ...remote,
+              recent: remote.remember ? prev.recent : [],
+            }));
+          }
           setData(next);
           setError("");
           select((old) => next.companies.find((c) => c.id === old?.id));
@@ -234,6 +262,34 @@ function Space({ id, token }: { id: string; token: string }) {
   function save(patch: Partial<Prefs>) {
     const next = { ...p, ...patch };
     setP(next);
+    if (
+      token &&
+      data?.sync !== undefined &&
+      Object.keys(patch).some((k) => k !== "recent")
+    ) {
+      pendingWrites.current++;
+      queue.current = queue.current
+        .then(async () => {
+          const result = await consumerAction(token, {
+            op: "save",
+            rev: revision.current,
+            prefs: { ...next, recent: undefined },
+          });
+          revision.current = result.rev;
+          report("");
+        })
+        .catch((err) => {
+          report(
+            err.message === "409"
+              ? "Настройки изменены на другом устройстве. Проверьте их снова."
+              : "Настройки не синхронизированы. Повторите изменение.",
+          );
+          refresh((v) => v + 1);
+        })
+        .finally(() => {
+          pendingWrites.current--;
+        });
+    }
     try {
       localStorage.setItem(key, JSON.stringify(next));
     } catch {
@@ -325,6 +381,19 @@ function Space({ id, token }: { id: string; token: string }) {
   const active = orders.filter(
     (o) => !["done", "cancelled", "canceled"].includes(o.status),
   );
+  const activeServices = services.filter(
+    (s) =>
+      s.status === "active" &&
+      s.permissions.every((v) => v === "consumer" && account),
+  );
+  const updates = orders.filter((o) => seen[o.id] !== o.status);
+  function markSeen() {
+    const current = Object.fromEntries(orders.map((o) => [o.id, o.status]));
+    mark(current);
+    try {
+      localStorage.setItem(key + ":statuses", JSON.stringify(current));
+    } catch {}
+  }
   const unread = chats.reduce((n, c) => n + c.unread, 0);
   const favorite = (c: Company) => p.favorites.includes(c.id);
   function toggle(c: Company) {
@@ -503,22 +572,6 @@ function Space({ id, token }: { id: string; token: string }) {
             <ChevronRight />
           </button>
         );
-      case "earn":
-        return (
-          <button
-            className="ui-panel ca-bonus ca-earn"
-            onClick={() => show("earn")}
-          >
-            <span className="ca-gift">
-              <Wallet />
-            </span>
-            <span>
-              <strong>TIYIN EARN</strong>
-              <small>Заработок · В разработке</small>
-            </span>
-            <ChevronRight />
-          </button>
-        );
       case "active":
         return (
           !!active.length &&
@@ -665,9 +718,10 @@ function Space({ id, token }: { id: string; token: string }) {
             onClick={() => show("notifications")}
           >
             <Bell />
-            {p.alerts && unread > 0 && <i />}
+            {p.alerts && (unread > 0 || updates.length > 0) && <i />}
           </button>
         </header>
+        {syncError && <p role="alert">{syncError}</p>}
         <div className="ui-screen ca-stack" key={tab}>
           {tab === "home" ? (
             <>
@@ -772,38 +826,45 @@ function Space({ id, token }: { id: string; token: string }) {
             ))}
           {tab === "services" && (
             <>
-              <p className="ca-note">
-                Готовим новые возможности TIYIN. Эти сервисы пока недоступны.
-              </p>
-              {[...new Set(services.map((s) => s.category))].map((cat) => (
-                <section key={cat}>
-                  <h2>{cat}</h2>
-                  <div className="ca-services">
-                    {services
-                      .filter((s) => s.category === cat)
-                      .map((s) => {
-                        const Icon = icons[s.icon] || LayoutGrid;
-                        const content = (
-                          <>
-                            <Icon />
-                            <strong>{s.name}</strong>
-                            <small>{s.description}</small>
-                          </>
-                        );
-                        return s.status === "active" &&
-                          s.permissions.every(
-                            (v) => v === "consumer" && account,
-                          ) ? (
-                          <a href={s.route} key={s.name}>
-                            {content}
-                          </a>
-                        ) : (
-                          <div key={s.name}>{content}</div>
-                        );
-                      })}
-                  </div>
-                </section>
-              ))}
+              <div className="tb-card tb-menu">
+                {settings("Каталог компаний", <Store />, () =>
+                  companies("Все"),
+                )}
+                {settings("Избранное", <Heart />, () => companies("Избранное"))}
+                {settings("Диалоги", <MessageCircle />, () => go("chat"))}
+              </div>
+              <div className="tb-card tb-menu">
+                {settings("Заказы", <ShoppingBag />, () => show("orders"))}
+                {settings("Записи", <CalendarDays />, () => show("bookings"))}
+                {settings("Бонусы компаний", <Gift />, () => show("bonus"))}
+                {settings("Уведомления", <Bell />, () => show("notifications"))}
+              </div>
+              {[...new Set(activeServices.map((s) => s.category))].map(
+                (cat) => (
+                  <section key={cat}>
+                    <h2>{cat}</h2>
+                    <div className="ca-services">
+                      {activeServices
+                        .filter((s) => s.category === cat)
+                        .map((s) => {
+                          const Icon = icons[s.icon] || LayoutGrid;
+                          const content = (
+                            <>
+                              <Icon />
+                              <strong>{s.name}</strong>
+                              <small>{s.description}</small>
+                            </>
+                          );
+                          return (
+                            <a href={s.route} key={s.name}>
+                              {content}
+                            </a>
+                          );
+                        })}
+                    </div>
+                  </section>
+                ),
+              )}
             </>
           )}
           {tab === "profile" && (
@@ -842,9 +903,10 @@ function Space({ id, token }: { id: string; token: string }) {
                 {settings("Конфиденциальность", <ShieldCheck />, () =>
                   show("privacy"),
                 )}
-                {settings("Установить TIYIN", <Download />, () =>
-                  show("install"),
-                )}
+                {!standalone &&
+                  settings("Установить TIYIN", <Download />, () =>
+                    show("install"),
+                  )}
               </div>
             </>
           )}
@@ -894,6 +956,19 @@ function Space({ id, token }: { id: string; token: string }) {
                 {byCompany(shop).map((b, i) => (
                   <strong key={i}>{b.amount.toLocaleString("ru")} Б</strong>
                 ))}
+                {account &&
+                  (data.linked?.includes(shop.id) ||
+                    (data.verified &&
+                      shop.listed &&
+                      !byCompany(shop).length)) && (
+                    <BalanceLink
+                      key={shop.id}
+                      token={token}
+                      shop={shop.id}
+                      linked={!!data.linked?.includes(shop.id)}
+                      reload={() => refresh((v) => v + 1)}
+                    />
+                  )}
                 {orders.filter((o) => o.business_id === shop.id).map(order)}
                 <a
                   className="ui-primary"
@@ -967,10 +1042,17 @@ function Space({ id, token }: { id: string; token: string }) {
                 )}
                 {!p.alerts ? (
                   empty("Индикаторы выключены")
-                ) : unread || active.length ? (
+                ) : unread || updates.length ? (
                   <>
                     {chatRows.filter((_, i) => chats[i].unread > 0)}
-                    {active.map(order)}
+                    {updates.length > 0 && (
+                      <>
+                        <button className="ca-link" onClick={markSeen}>
+                          Прочитано · Заказы и записи ({updates.length})
+                        </button>
+                        {updates.map(order)}
+                      </>
+                    )}
                   </>
                 ) : (
                   empty("Новых уведомлений нет")
@@ -981,7 +1063,7 @@ function Space({ id, token }: { id: string; token: string }) {
               <>
                 {city}
                 <label>
-                  Индикаторы сообщений
+                  Уведомления в приложении
                   <input
                     type="checkbox"
                     checked={p.alerts}
@@ -1002,8 +1084,10 @@ function Space({ id, token }: { id: string; token: string }) {
                   />
                 </label>
                 <p>
-                  Настройки и избранное хранятся в этом браузере. Индикаторы
-                  работают внутри приложения.
+                  {data.sync !== undefined
+                    ? "Настройки и избранное синхронизируются через TIYIN ID. Недавние витрины остаются на устройстве."
+                    : "Настройки и избранное хранятся в этом браузере."}{" "}
+                  Индикаторы работают внутри приложения.
                 </p>
               </>
             )}
@@ -1061,24 +1145,30 @@ function Space({ id, token }: { id: string; token: string }) {
                     )
                     .join(", ") || "TIYIN ID"}
                 </p>
-                {!account.providers.includes("telegram") && (
-                  <TelegramAuthButton
-                    roleMode="client"
-                    action="link"
-                    accessToken={token}
-                    onSuccess={() => {
-                      notice("Telegram привязан");
-                      refresh((v) => v + 1);
-                    }}
-                    onError={notice}
-                  />
-                )}
-                {!account.providers.includes("google") && (
-                  <button className="ca-link" disabled={busy} onClick={google}>
-                    <KeyRound />
-                    Привязать Google
-                  </button>
-                )}
+                {consumerTelegram &&
+                  !account.providers.includes("telegram") && (
+                    <TelegramAuthButton
+                      roleMode="client"
+                      action="link"
+                      accessToken={token}
+                      onSuccess={() => {
+                        notice("Telegram привязан");
+                        refresh((v) => v + 1);
+                      }}
+                      onError={notice}
+                    />
+                  )}
+                {consumerGoogleLink &&
+                  !account.providers.includes("google") && (
+                    <button
+                      className="ca-link"
+                      disabled={busy}
+                      onClick={google}
+                    >
+                      <KeyRound />
+                      Привязать Google
+                    </button>
+                  )}
                 <button className="ca-link" disabled={busy} onClick={signOut}>
                   <LogOut />
                   Выйти на этом устройстве
@@ -1123,12 +1213,6 @@ function Space({ id, token }: { id: string; token: string }) {
                   приложение» в меню Chrome.
                 </p>
               ))}
-            {panel === "earn" && (
-              <p>
-                Оплачиваемые задания в разработке. Вознаграждения будут
-                учитываться отдельно от бонусов компаний.
-              </p>
-            )}
             {message && <p role="status">{message}</p>}
           </div>
         </Sheet>
