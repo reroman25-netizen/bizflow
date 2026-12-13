@@ -1,5 +1,11 @@
 "use client";
 
+import { flushSync } from "react-dom";
+import { Dock, Gallery, SlideVideo } from "@/components/storefront/Controls";
+import { Sheet } from "@/components/storefront/Sheet";
+import { feedback, theme, useTelegramBack } from "@/components/storefront/interaction";
+import "./storefront.css";
+
 import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
 
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -98,14 +104,6 @@ interface ClientOrderRecord {
   created_at: string;
 }
 
-interface FlyingItem {
-  id: number;
-  startX: number;
-  startY: number;
-  endX: number;
-  endY: number;
-  image?: string;
-}
 
 interface DisplayCategory {
   name: string;
@@ -313,6 +311,8 @@ export default function BusinessStorefrontPage() {
 }
 
 function BusinessStorefront({ slug }: { slug: string }) {
+  const [failed,setFailed]=useState(false)
+  const [attempt,retry]=useState(0)
   const [loading, setLoading] = useState(true);
   const [business, setBusiness] = useState<Business | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
@@ -338,12 +338,10 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const [slideMuted, setSlideMuted] = useState(false);
 
   const [cart, setCart] = useState<Record<string, number>>({});
-  const [cartBounce, setCartBounce] = useState(false);
-  const [flyingItems, setFlyingItems] = useState<FlyingItem[]>([]);
-  const cartNavRef = useRef<HTMLButtonElement | null>(null);
+
 
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
-  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
+
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const checkoutRequest = useRef<string | null>(null);
   const bookingRequest = useRef<string | null>(null);
@@ -368,7 +366,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const [receiptError, setReceiptError] = useState("");
   const [receiptUploadedUrl, setReceiptUploadedUrl] = useState("");
   const [paymentReturnModal, setPaymentReturnModal] = useState(false);
-  const [addedToast, setAddedToast] = useState("");
+
 
   const [paymentMethod, setPaymentMethod] = useState("Оплата при получении / Уточнить");
   const [deliveryMethod, setDeliveryMethod] = useState("Самовывоз");
@@ -503,13 +501,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
         if (prof?.full_name) setClientName(prof.full_name);
       }
 
-      const { data: biz } = await supabase
+      const { data: biz,error:businessError } = await supabase
         .from("businesses")
         .select("*")
         .eq("slug", slug)
         .eq("is_active", true)
         .maybeSingle();
 
+      if (businessError) throw businessError
       if (!biz) {
         setBusiness(null);
         setLoading(false);
@@ -554,9 +553,10 @@ function BusinessStorefront({ slug }: { slug: string }) {
           .select("*")
           .eq("business_id", typedBiz.id)
           .order("sort_order", { ascending: true }),
-        fetch(`/api/ai-status?businessId=${typedBiz.id}`),
+        fetch(`/api/ai-status?businessId=${typedBiz.id}`).catch(()=>null),
       ]);
 
+      if(prodRes.error) throw prodRes.error
       setProducts((prodRes.data as Product[]) || []);
       const incoming = new URLSearchParams(window.location.search);
       const linkedProduct = (prodRes.data as Product[] | null)?.find(product=>product.id===incoming.get("product"));
@@ -568,8 +568,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
       setSlides((slidesRes.data as BusinessSlide[]) || []);
       setCustomCategories((catsRes.data as BusinessCategory[]) || []);
 
-      if (aiRes.ok) {
-        const aiJson = await aiRes.json();
+      if (aiRes?.ok) {
+        const aiJson = await aiRes.json().catch(()=>({}));
         setAiEnabled(Boolean(aiJson.ai_enabled));
       }
 
@@ -602,8 +602,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
       }
     };
 
-    if (slug) loadStorefront();
-  }, [slug, loadMyOrders, fetchClientCashback]);
+    if (slug) loadStorefront().catch(()=>setFailed(true));
+  }, [attempt,slug, loadMyOrders, fetchClientCashback]);
 
   useEffect(() => {
     if (bottomTab !== "orders" || !business?.id) return;
@@ -625,6 +625,64 @@ function BusinessStorefront({ slug }: { slug: string }) {
     return () => window.clearTimeout(t);
   }, [clientPhone, business?.id, cashbackEnabled, fetchClientCashback]);
 
+  const positions = useRef<Record<BottomTab, number>>({ shop: 0, catalog: 0, orders: 0 });
+  const switchTab = (next: BottomTab) => {
+    positions.current[bottomTab] = window.scrollY;
+    setBottomTab(next);
+    window.requestAnimationFrame(() => {
+      window.scrollTo(0, next === bottomTab ? 0 : positions.current[next]);
+    });
+    if (next === "orders" && business) void loadMyOrders(business.id);
+  };
+  const covered =
+    activeProduct ||
+    checkoutOpen ||
+    orderResult ||
+    bookingService ||
+    paymentReturnModal ||
+    reportOpen ||
+    chatOpen ||
+    activeTrackCode;
+  useTelegramBack(
+    covered
+      ? undefined
+      : connect
+        ? () => setConnect(undefined)
+        : activeSlide
+          ? () => setActiveSlide(null)
+          : menuOpen
+            ? () => setMenuOpen(false)
+            : bottomTab === "catalog" && (catalogSelectedCat || catalogSearch)
+              ? () => {
+                  setCatalogSelectedCat(null);
+                  setCatalogSearch("");
+                }
+              : bottomTab !== "shop"
+                ? () => switchTab("shop")
+                : undefined,
+  );
+  useEffect(() => {
+    if (orderError && checkoutOpen) {
+      feedback("error");
+      document.getElementById("checkout-alert")?.scrollIntoView({ block: "nearest" });
+    }
+  }, [orderError, checkoutOpen]);
+
+  if (failed)
+    return (
+      <main className="min-h-screen grid place-content-center gap-4 text-center">
+        <p role="alert">Не удалось загрузить магазин</p>
+        <button
+          className="bg-black text-white rounded-full p-3"
+          onClick={() => {
+            setFailed(false);
+            retry((n) => n + 1);
+          }}
+        >
+          Повторить
+        </button>
+      </main>
+    );
   if (loading) {
     return <StorefrontSkeleton />;
   }
@@ -777,57 +835,21 @@ function BusinessStorefront({ slug }: { slug: string }) {
     return true;
   });
 
-  const triggerFlyToCart = (
-    product: Product,
-    sourceEl?: HTMLElement | null
-  ) => {
-    if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-      try {
-        navigator.vibrate(15);
-      } catch {
-        // ignore on unsupported devices
-      }
-    }
 
-    setCartBounce(true);
-    setTimeout(() => setCartBounce(false), 380);
-
-    if (!sourceEl || !cartNavRef.current || typeof window === "undefined") return;
-    const fromRect = sourceEl.getBoundingClientRect();
-    const toRect = cartNavRef.current.getBoundingClientRect();
-    const flyId = Date.now() + Math.random();
-
-    setFlyingItems((prev) => [
-      ...prev,
-      {
-        id: flyId,
-        startX: fromRect.left + fromRect.width / 2,
-        startY: fromRect.top + fromRect.height / 2,
-        endX: toRect.left + toRect.width / 2,
-        endY: toRect.top + toRect.height / 2,
-        image: product.image_url?.trim() || undefined,
-      },
-    ]);
-
-    setTimeout(() => {
-      setFlyingItems((prev) => prev.filter((item) => item.id !== flyId));
-    }, 520);
-  };
-
-  const addToCart = (product: Product, sourceEl?: HTMLElement | null) => {
+  const addToCart = (product: Product) => {
     setCart((prev) => ({ ...prev, [product.id]: (prev[product.id] || 0) + 1 }));
-    triggerFlyToCart(product, sourceEl);
-    setAddedToast(`«${product.name}» в корзине`);
-    setTimeout(() => setAddedToast(""), 1600);
+    feedback("light");
   };
 
-  const removeFromCart = (id: string) =>
+  const removeFromCart = (id: string) => {
+    feedback("light");
     setCart((prev) => {
       const next = { ...prev };
       if (!next[id] || next[id] <= 1) delete next[id];
       else next[id] -= 1;
       return next;
     });
+  };
 
   const deleteFromCart = (id: string) =>
     setCart((prev) => {
@@ -838,7 +860,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
   const openProductModal = (p: Product) => {
     setActiveProduct(p);
-    setActivePhotoIndex(0);
+    feedback();
   };
 
   const openBookingModal = (service: Product) => {
@@ -939,6 +961,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
   const handleCheckout = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(submittingOrder)return
     if (!clientName.trim() || !clientPhone.trim() || cartItems.length === 0) return;
     if (paymentMethod === "Kaspi Pay" && !isValidKzPhone(clientPhone)) {
       setOrderError(
@@ -1008,6 +1031,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
       const json = await res.json();
       if (res.ok) {
         checkoutRequest.current = null;
+        if(!json.requiresOnlinePayment) feedback("success")
         if (typeof window !== "undefined" && clientPhone.trim().replace(/\D/g, "").length >= 10) {
           window.localStorage.setItem(storefrontPhoneKey(business.id), clientPhone.trim());
         }
@@ -1317,9 +1341,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
     const mainPhoto = photos[0];
     const hasDiscount = Boolean(product.old_price && product.old_price > product.price);
     const discountPct = hasDiscount
-      ? Math.round(
-          ((Number(product.old_price) - product.price) / Number(product.old_price)) * 100
-        )
+      ? Math.round(((Number(product.old_price) - product.price) / Number(product.old_price)) * 100)
       : 0;
     const rawBadges = Array.isArray(product.badges) ? product.badges : [];
     const topBadges = rawBadges.filter((b) => b !== "in_stock");
@@ -1327,81 +1349,79 @@ function BusinessStorefront({ slug }: { slug: string }) {
     const cashback = Number(product.cashback_percent || 0);
 
     return (
-      <div
-        key={product.id}
-        onClick={() => openProductModal(product)}
-        className="group bg-white rounded-[22px] overflow-hidden border border-[#E9ECF1]/80 shadow-tiyin-card hover:shadow-tiyin-card-hover tiyin-press flex flex-col cursor-pointer"
-      >
-        <div className="relative aspect-square bg-[#F1F3F6] overflow-hidden">
-          {mainPhoto ? (
-            <img
-              src={mainPhoto}
-              alt={product.name}
-              className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-slate-300">
-              <Package className="w-8 h-8" />
-            </div>
-          )}
-
-          <div className="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[82%]">
-            {hasDiscount && discountPct > 0 && (
-              <span className="px-2 py-1 rounded-full bg-[#F04438] text-white text-[10px] font-bold leading-none shadow-sm">
-                -{discountPct}%
-              </span>
-            )}
-            {topBadges.map((b) => {
-              if (b === "discount" && hasDiscount) return null;
-              const meta = BADGE_META[b];
-              if (!meta) return null;
-              return (
-                <span
-                  key={b}
-                  className={`px-2 py-1 rounded-full text-[10px] font-bold leading-none shadow-sm ${meta.className}`}
-                >
-                  {meta.label}
-                </span>
-              );
-            })}
-          </div>
-
-          {photos.length > 1 && (
-            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/45 backdrop-blur-sm text-white text-[10px] font-semibold">
-              1/{photos.length}
-            </span>
-          )}
-        </div>
-
-        <div className="p-3 flex-1 flex flex-col justify-between gap-2">
-          <div className="space-y-1">
-            {(cashback > 0 || hasInStockBadge) && (
-              <div className="flex flex-wrap items-center gap-1">
-                {cashback > 0 && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#027A48] text-[10px] font-bold leading-none">
-                    +{cashback}% бонус
-                  </span>
-                )}
-                {hasInStockBadge && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#E8F3FF] text-[#0B6FD6] text-[10px] font-semibold leading-none">
-                    В наличии
-                  </span>
-                )}
+      <div key={product.id} className="store-card group">
+        <button
+          type="button"
+          className="store-open"
+          aria-label={product.name}
+          onClick={() => openProductModal(product)}
+        >
+          <div className="relative aspect-square bg-[#F1F3F6] overflow-hidden">
+            {mainPhoto ? (
+              <img
+                loading="lazy"
+                decoding="async"
+                src={mainPhoto}
+                alt={product.name}
+                className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center text-slate-300">
+                <Package className="w-8 h-8" />
               </div>
             )}
 
-            <div className="font-semibold text-[13.5px] text-[#08090D] line-clamp-2 leading-snug tracking-[-0.01em]">
-              {product.name}
+            <div className="absolute top-2 left-2 flex flex-wrap gap-1 max-w-[82%]">
+              {hasDiscount && discountPct > 0 && (
+                <span className="px-2 py-1 rounded-full bg-[#F04438] text-white text-[10px] font-bold leading-none shadow-sm">
+                  -{discountPct}%
+                </span>
+              )}
+              {topBadges.map((b) => {
+                if (b === "discount" && hasDiscount) return null;
+                const meta = BADGE_META[b];
+                if (!meta) return null;
+                return (
+                  <span
+                    key={b}
+                    className={`px-2 py-1 rounded-full text-[10px] font-bold leading-none shadow-sm ${meta.className}`}
+                  >
+                    {meta.label}
+                  </span>
+                );
+              })}
             </div>
-            {product.description && (
-              <p className="text-[11px] text-slate-400 line-clamp-1 leading-relaxed">
-                {product.description}
-              </p>
+
+            {photos.length > 1 && (
+              <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-black/45 backdrop-blur-sm text-white text-[10px] font-semibold">
+                1/{photos.length}
+              </span>
             )}
           </div>
 
-          <div className="flex items-end justify-between gap-1.5 pt-1">
-            <div className="min-w-0">
+          <div className="px-3 pt-3">
+            <div className="space-y-1">
+              {(cashback > 0 || hasInStockBadge) && (
+                <div className="flex flex-wrap items-center gap-1">
+                  {cashback > 0 && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#ECFDF3] text-[#027A48] text-[10px] font-bold leading-none">
+                      +{cashback}% бонус
+                    </span>
+                  )}
+                  {hasInStockBadge && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-[#E8F3FF] text-[#0B6FD6] text-[10px] font-semibold leading-none">
+                      В наличии
+                    </span>
+                  )}
+                </div>
+              )}
+
+              <div className="font-semibold text-[13.5px] text-[#08090D] line-clamp-2 leading-snug tracking-[-0.01em]">
+                {product.name}
+              </div>
+            </div>
+
+            <div className="store-price">
               {hasDiscount && product.old_price && (
                 <div className="text-[11px] text-slate-400 line-through leading-none mb-0.5">
                   {formatKZT(product.old_price)}
@@ -1411,98 +1431,53 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 {formatKZT(product.price)}
               </div>
             </div>
-
-            {qty > 0 ? (
-              <div
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1 rounded-full bg-[#E8F3FF] p-1 shrink-0 shadow-tiyin-card"
-              >
-                <button
-                  type="button"
-                  onClick={() => removeFromCart(product.id)}
-                  aria-label="Уменьшить количество"
-                  className="w-7 h-7 rounded-full bg-white text-[#08090D] flex items-center justify-center shadow-sm tiyin-press"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="min-w-[18px] text-center text-[13px] font-extrabold text-[#0B6FD6] tiyin-price">
-                  {qty}
-                </span>
-                <button
-                  type="button"
-                  onClick={(e) => addToCart(product, e.currentTarget)}
-                  aria-label="Добавить ещё"
-                  style={{ backgroundColor: brandColor }}
-                  className="w-7 h-7 rounded-full text-white flex items-center justify-center shadow-sm tiyin-press"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
+          </div>
+        </button>
+        <div className="store-buy" aria-live="polite">
+          {qty > 0 ? (
+            <div className="store-step">
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  addToCart(product, e.currentTarget);
-                }}
-                aria-label="Добавить в корзину"
-                className="w-9 h-9 rounded-full bg-[#E8F3FF] hover:bg-[#D7EBFF] text-[#168BFF] flex items-center justify-center shrink-0 tiyin-press shadow-tiyin-card"
+                onClick={() => removeFromCart(product.id)}
+                aria-label="Уменьшить количество"
+                className="w-7 h-7 rounded-full bg-white text-[#08090D] flex items-center justify-center shadow-sm tiyin-press"
               >
-                <Plus className="w-5 h-5 stroke-[2.5]" />
+                <Minus className="w-3.5 h-3.5" />
               </button>
-            )}
-          </div>
+              <span className="min-w-[18px] text-center text-[13px] font-extrabold text-[#0B6FD6] tiyin-price">
+                {qty}
+              </span>
+              <button
+                type="button"
+                onClick={() => addToCart(product)}
+                aria-label="Добавить ещё"
+                style={{ backgroundColor: brandColor }}
+                className="w-7 h-7 rounded-full text-white flex items-center justify-center shadow-sm tiyin-press"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                addToCart(product);
+              }}
+              aria-label="Добавить в корзину"
+              className="store-add"
+            >
+              <Plus size={17} /> Добавить
+            </button>
+          )}
         </div>
       </div>
     );
   };
 
   return (
-    <div className="min-h-screen bg-[#F7F8FA] pb-24">
-      <style>{`
-        @keyframes tiyinFly {
-          0% {
-            transform: translate(-50%, -50%) scale(1);
-            opacity: 1;
-          }
-          70% {
-            opacity: 0.9;
-          }
-          100% {
-            transform: translate(calc(var(--dx) - 50%), calc(var(--dy) - 50%)) scale(0.35);
-            opacity: 0;
-          }
-        }
-        .tiyin-fly-dot {
-          animation: tiyinFly 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-        }
-      `}</style>
-
-      {/* FLY-TO-CART ANIMATION LAYER */}
-      {flyingItems.map((fi) => (
-        <div
-          key={fi.id}
-          className="fixed z-[70] pointer-events-none tiyin-fly-dot w-9 h-9 rounded-full overflow-hidden shadow-lg border-2 border-white flex items-center justify-center"
-          style={
-            {
-              left: `${fi.startX}px`,
-              top: `${fi.startY}px`,
-              backgroundColor: brandColor,
-              "--dx": `${fi.endX - fi.startX}px`,
-              "--dy": `${fi.endY - fi.startY}px`,
-            } as React.CSSProperties
-          }
-        >
-          {fi.image ? (
-            <img src={fi.image} alt="" className="w-full h-full object-cover" />
-          ) : (
-            <ShoppingCart className="w-4 h-4 text-white" />
-          )}
-        </div>
-      ))}
-
-      {/* CLEAN MINIMAL TOP BAR */}
-      <header className="sticky top-0 z-30 tiyin-glass border-b border-[#E9ECF1]/80">
+    <div className="tiyin-store" style={theme(brandColor)}>
+      <header className="sticky top-0 z-30">
         <div className="max-w-2xl mx-auto px-3.5 h-14 flex items-center justify-between gap-2">
           <Link
             href="/"
@@ -1536,6 +1511,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
             </span>
           </button>
 
+          <button aria-label="Связаться с бизнесом" className="store-chat" onClick={()=>void openConnect()}><MessageCircle size={21}/></button>
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
@@ -1547,20 +1523,17 @@ function BusinessStorefront({ slug }: { slug: string }) {
         </div>
       </header>
 
-      {/* Quick Toast */}
-      {addedToast && (
-        <div className="fixed top-16 inset-x-0 z-40 flex justify-center px-4 pointer-events-none">
-          <div className="bg-[#08090D]/92 backdrop-blur-md text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-tiyin-float">
-            {addedToast}
-          </div>
-        </div>
-      )}
-
-      {/* MAIN CONTENT BY BOTTOM TAB */}
-      <div className="max-w-2xl mx-auto">
+      <div className="max-w-2xl mx-auto store-view" key={bottomTab}>
         {/* ================= TAB 1: МАГАЗИН ================= */}
         {bottomTab === "shop" && (
           <div className="pt-3 space-y-4">
+            <button className="store-search" onClick={()=>{feedback()
+              positions.current.catalog=0
+              // Keep keyboard activation in the original iOS tap.
+              flushSync(()=>switchTab("catalog"))
+              document.getElementById("store-query")?.focus({preventScroll:true})}}>
+              <Search size={19}/> {isServiceMode?"Найти услугу":"Поиск по магазину"}
+            </button>
             {/* PROMO / VIDEO SLIDES CAROUSEL */}
             {slides.length > 0 && (
               <div className="px-3.5">
@@ -1576,14 +1549,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       className="relative w-[84%] sm:w-[310px] h-40 sm:h-44 rounded-[22px] overflow-hidden shrink-0 snap-start bg-[#08090D] text-left group shadow-tiyin-card tiyin-press"
                     >
                       {slide.media_type === "video" ? (
-                        <video
-                          src={slide.media_url}
-                          autoPlay
-                          muted
-                          loop
-                          playsInline
-                          className="w-full h-full object-cover"
-                        />
+                        <SlideVideo src={slide.media_url} paused={Boolean(activeSlide || covered || menuOpen || connect)}/>
                       ) : (
                         <img
                           src={slide.media_url}
@@ -1639,7 +1605,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
             {/* HORIZONTAL VISUAL CATEGORIES STRIP */}
             {displayCategories.length > 0 && (
               <div className="px-3.5">
-                <div className="flex gap-3 overflow-x-auto pb-1 no-scrollbar">
+                <div className="store-cats flex gap-3 overflow-x-auto pb-1 no-scrollbar">
                   {displayCategories.map((cat) => {
                     const active = selectedCategory === cat.name;
                     const preset = cat.iconKey ? presetByKey.get(cat.iconKey) : undefined;
@@ -1647,6 +1613,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       <button
                         key={cat.name}
                         type="button"
+                      aria-pressed={active} onClickCapture={()=>feedback()}
                         onClick={() =>
                           setSelectedCategory((prev) =>
                             prev === cat.name ? "Все" : cat.name
@@ -1708,7 +1675,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   />
                   <button
                     type="button"
-                    onClick={() => setDeliveryMethod("Доставка курьером")}
+                    aria-pressed={deliveryMethod==="Доставка курьером"} onClick={() => {feedback();setDeliveryMethod("Доставка курьером")}}
                     className={`relative z-10 py-2 px-3 rounded-[14px] text-center transition-colors ${
                       deliveryMethod === "Доставка курьером"
                         ? "text-[#08090D]"
@@ -1727,7 +1694,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDeliveryMethod("Самовывоз")}
+                    aria-pressed={deliveryMethod==="Самовывоз"} onClick={() => {feedback();setDeliveryMethod("Самовывоз")}}
                     className={`relative z-10 py-2 px-3 rounded-[14px] text-center transition-colors ${
                       deliveryMethod === "Самовывоз"
                         ? "text-[#08090D]"
@@ -1748,6 +1715,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
             {/* PRODUCTS GRID OR SERVICES LIST */}
             <main className="px-3.5">
+              {selectedCategory==="Все" && <h2 className="store-heading">{isServiceMode?"Услуги":"Все товары"}<span>{filteredProducts.length}</span></h2>}
               {selectedCategory !== "Все" && (
                 <div className="flex items-center justify-between mb-2.5">
                   <h2 className="font-bold text-base text-neutral-950">
@@ -1800,7 +1768,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     return (
                       <div
                         key={service.id}
-                        onClick={() => openProductModal(service)}
+                        role="button" tabIndex={0} onKeyDown={e=>{if(e.target===e.currentTarget && e.key==="Enter")openProductModal(service)}} onClick={() => openProductModal(service)}
                         className="bg-white rounded-2xl border border-slate-100 p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:border-slate-200 transition"
                       >
                         <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -1852,7 +1820,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   })}
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                <div key={selectedCategory} className="store-grid grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   {filteredProducts.map((product) => renderProductCard(product))}
                 </div>
               )}
@@ -1866,7 +1834,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
-                type="text"
+                id="store-query" type="text" inputMode="search" aria-label="Поиск по каталогу"
                 value={catalogSearch}
                 onChange={(e) => setCatalogSearch(e.target.value)}
                 placeholder={isServiceMode ? "Поиск услуги..." : "Поиск товара..."}
@@ -1875,6 +1843,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
               {catalogSearch && (
                 <button
                   type="button"
+                    aria-label="Очистить поиск"
                   onClick={() => setCatalogSearch("")}
                   className="absolute right-3 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center"
                 >
@@ -1883,7 +1852,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
               )}
             </div>
 
-            {catalogSearchTrim || catalogSelectedCat ? (
+            {catalogSearchTrim || catalogSelectedCat || !displayCategories.length && !discountedProducts.length ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <button
@@ -1892,7 +1861,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       setCatalogSelectedCat(null);
                       setCatalogSearch("");
                     }}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600 hover:text-neutral-950"
+                    className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-slate-600 hover:text-neutral-950"
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span>Все категории</span>
@@ -1909,7 +1878,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     Ничего не найдено по запросу.
                   </div>
                 ) : (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
+                  <div className="store-grid grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3">
                     {catalogFilteredProducts.map((p) => renderProductCard(p))}
                   </div>
                 )}
@@ -1920,7 +1889,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   {isServiceMode ? "Разделы услуг" : "Каталог товаров"}
                 </h1>
 
-                <div className="grid grid-cols-3 gap-2.5">
+              <div className="store-list" onClickCapture={()=>feedback()}>
                   {discountedProducts.length > 0 && (
                     <button
                       type="button"
@@ -1948,6 +1917,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                         <span className="text-[11px] font-semibold text-neutral-900 leading-tight line-clamp-2 z-10">
                           {cat.name}
                         </span>
+                      <small>{cat.count}</small>
                         <div
                           className="self-end w-16 h-16 rounded-xl overflow-hidden flex items-center justify-center shrink-0"
                           style={{
@@ -2253,69 +2223,10 @@ function BusinessStorefront({ slug }: { slug: string }) {
         )}
       </div>
 
-      {/* BOTTOM NAVIGATION BAR */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 tiyin-glass border-t border-[#E9ECF1]/90 pb-[max(0.45rem,env(safe-area-inset-bottom))]">
-        <div className="max-w-2xl mx-auto grid grid-cols-4 h-[58px] px-2">
-          <button
-            type="button"
-            onClick={() => setBottomTab("shop")}
-            className="flex flex-col items-center justify-center gap-1 tiyin-press"
-            style={{ color: bottomTab === "shop" ? brandColor : "#858B98" }}
-          >
-            <Store className="w-[21px] h-[21px]" />
-            <span className="text-[10px] font-bold leading-none">Магазин</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setBottomTab("catalog")}
-            className="flex flex-col items-center justify-center gap-1 tiyin-press"
-            style={{ color: bottomTab === "catalog" ? brandColor : "#858B98" }}
-          >
-            <LayoutGrid className="w-[21px] h-[21px]" />
-            <span className="text-[10px] font-bold leading-none">Каталог</span>
-          </button>
-
-          <button
-            ref={cartNavRef}
-            type="button"
-            onClick={() => {
-              setOrderError("");
-              setCheckoutOpen(true);
-            }}
-            className={`relative flex flex-col items-center justify-center gap-1 tiyin-press ${
-              cartBounce ? "scale-110" : "scale-100"
-            }`}
-            style={{ color: cartCount > 0 ? brandColor : "#858B98" }}
-          >
-            <div className="relative">
-              <ShoppingCart className="w-[21px] h-[21px]" />
-              {cartCount > 0 && (
-                <span
-                  className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-white tiyin-price"
-                  style={{ backgroundColor: brandColor }}
-                >
-                  {cartCount}
-                </span>
-              )}
-            </div>
-            <span className="text-[10px] font-bold leading-none">Корзина</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setBottomTab("orders");
-              loadMyOrders(business.id);
-            }}
-            className="flex flex-col items-center justify-center gap-1 tiyin-press"
-            style={{ color: bottomTab === "orders" ? brandColor : "#858B98" }}
-          >
-            <ClipboardList className="w-[21px] h-[21px]" />
-            <span className="text-[10px] font-bold leading-none">Мои заказы</span>
-          </button>
-        </div>
-      </nav>
+      <Dock tab={bottomTab} count={cartCount} total={cartTotal} select={tab=>{
+        if(tab==="cart"){setOrderError("");setCheckoutOpen(true)}
+        else switchTab(tab)
+      }}/>
 
       {/* FULLSCREEN SLIDE STORY VIEWER */}
       {activeSlide && (
@@ -2797,73 +2708,13 @@ function BusinessStorefront({ slug }: { slug: string }) {
         </div>
       )}
 
-      {/* FLOATING CART BAR + AI CHAT PILL */}
-      {(cartCount > 0 || Boolean(business)) && (
-        <div className="fixed bottom-[74px] inset-x-0 z-30 pointer-events-none px-3.5">
-          <div className="max-w-2xl mx-auto flex items-center justify-end gap-2">
-            {cartCount > 0 && !checkoutOpen && (
-              <button
-                type="button"
-                onClick={() => {
-                  setOrderError("");
-                  setCheckoutOpen(true);
-                }}
-                className="pointer-events-auto flex-1 flex items-center justify-between gap-3 px-4 py-3.5 rounded-full bg-[#08090D] text-white shadow-tiyin-float tiyin-press"
-              >
-                <span className="inline-flex items-center gap-2.5 min-w-0">
-                  <span
-                    className="w-6 h-6 rounded-full text-white text-[11px] font-extrabold flex items-center justify-center shrink-0 tiyin-price"
-                    style={{ backgroundColor: brandColor }}
-                  >
-                    {cartCount}
-                  </span>
-                  <span className="text-[13.5px] font-bold truncate">
-                    Открыть корзину
-                  </span>
-                </span>
-                <span className="text-[14px] font-extrabold shrink-0 tiyin-price">
-                  {formatKZT(cartTotal)}
-                </span>
-              </button>
-            )}
-
-            {business && (
-              <button
-                type="button"
-                onClick={() => void openConnect()}
-                aria-label="Связаться с бизнесом"
-                style={{ backgroundColor: brandColor }}
-                className="pointer-events-auto flex items-center gap-2 px-4 py-3.5 rounded-full text-white shadow-tiyin-float tiyin-press hover:opacity-95 text-xs font-bold shrink-0 max-w-[220px]"
-              >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                {cartCount === 0 && (
-                  <span className="truncate">Чат с {business.pwa_short_name || business.name}</span>
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* PRODUCT DETAIL POPUP MODAL */}
       {activeProduct && (
-        <div
-          onClick={() => setActiveProduct(null)}
-          className="fixed inset-0 bg-black/55 z-40 flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-md max-h-[88vh] rounded-t-3xl sm:rounded-3xl flex flex-col overflow-hidden shadow-2xl"
-          >
-            <div className="relative bg-slate-100 aspect-[4/3] shrink-0 overflow-hidden">
-              {activePhotos.length > 0 ? (
-                <img
-                  src={activePhotos[activePhotoIndex] || activePhotos[0]}
-                  alt={activeProduct.name}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center text-slate-300">
+        <Sheet title={activeProduct.name} close={()=>setActiveProduct(null)}>
+          <div className="store-scroll">
+            {activePhotos.length ? <Gallery photos={activePhotos} name={activeProduct.name}/> : (
+                <div className="w-full h-32 flex items-center justify-center text-slate-300">
                   {isServiceMode ? (
                     <Sparkles className="w-12 h-12" />
                   ) : (
@@ -2871,77 +2722,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   )}
                 </div>
               )}
-
-              <button
-                type="button"
-                onClick={() => setActiveProduct(null)}
-                className="absolute top-3 right-3 w-9 h-9 rounded-full bg-black/55 hover:bg-black/75 text-white flex items-center justify-center backdrop-blur-sm transition"
-              >
-                <X className="w-5 h-5" />
-              </button>
-
-              {activePhotos.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActivePhotoIndex((prev) =>
-                        prev === 0 ? activePhotos.length - 1 : prev - 1
-                      )
-                    }
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center backdrop-blur-sm"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActivePhotoIndex((prev) =>
-                        prev === activePhotos.length - 1 ? 0 : prev + 1
-                      )
-                    }
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/50 text-white flex items-center justify-center backdrop-blur-sm"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <div className="absolute bottom-2.5 inset-x-0 flex justify-center gap-1.5">
-                    {activePhotos.map((_, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setActivePhotoIndex(idx)}
-                        className={`h-1.5 rounded-full transition-all ${
-                          idx === activePhotoIndex
-                            ? "w-5 bg-white"
-                            : "w-1.5 bg-white/50"
-                        }`}
-                      />
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {activePhotos.length > 1 && (
-              <div className="px-4 pt-3 flex gap-2 overflow-x-auto shrink-0">
-                {activePhotos.map((url, idx) => (
-                  <button
-                    key={url + idx}
-                    type="button"
-                    onClick={() => setActivePhotoIndex(idx)}
-                    className={`w-12 h-12 rounded-xl overflow-hidden border-2 shrink-0 transition ${
-                      idx === activePhotoIndex
-                        ? "border-neutral-950"
-                        : "border-transparent opacity-60"
-                    }`}
-                  >
-                    <img src={url} alt="" className="w-full h-full object-cover" />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-3">
+            <div className="store-info p-5 space-y-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {activeProduct.category &&
                   activeProduct.category.toLowerCase() !== "основное" && (
@@ -2983,7 +2764,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 </p>
               )}
 
-              <div className="rounded-2xl bg-slate-50 border border-slate-200/70 p-3.5 space-y-2.5">
+              <details className="store-details"><summary>Оплата и получение</summary>
                 <div className="flex items-start gap-2 text-xs text-slate-700">
                   <CreditCard className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                   <div>
@@ -3015,10 +2796,10 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       : "Самовывоз или доставка курьером"}
                   </div>
                 </div>
-              </div>
+              </details>
             </div>
-
-            <div className="p-4 border-t border-slate-100 bg-white shrink-0 flex items-center gap-2.5">
+          </div>
+          <div className="store-actions">
               {isServiceMode ? (
                 <button
                   type="button"
@@ -3038,6 +2819,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   <div className="flex items-center gap-2 bg-slate-100 rounded-xl p-1">
                     <button
                       type="button"
+                    aria-label="Уменьшить количество"
                       onClick={() => removeFromCart(activeProduct.id)}
                       className="w-9 h-9 rounded-lg bg-white flex items-center justify-center text-slate-700 shadow-sm"
                     >
@@ -3048,7 +2830,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     </span>
                     <button
                       type="button"
-                      onClick={(e) => addToCart(activeProduct, e.currentTarget)}
+                    aria-label="Добавить ещё"
+                      onClick={() => addToCart(activeProduct)}
                       style={{ backgroundColor: brandColor }}
                       className="w-9 h-9 rounded-lg text-white flex items-center justify-center shadow-sm"
                     >
@@ -3059,7 +2842,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     type="button"
                     onClick={() => {
                       setActiveProduct(null);
-                      setCheckoutOpen(true);
+                      setOrderError(""); setCheckoutOpen(true);
                     }}
                     style={{ backgroundColor: brandColor }}
                     className="flex-1 py-3 rounded-xl text-white text-sm font-semibold transition"
@@ -3070,7 +2853,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
               ) : (
                 <button
                   type="button"
-                  onClick={(e) => addToCart(activeProduct, e.currentTarget)}
+                  onClick={() => addToCart(activeProduct)}
                   style={{ backgroundColor: brandColor }}
                   className="w-full py-3.5 rounded-xl text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition shadow-sm"
                 >
@@ -3082,13 +2865,12 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   </span>
                 </button>
               )}
-            <button type="button" className="w-full rounded-xl border border-neutral-200 py-2.5 text-sm font-semibold"
+              <button type="button" aria-label="Спросить о товаре" className="ask"
               onClick={() => {const product=activeProduct; setActiveProduct(null); void openConnect({id:product.id,name:product.name});}}>
-              Спросить о товаре
+                <MessageCircle size={22}/>
             </button>
             </div>
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* SERVICE BOOKING MODAL */}
@@ -3210,7 +2992,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       <button
                         key={opt.id}
                         type="button"
-                        onClick={() => setPaymentMethod(opt.id)}
+                        aria-pressed={selected} onClick={() => {feedback();setPaymentMethod(opt.id)}}
                         className={`w-full text-left p-3 rounded-xl border-2 transition flex items-center justify-between gap-3 ${
                           selected
                             ? "border-neutral-950 bg-neutral-50/70"
@@ -3330,50 +3112,22 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
       {/* CART & CHECKOUT MODAL */}
       {checkoutOpen && (
-        <div
-          onClick={() => setCheckoutOpen(false)}
-          className="fixed inset-0 bg-[#08090D]/45 backdrop-blur-[4px] z-40 flex items-end sm:items-center justify-center p-0 sm:p-4 animate-tiyin-fade-in"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg max-h-[92vh] rounded-t-[28px] sm:rounded-[28px] flex flex-col overflow-hidden shadow-tiyin-sheet animate-tiyin-sheet-up"
-          >
-            <div className="flex justify-center pt-2.5 pb-0.5 sm:hidden">
-              <span className="w-10 h-1 rounded-full bg-[#DCE0E8]" />
-            </div>
-            <div className="px-5 py-3.5 border-b border-[#F1F3F6] flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-full bg-[#E8F3FF] text-[#168BFF] flex items-center justify-center">
-                  <ShoppingCart className="w-4 h-4" />
-                </span>
-                <h2 className="text-[18px] font-extrabold tracking-[-0.02em] text-[#08090D]">Корзина и оформление</h2>
-              </div>
-              <button
-                onClick={() => setCheckoutOpen(false)}
-                className="w-9 h-9 rounded-full bg-[#F1F3F6] text-[#08090D] hover:bg-[#E6E9EF] flex items-center justify-center tiyin-press"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+        <Sheet title="Корзина и оформление" close={()=>setCheckoutOpen(false)} busy={submittingOrder}>
+          <h2 className="store-cart-title">Корзина</h2>
+            <div className="store-checkout flex-1 overflow-y-auto p-5 space-y-5">
               {cartItems.length === 0 ? (
                 <div className="text-center py-10 text-sm text-slate-500">
-                  Корзина пока пуста. Нажмите на значок корзины на карточке товара, чтобы
-                  добавить его.
+                  Корзина пока пуста. Добавьте товары из магазина.
                 </div>
               ) : (
                 <>
-                  <div className="bg-slate-50 rounded-2xl p-3.5 space-y-2.5">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                      Выбранные позиции
-                    </div>
+                  <div className="cart-summary">
                     {cartItems.map((i) => {
                       const prodObj = products.find((p) => p.id === i.productId);
                       return (
                         <div
                           key={i.productId}
-                          className="flex items-center justify-between gap-2 text-sm bg-white p-2.5 rounded-xl border border-slate-200/80"
+                          className="cart-line"
                         >
                           <div className="min-w-0">
                             <div className="font-medium text-neutral-950 truncate">
@@ -3389,7 +3143,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                           <div className="flex items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              onClick={() => removeFromCart(i.productId)}
+                              aria-label={"Уменьшить количество · "+i.name} onClick={() => removeFromCart(i.productId)}
                               className="w-8 h-8 rounded-full bg-[#F1F3F6] flex items-center justify-center text-[#08090D] tiyin-press"
                             >
                               <Minus className="w-3.5 h-3.5" />
@@ -3399,14 +3153,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
                             </span>
                             <button
                               type="button"
-                              onClick={() => prodObj && addToCart(prodObj)}
+                              aria-label={"Добавить ещё · "+i.name} onClick={() => prodObj && addToCart(prodObj)}
                               className="w-8 h-8 rounded-full bg-[#168BFF] text-white flex items-center justify-center shadow-sm tiyin-press"
                             >
                               <Plus className="w-3.5 h-3.5" />
                             </button>
                             <button
                               type="button"
-                              onClick={() => deleteFromCart(i.productId)}
+                              aria-label={"Удалить · "+i.name} onClick={() => {feedback("light"); deleteFromCart(i.productId)}}
                               className="p-1.5 text-slate-400 hover:text-red-600"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -3522,7 +3276,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       </div>
                       <input
                         type="checkbox"
-                        checked={useBonusInCart}
+                        aria-label="Использовать бонусы" checked={useBonusInCart}
                         onChange={(e) => setUseBonusInCart(e.target.checked)}
                         className="w-5 h-5 accent-emerald-600 shrink-0 cursor-pointer"
                       />
@@ -3534,14 +3288,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       <CreditCard className="w-3.5 h-3.5" />
                       Способ оплаты
                     </div>
-                    <div className="space-y-2">
+                    <div className="cart-options">
                       {paymentOptions.map((opt) => {
                         const selected = paymentMethod === opt.id;
                         return (
                           <button
                             key={opt.id}
                             type="button"
-                            onClick={() => setPaymentMethod(opt.id)}
+                            aria-pressed={selected} onClick={() => {feedback();setPaymentMethod(opt.id)}}
                             className={`w-full text-left p-3 rounded-xl border-2 transition flex items-center justify-between gap-3 ${
                               selected
                                 ? "border-neutral-950 bg-neutral-50/70"
@@ -3591,14 +3345,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       <Truck className="w-3.5 h-3.5" />
                       Получение / Доставка
                     </div>
-                    <div className="grid grid-cols-1 gap-2">
+                    <div className="cart-options">
                       {DELIVERY_OPTIONS.map((opt) => {
                         const selected = deliveryMethod === opt.id;
                         return (
                           <button
                             key={opt.id}
                             type="button"
-                            onClick={() => setDeliveryMethod(opt.id)}
+                            aria-pressed={selected} onClick={() => {feedback();setDeliveryMethod(opt.id)}}
                             className={`w-full text-left p-3 rounded-xl border-2 transition flex items-center justify-between gap-3 ${
                               selected
                                 ? "border-neutral-950 bg-neutral-50/70"
@@ -3666,7 +3420,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       <input
                         type="text"
                         placeholder="Адрес доставки (улица, дом, кв / подъезд)"
-                        value={deliveryAddress}
+                        aria-label="Адрес доставки" autoComplete="street-address" value={deliveryAddress}
                         onChange={(e) => setDeliveryAddress(e.target.value)}
                         className="w-full px-3.5 py-2.5 rounded-xl border-2 border-neutral-900 text-sm focus:outline-none"
                         required
@@ -3676,7 +3430,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     <input
                       type="text"
                       placeholder="Ваше имя"
-                      value={clientName}
+                      aria-label="Ваше имя" autoComplete="name" value={clientName}
                       onChange={(e) => setClientName(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
                       required
@@ -3685,7 +3439,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       <input
                         type="tel"
                         placeholder="Ваш телефон (+7 7XX XXX XX XX)"
-                        value={clientPhone}
+                        aria-label="Телефон" autoComplete="tel" value={clientPhone}
                         onChange={(e) => setClientPhone(e.target.value)}
                         className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900 ${
                           kaspiPhoneInvalid
@@ -3708,7 +3462,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     <input
                       type="text"
                       placeholder="Комментарий к заказу (время, пожелания)"
-                      value={comment}
+                      aria-label="Комментарий" autoComplete="off" value={comment}
                       onChange={(e) => setComment(e.target.value)}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
                     />
@@ -3735,7 +3489,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                     </label>
 
                     {orderError && (
-                      <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
+                      <div role="alert" id="checkout-alert" className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5">
                         {orderError}
                       </div>
                     )}
@@ -3748,13 +3502,13 @@ function BusinessStorefront({ slug }: { slug: string }) {
               <div className="p-4 border-t border-slate-200 bg-white shrink-0">
                 <button
                   type="submit"
-                  form="checkout-form"
+                  form="checkout-form" aria-busy={submittingOrder}
                   disabled={submittingOrder || kaspiPhoneInvalid || deliveryMinBlocked}
                   style={{ backgroundColor: brandColor }}
                   className="w-full py-3.5 rounded-xl text-white font-semibold text-sm hover:opacity-95 disabled:opacity-50 transition"
                 >
                   {submittingOrder
-                    ? "Переходим к оплате..."
+                    ? "Оформляем заказ…"
                     : paymentMethod === "Halyk ePay" || paymentMethod === "Freedom Pay"
                     ? `Оплатить онлайн (${formatKZT(checkoutGrandTotal)})`
                     : paymentMethod === "Kaspi Pay"
@@ -3763,8 +3517,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                 </button>
               </div>
             )}
-          </div>
-        </div>
+        </Sheet>
       )}
 
       {/* POST-ORDER PAYMENT, KASPI RECEIPT & LIVE TRACKING MODAL */}
