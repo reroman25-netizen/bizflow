@@ -184,3 +184,181 @@ test("A paid order keeps its business and original client without a phone merge"
   await awardCashbackForPaidOrder("order", "a");
   assert.ok(settled);
 });
+
+test("Manual bonus requests derive tenant from authorized owner and reject invalid actions", async () => {
+  let calls = [];
+  const { POST } = compile("app/api/dashboard/cashback/route.ts", {
+    "@/lib/supabaseAdmin": {
+      verifyBusinessOwnerRequest: async (auth) =>
+        auth === "Bearer owner"
+          ? {
+              ok: true,
+              business: { id: "a" },
+              admin: {
+                from() {
+                  return {
+                    select() {
+                      return this;
+                    },
+                    eq() {
+                      return this;
+                    },
+                    order() {
+                      return this;
+                    },
+                    limit() {
+                      return { data: [] };
+                    },
+                  };
+                },
+              },
+            }
+          : { ok: false },
+    },
+    "@/lib/cashback": {
+      adjustClientBonusManually: async (input) => {
+        calls.push(input);
+        return { ok: true, balanceAfter: 10 };
+      },
+    },
+  });
+  const run = (auth, body = {}) =>
+    POST(
+      new Request("https://example.test/api/dashboard/cashback", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + auth },
+        body: JSON.stringify({
+          businessId: "b",
+          clientId: "card",
+          amount: 10,
+          mode: "add",
+          action: "adjust_client",
+          requestId: "00000000-0000-4000-8000-000000000001",
+          ...body,
+        }),
+      }),
+    );
+  assert.equal((await run("buyer")).status, 401);
+  for (const body of [
+    { action: "wrong" },
+    { mode: "wrong" },
+    { requestId: "" },
+  ])
+    assert.equal((await run("owner", body)).status, 400);
+  assert.equal((await run("owner")).status, 200);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].businessId, "a");
+});
+test("Invoice debit accepts server identity only and never requests another spend for a replay", async () => {
+  let buyer = null,
+    sent,
+    posted = false;
+  const invoice = {
+    id: "invoice",
+    business_id: "shop",
+    client_id: "card",
+    order_id: "order",
+    code: "INV",
+    amount: 100,
+    bonus_spent: 0,
+  };
+  const admin = {
+    from(table) {
+      return {
+        select() {
+          return this;
+        },
+        eq() {
+          return this;
+        },
+        lt() {
+          return this;
+        },
+        limit() {
+          return { data: posted ? [{ client_id: "card" }] : [] };
+        },
+        maybeSingle() {
+          return {
+            data:
+              table === "business_invoices"
+                ? invoice
+                : { halyk_api_enabled: true },
+          };
+        },
+      };
+    },
+    rpc: async (name, args) => {
+      sent = args;
+      return { data: { orderId: "order" } };
+    },
+  };
+  const { POST } = compile("app/api/pay/[code]/route.ts", {
+    "@/lib/supabaseAdmin": { getSupabaseAdmin: () => admin },
+    "@/lib/deliveryPricing": {},
+    "@/lib/orderAccess": {
+      verifiedOrderBuyer: async () => buyer,
+      accessJson: (body, status) => Response.json(body, { status }),
+    },
+    "@/lib/cashback": {
+      ownsBonusAccount: async (biz, card, actor) =>
+        biz === "shop" && card === "card" && actor === "owner",
+    },
+  });
+  const run = () =>
+    POST(
+      new Request("https://example.test/api/pay/INV", {
+        method: "POST",
+        body: JSON.stringify({
+          useBonus: true,
+          provider: "halyk",
+          verified_buyer: "forged",
+          clientId: "wrong",
+        }),
+      }),
+      { params: Promise.resolve({ code: "INV" }) },
+    );
+  assert.equal((await run()).status, 403);
+  assert.equal(sent, undefined);
+  buyer = "owner";
+  assert.equal((await run()).status, 200);
+  assert.equal(sent.p_order.verified_buyer, "owner");
+  assert.equal(sent.p_client, "card");
+  assert.equal(sent.p_use_bonus, true);
+  buyer = null;
+  posted = true;
+  assert.equal((await run()).status, 200);
+  assert.equal(sent.p_use_bonus, false);
+  posted = false;
+  invoice.bonus_spent = 20;
+  assert.equal((await run()).status, 200);
+  assert.equal(sent.p_use_bonus, false);
+});
+test("Historical card lookup prefers verified ownership and rejects ambiguous own matches", async () => {
+  let rows = [{ id: "mine", phone: "+7 700 000 00 00" }];
+  const admin = {
+    from() {
+      return {
+        select() {
+          return this;
+        },
+        eq(k, v) {
+          if (k === "business_id") {
+            assert.equal(v, "a");
+            return this;
+          }
+          assert.equal(k, "user_id");
+          assert.equal(v, "u");
+          return { data: rows };
+        },
+      };
+    },
+  };
+  const { findClientByPhone } = compile("lib/cashback.ts", {
+    "@/lib/supabaseAdmin": { getSupabaseAdmin: () => admin },
+  });
+  const find = () =>
+    findClientByPhone({ businessId: "a", buyer: "u", rawPhone: "87000000000" });
+  assert.equal((await find()).id, "mine");
+  rows.push({ id: "other", phone: "+77000000000" });
+  assert.equal(await find(), null);
+});

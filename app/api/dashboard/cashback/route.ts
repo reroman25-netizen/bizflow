@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { verifyBusinessOwnerRequest } from "@/lib/supabaseAdmin";
 import {
   adjustClientBonusManually,
   awardCashbackForPaidOrder,
@@ -9,22 +9,8 @@ import {
 export const dynamic = "force-dynamic";
 
 async function getOwnedBusiness(req: NextRequest) {
-  const authHeader = req.headers.get("authorization") || "";
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!token) return null;
-
-  const admin = getSupabaseAdmin();
-  const { data: userRes, error: userErr } = await admin.auth.getUser(token);
-  if (userErr || !userRes.user) return null;
-
-  const { data: biz } = await admin
-    .from("businesses")
-    .select("*")
-    .eq("owner_id", userRes.user.id)
-    .maybeSingle();
-
-  if (!biz) return null;
-  return { admin, business: biz };
+  const owner = await verifyBusinessOwnerRequest(req.headers.get("authorization"));
+  return owner.ok ? owner : null;
 }
 
 export async function GET(req: NextRequest) {
@@ -134,7 +120,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const action = String(body?.action || "adjust_client").trim();
+    const action = String(body?.action || "").trim();
     const { admin, business } = owned;
 
     if (action === "award_order") {
@@ -149,6 +135,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, refunded });
     }
 
+    if (action !== "adjust_client" || !["add", "deduct"].includes(body?.mode)) {
+      return NextResponse.json({ error: "Неизвестная бонусная операция" }, { status: 400 });
+    }
     const clientId = String(body?.clientId || "").trim();
     const mode = body?.mode === "deduct" ? "deduct" : "add";
     const amount = Math.round(Number(body?.amount || 0));

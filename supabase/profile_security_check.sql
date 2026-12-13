@@ -3,7 +3,8 @@ select to_regnamespace('tiyin_profile_acl') is not null as applied,
  to_regnamespace('tiyin_profile_acl_restored') is not null as restored;
 select r,attname,has_column_privilege(r,'public.profiles',attname,'INSERT') as ins,
  has_column_privilege(r,'public.profiles',attname,'UPDATE') as upd,
- has_table_privilege(r,'public.profiles','DELETE,TRUNCATE') as destructive
+ has_table_privilege(r,'public.profiles','DELETE') as can_delete,
+ has_table_privilege(r,'public.profiles','TRUNCATE') as can_truncate
 from unnest(array['anon','authenticated','service_role']) r cross join pg_attribute
 where attrelid='public.profiles'::regclass and attnum>0 and not attisdropped order by 1,2;
 -- Metadata inventory only. Review definitions locally including dynamic SQL and indirect callers.

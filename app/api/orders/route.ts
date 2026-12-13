@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { ownsBonusAccount, findOrMergeClientByPhone, normalizeKzPhoneForCashback } from "@/lib/cashback";
+import { ownsBonusAccount, findClientByPhone, normalizeKzPhoneForCashback } from "@/lib/cashback";
 
 import { accessOrders, accessJson, activeSession, hashAccess, resolveOrderBusiness, sameOrigin, uuid, verifiedOrderBuyer } from "@/lib/orderAccess";
 
@@ -143,11 +143,11 @@ export async function POST(req: NextRequest) {
 
     const rawTotalBeforeBonus = itemsSubtotal + deliveryFee;
 
-    const existingClient = await findOrMergeClientByPhone({
+    const existingClient = await findClientByPhone({
+      buyer,
       businessId,
       rawPhone: normalizedPhone,
       createIfMissing: false,
-      readOnly: true,
     });
 
     const requested = Number(requestedBonusSpent || 0);
@@ -189,6 +189,7 @@ export async function POST(req: NextRequest) {
     }).single<{ id: string; created: boolean; client_id: string | null }>();
 
     if (orderErr || !createdOrder) {
+      if (orderErr?.code === "42501") return accessJson({error:"Не подтверждено право на списание."},403);
       return orderErr?.message === "Checkout request conflict"
         ? accessJson({ error: "Запрос оформления уже использован" }, 409)
         : accessJson({ error: "Не удалось создать заказ" }, 500);

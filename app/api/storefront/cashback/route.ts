@@ -2,7 +2,7 @@ import { accessJson, verifiedOrderBuyer } from "@/lib/orderAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
-  findOrMergeClientByPhone,
+  findClientByPhone,
   getEffectiveBonusBalance, ownsBonusAccount,
 } from "@/lib/cashback";
 
@@ -59,10 +59,11 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const client = await findOrMergeClientByPhone({
+    const client = await findClientByPhone({
+      buyer,
       businessId: biz.id,
       rawPhone,
-      createIfMissing: false, readOnly:true,
+      createIfMissing: false,
     });
 
     if (!client || !await ownsBonusAccount(biz.id,client.id,buyer)) {

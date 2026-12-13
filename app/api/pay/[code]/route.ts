@@ -2,7 +2,7 @@ import { accessJson, verifiedOrderBuyer } from "@/lib/orderAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { ownsBonusAccount, findOrMergeClientByPhone, getEffectiveBonusBalance } from "@/lib/cashback";
+import { ownsBonusAccount, findClientByPhone, getEffectiveBonusBalance } from "@/lib/cashback";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +61,7 @@ export async function GET(
       .from("orders")
       .select("id, payment_status, receipt_url, payment_provider, client_phone, delivery_method, delivery_fee, delivery_address")
       .eq("business_id", invoice.business_id)
+      .eq("source", "invoice")
       .eq("order_code", invoice.code)
       .maybeSingle();
 
@@ -146,30 +147,18 @@ export async function GET(
         bonus_expires_at?: string | null;
       } | null = null;
 
-      if (lookupPhone) {
-        clientRow = await findOrMergeClientByPhone({
-          businessId: invoice.business_id,
-          rawPhone: lookupPhone,
-          createIfMissing: false, readOnly:true,
+      if (invoice.client_id) {
+        const {data,error} = await admin.from("clients")
+          .select("id, bonus_balance, bonus_expires_at")
+          .eq("id", invoice.client_id).eq("business_id", invoice.business_id)
+          .eq("user_id", buyer).maybeSingle();
+        if (error) throw error;
+        clientRow = data;
+      } else if (lookupPhone) {
+        clientRow = await findClientByPhone({
+          businessId: invoice.business_id, buyer, rawPhone: lookupPhone,
+          createIfMissing: false,
         });
-      }
-      if (!clientRow && invoice.client_id) {
-        const { data: cById } = await admin
-          .from("clients")
-          .select("id, phone, bonus_balance, bonus_expires_at")
-          .eq("id", invoice.client_id)
-          .eq("business_id", invoice.business_id)
-          .maybeSingle();
-        if (cById?.phone) {
-          clientRow =
-            (await findOrMergeClientByPhone({
-              businessId: invoice.business_id,
-              rawPhone: cById.phone,
-              createIfMissing: false, readOnly:true,
-            })) || cById;
-        } else {
-          clientRow = cById;
-        }
       }
 
       if (clientRow && await ownsBonusAccount(invoice.business_id,clientRow.id,buyer)) {
@@ -375,26 +364,38 @@ export async function POST(
     const rawTotalBeforeBonus = baseAmount + deliveryFee;
     const formattedPhone = rawPhone ? normalizeKzPhone(rawPhone) : "";
     let clientId: string | null = invoice.client_id || null;
-    if (formattedPhone) {
-      const unified = await findOrMergeClientByPhone({
-        businessId: invoice.business_id, rawPhone: formattedPhone, createIfMissing: !useBonus, readOnly: true,
+    const buyer = useBonus ? await verifiedOrderBuyer(req) : null;
+    let alreadySpent = Number(invoice.bonus_spent || 0) > 0;
+    // A previous ledger entry can survive an interrupted legacy invoice update.
+    if (useBonus && !alreadySpent && invoice.order_id) {
+      const {data,error} = await admin.from("cashback_transactions")
+        .select("client_id").eq("order_id",invoice.order_id)
+        .eq("business_id",invoice.business_id).eq("type","spend").lt("amount",0).limit(1);
+      if (error) return accessJson({error:"Не удалось проверить списание."},503);
+      alreadySpent = Boolean(data?.length);
+    }
+    if (formattedPhone && !clientId && !alreadySpent) {
+      const unified = await findClientByPhone({
+        businessId: invoice.business_id, buyer, rawPhone: formattedPhone, createIfMissing: !useBonus,
         clientName: "Клиент (по счёту)", initialSpent: rawTotalBeforeBonus,
       });
       clientId = unified?.id ?? (useBonus ? null : clientId);
     }
-    if (useBonus && !await ownsBonusAccount(invoice.business_id, clientId, await verifiedOrderBuyer(req))) {
+    if (useBonus && !alreadySpent && !await ownsBonusAccount(invoice.business_id, clientId, buyer)) {
       return accessJson({error:"Для списания войдите в аккаунт владельца бонусов."},403);
     }
     const label = provider === "kaspi" ? "Kaspi Pay" : provider === "halyk" ? "Halyk ePay" : "Freedom Pay";
     const { data: prepared, error: prepareError } = await admin.rpc("prepare_invoice_bonus_order", {
-      p_business: invoice.business_id, p_invoice: invoice.id, p_client: clientId, p_use_bonus: useBonus,
+      p_business: invoice.business_id, p_invoice: invoice.id, p_client: clientId, p_use_bonus: useBonus && !alreadySpent,
       p_order: {
+        verified_buyer: buyer,
         client_name: "Счёт на оплату", client_phone: formattedPhone || invoice.client_phone || "Не указан",
         comment: String(invoice.comment || "").trim(), payment_method: label, payment_provider: provider,
         delivery_method: finalDeliveryMethod, delivery_fee: deliveryFee, delivery_address: cleanAddress,
       },
     });
     if (prepareError) {
+      if (prepareError.code === "42501") return accessJson({error:"Не подтверждено право на списание."},403);
       const paid = prepareError.message === "Счёт уже оплачен";
       return NextResponse.json({ error: paid ? prepareError.message : "Не удалось подготовить платёж" }, { status: paid ? 409 : 500 });
     }
