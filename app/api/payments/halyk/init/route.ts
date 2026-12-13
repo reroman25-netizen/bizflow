@@ -1,3 +1,4 @@
+import { claimAttempt, payableOrder } from "@/lib/paymentAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { decryptSecret } from "@/lib/secretCrypto";
@@ -9,7 +10,10 @@ function getBaseUrl(req: NextRequest): string {
   if (envUrl.startsWith("https://") || envUrl.startsWith("http://")) {
     return envUrl.replace(/\/+$/, "");
   }
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "tiyin.kz";
+  const host =
+    req.headers.get("x-forwarded-host") ||
+    req.headers.get("host") ||
+    "tiyin.kz";
   const proto = req.headers.get("x-forwarded-proto") || "https";
   return `${proto}://${host}`;
 }
@@ -23,22 +27,18 @@ export async function POST(req: NextRequest) {
     if (!orderId || !orderCode) {
       return NextResponse.json(
         { error: "Не указаны данные заказа для оплаты." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const admin = getSupabaseAdmin();
 
-    const { data: order, error: ordErr } = await admin
-      .from("orders")
-      .select("id, order_code, business_id, total_price, client_phone, payment_external_id")
-      .eq("id", orderId)
-      .eq("order_code", orderCode)
-      .maybeSingle();
-
-    if (ordErr || !order) {
-      return NextResponse.json({ error: "Заказ не найден." }, { status: 404 });
-    }
+    const order = await payableOrder(req, body, "halyk");
+    if (!order)
+      return NextResponse.json(
+        { error: "Заказ недоступен для оплаты. Обновите историю заказов." },
+        { status: 403 },
+      );
 
     const [bizRes, secRes] = await Promise.all([
       admin
@@ -48,7 +48,9 @@ export async function POST(req: NextRequest) {
         .maybeSingle(),
       admin
         .from("business_payment_secrets")
-        .select("halyk_client_id, halyk_client_secret, halyk_terminal_id, halyk_test_mode")
+        .select(
+          "halyk_client_id, halyk_client_secret, halyk_terminal_id, halyk_test_mode",
+        )
         .eq("business_id", order.business_id)
         .maybeSingle(),
     ]);
@@ -64,7 +66,7 @@ export async function POST(req: NextRequest) {
     ) {
       return NextResponse.json(
         { error: "Halyk ePay не настроен для этого магазина." },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -75,10 +77,17 @@ export async function POST(req: NextRequest) {
         : `${String(Date.now()).slice(-9)}${Math.floor(100 + Math.random() * 900)}`;
 
     if (numericInvoiceId !== order.payment_external_id) {
-      await admin
-        .from("orders")
-        .update({ payment_external_id: numericInvoiceId })
-        .eq("id", order.id);
+      if (
+        !(await claimAttempt(
+          order,
+          order.payment_external_id,
+          numericInvoiceId,
+        ))
+      )
+        return NextResponse.json(
+          { error: "Обновите статус оплаты заказа." },
+          { status: 409 },
+        );
     }
 
     const testMode = Boolean(secrets.halyk_test_mode);
@@ -97,24 +106,21 @@ export async function POST(req: NextRequest) {
       ? `${baseUrl}/pay/${encodeURIComponent(order.order_code.toUpperCase())}`
       : `${baseUrl}/${encodedSlug}`;
     const backLink = `${returnBase}?payment=success&order=${encodeURIComponent(
-      order.order_code
+      order.order_code,
     )}&provider=halyk`;
     const failureBackLink = `${returnBase}?payment=failed&order=${encodeURIComponent(
-      order.order_code
+      order.order_code,
     )}&provider=halyk`;
     const postLink = `${baseUrl}/api/payments/halyk/webhook?orderId=${encodeURIComponent(
-      order.id
+      order.id,
     )}`;
     const failurePostLink = `${baseUrl}/api/payments/halyk/webhook?orderId=${encodeURIComponent(
-      order.id
+      order.id,
     )}&failed=1`;
 
     const form = new URLSearchParams();
     form.set("grant_type", "client_credentials");
-    form.set(
-      "scope",
-      "payment"
-    );
+    form.set("scope", "payment");
     form.set("client_id", secrets.halyk_client_id);
     form.set("client_secret", decryptSecret(secrets.halyk_client_secret));
     form.set("invoiceID", numericInvoiceId);
@@ -140,7 +146,7 @@ export async function POST(req: NextRequest) {
             tokenJson?.message ||
             "Halyk ePay отклонил авторизацию. Проверьте Client ID, Client Secret и Terminal ID.",
         },
-        { status: 502 }
+        { status: 502 },
       );
     }
 
@@ -169,8 +175,13 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка инициализации Halyk ePay" },
-      { status: 500 }
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Ошибка инициализации Halyk ePay",
+      },
+      { status: 500 },
     );
   }
 }
