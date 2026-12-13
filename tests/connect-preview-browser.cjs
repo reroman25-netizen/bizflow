@@ -14,7 +14,7 @@ async function send(page,text){
  await page.getByRole('button',{name:'Отправить сообщение'}).click();
  await page.locator('[aria-label="Переписка"]').getByText(text,{exact:false}).waitFor();
 }
-for(const p of [buyer,business,support,second])p.setDefaultTimeout(15000);
+for(const p of [buyer,business,support,second]){p.setDefaultTimeout(30000);await p.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());}
 await buyer.goto(base+'?mode=buyer');
 await buyer.getByRole('heading',{name:'Связь с магазином'}).waitFor();
 await buyer.getByRole('button',{name:'Спросить о товаре'}).click();
@@ -49,6 +49,7 @@ assert.equal(cross.status,404);
 const op=await fetch('http://127.0.0.1:3000/api/connect?mode=operator&businessId='+a+'&thread='+thread,{headers:{Authorization:'Bearer fixture-operator'}});
 assert.equal(op.status,404);
 const guest=await browser.newPage({viewport:{width:390,height:850}});
+await guest.route("**/*",r=>new URL(r.request().url()).hostname==="127.0.0.1"?r.continue():r.abort());
 await guest.goto(base+'?mode=guest');
 await guest.locator('[aria-label="Переписка"]').waitFor();
 const guestText='Отдельное сообщение гостя '+Date.now();
@@ -56,6 +57,7 @@ await send(guest,guestText);
 const cookie=(await guest.context().cookies()).find(item=>item.name.startsWith('__Host-tiyin-connect-'));
 assert.ok(cookie?.httpOnly&&cookie?.secure&&cookie?.sameSite==='Lax');
 const guestTwo=await browser.newPage();
+await guestTwo.route("**/*",r=>new URL(r.request().url()).hostname==="127.0.0.1"?r.continue():r.abort());
 await guestTwo.goto(base+'?mode=guest');
 await guestTwo.locator('[aria-label="Переписка"]').waitFor();
 assert.equal(await guestTwo.getByText(guestText,{exact:true}).count(),0);

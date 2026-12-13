@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const { chromium } = require(
-  process.env.TIYIN_PLAYWRIGHT_MODULE || "playwright",
+  process.env.TIYIN_PLAYWRIGHT_MODULE || "playwright-core",
 );
 (async () => {
   const browser = await chromium.launch({
