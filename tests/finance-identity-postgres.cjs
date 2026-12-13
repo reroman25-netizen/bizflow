@@ -1,4 +1,6 @@
 // Standalone integration test. Only a disposable 15.8 cluster on a private local Unix socket.
+// Optional TIYIN_TEST_EDITOR=1 requires disposable logins supabase_admin and test_editor
+// inheriting postgres, plus test_parent granted to anon. Never provision these on a shared cluster.
 // Requires pg (test tooling only), anon/authenticated and service_role BYPASSRLS.
 const { Client } = require("pg");
 const { randomUUID } = require("node:crypto");
@@ -8,11 +10,11 @@ const host = process.env.TIYIN_TEST_SOCKET;
 assert.match(host || "", /^\/tmp\/[a-zA-Z0-9_-]+$/);
 const name = "tiyin_test_" + randomUUID().replaceAll("-", "");
 const connections = [];
-async function connect(database = name) {
+async function connect(database = name, user = "postgres") {
   const c = new Client({
     host,
     port: 5432,
-    user: "postgres",
+    user,
     database,
     ssl: false,
   });
@@ -27,7 +29,8 @@ async function connect(database = name) {
     "150008",
   );
   await root.query("create database " + name);
-  const db = await connect();
+  let db = await connect();
+  const original = db;
   const q = async (sql, args) => (await db.query(sql, args)).rows;
   const first = async (sql, args) => (await q(sql, args))[0];
   const ddl = read("tests/secure-order-access-postgres.sh")
@@ -44,9 +47,76 @@ async function connect(database = name) {
     "secure_order_access",
     "secure_order_outbox",
     "secure_bonus_ledger",
-    "profile_security",
   ])
     await q(read("supabase/" + file + ".sql"));
+  const acl = read("supabase/destructive_acl.sql");
+  const inspect = async () =>
+    (await db.query(read("supabase/destructive_acl_check.sql")))[1].rows;
+  const targets =
+    "businesses,clients,business_invoices,cashback_transactions,profiles";
+  for (const table of targets.split(","))
+    await q("alter table " + table + " enable row level security");
+  await q(
+    "grant delete,truncate on " +
+      targets +
+      " to anon,authenticated,service_role; grant truncate on profiles to public",
+  );
+  const aclBefore = await inspect();
+  assert.equal(aclBefore.length, 14);
+  assert.ok(aclBefore.some((r) => r.via_public));
+  if (process.env.TIYIN_TEST_EDITOR) {
+    await q("grant delete on profiles to test_parent");
+    await assert.rejects(q(acl), /Residual destructive privilege/);
+    await q("rollback");
+    assert.ok(
+      (await inspect()).some(
+        (r) => r.relname === "businesses" && r.anon_effective,
+      ),
+    );
+    await q("revoke delete on profiles from test_parent");
+    db = await connect(name, "supabase_admin");
+  }
+  const editor = db;
+  await q("revoke truncate on profiles from service_role");
+  await assert.rejects(q(acl), /Server privilege change/);
+  await q("rollback");
+  await q("grant truncate on profiles to service_role");
+  await q(acl);
+  const after = await inspect();
+  assert.equal(after.length, 14);
+  after.forEach((r, i) => {
+    assert.equal(r.service_effective, aclBefore[i].service_effective);
+    assert.ok(
+      !r.anon_effective &&
+        !r.authenticated_effective &&
+        !r.via_public &&
+        !r.reachable.length,
+    );
+  });
+  db = original;
+  await q(
+    "begin; insert into businesses(id) values ('00000000-0000-0000-0000-000000000999'); set local role service_role",
+  );
+  assert.equal(
+    (
+      await db.query(
+        "delete from businesses where id='00000000-0000-0000-0000-000000000999'",
+      )
+    ).rowCount,
+    1,
+  );
+  await q("rollback");
+  db = editor;
+  await q(read("supabase/profile_security.sql"));
+  if (process.env.TIYIN_TEST_EDITOR) {
+    db = await connect(name, "test_editor");
+    await assert.rejects(
+      q(read("supabase/finance_identity.sql")),
+      /Finance release gate failed/,
+    );
+    await q("rollback");
+    db = editor;
+  }
   async function check(stage) {
     const res = await db.query(read("supabase/finance_identity_check.sql"));
     assert.equal(res[1].rows.length, 5);
@@ -54,6 +124,9 @@ async function connect(database = name) {
       assert.ok(
         row[stage] &&
           row.owner_ok &&
+          row.function_owner === "postgres" &&
+          row.session_role ===
+            (process.env.TIYIN_TEST_EDITOR ? "supabase_admin" : "postgres") &&
           row.definer &&
           row.path_ok &&
           row.acl_ok &&
@@ -75,6 +148,7 @@ async function connect(database = name) {
   await q(read("supabase/profile_security_check.sql"));
   await q(read("supabase/consumer_v1.sql"));
   await q(read("supabase/telegram_identity_check.sql"));
+  db = original;
   console.log("PASS PostgreSQL 15.8, ordered migrations and function hashes");
   const [a, b] = (await q("select id from businesses order by id")).map(
     (r) => r.id,

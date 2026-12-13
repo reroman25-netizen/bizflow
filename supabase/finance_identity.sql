@@ -3,6 +3,7 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL search_path=pg_catalog;
+CREATE TEMP TABLE tiyin_rpc_guard (id oid PRIMARY KEY, acl aclitem[], expected text) ON COMMIT DROP;
 DO $gate$
 DECLARE f record;
 BEGIN
@@ -14,7 +15,13 @@ BEGIN
  ('public.settle_order_bonus(uuid,uuid,text,uuid)','0cc0f26a8669604a40d1e9313f7561bae3bdf036ef8240b24d3bca4e9a020335','15ac178b6af9280c044f3183c32908a570fd06a482f7e87ef9cd4d6496373491')
  ) v(sig,baseline,hardened) LOOP
   IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=to_regprocedure(f.sig)
-   AND p.prosecdef AND p.proowner=current_user::regrole AND p.prolang=(select oid from pg_language where lanname='plpgsql')
+   AND p.prosecdef AND (p.proowner='postgres'::regrole
+   AND current_user IN ('postgres','supabase_admin')
+   AND session_user IN ('postgres','supabase_admin')
+   AND pg_has_role(current_user,p.proowner,'USAGE')
+   AND pg_has_role(session_user,p.proowner,'USAGE')
+   AND has_schema_privilege(current_user,'public','CREATE')
+   AND has_database_privilege(current_user,current_database(),'TEMP')) AND p.prolang=(select oid from pg_language where lanname='plpgsql')
    AND p.proconfig=ARRAY['search_path=""']
    AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=f.baseline
    AND has_function_privilege('service_role',p.oid,'EXECUTE')
@@ -24,6 +31,7 @@ BEGIN
       where a.grantee not in (p.proowner,'service_role'::regrole::oid))
    AND (SELECT count(*) FROM pg_proc q WHERE q.pronamespace=p.pronamespace AND q.proname=p.proname)=1)
   THEN RAISE EXCEPTION 'Finance release gate failed for %',f.sig; END IF;
+  INSERT INTO pg_temp.tiyin_rpc_guard SELECT oid,proacl,f.hardened FROM pg_proc WHERE oid=to_regprocedure(f.sig);
  END LOOP;
 END $gate$;
 CREATE OR REPLACE FUNCTION public.create_order_with_access(
@@ -306,5 +314,13 @@ BEGIN
   RETURN jsonb_build_object('awarded',earned,'welcomeAwarded',welcome);
 END;
 $$;
+DO $verify$
+BEGIN
+ IF (SELECT count(*) FROM pg_temp.tiyin_rpc_guard g JOIN pg_proc p ON p.oid=g.id
+     WHERE p.proowner='postgres'::regrole AND p.proacl IS NOT DISTINCT FROM g.acl
+       AND p.prosecdef AND p.proconfig=ARRAY['search_path=""']
+       AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=g.expected) <> 5
+ THEN RAISE EXCEPTION 'Finance postcondition failed'; END IF;
+END $verify$;
 NOTIFY pgrst,'reload schema';
 COMMIT;

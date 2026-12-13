@@ -9,7 +9,15 @@ WITH expected(sig,baseline,hardened) AS (VALUES
 )
 SELECT sig,encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=baseline AS matches_before,
  encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=hardened AS matches_after,
- p.prosecdef AS definer,p.proowner=current_user::regrole AS owner_ok,
+ pg_get_userbyid(p.proowner) AS function_owner,current_user AS current_role_name,
+ session_user AS session_role,pg_has_role(current_user,p.proowner,'USAGE') AS owner_role_access,
+ p.prosecdef AS definer,(p.proowner='postgres'::regrole
+   AND current_user IN ('postgres','supabase_admin')
+   AND session_user IN ('postgres','supabase_admin')
+   AND pg_has_role(current_user,p.proowner,'USAGE')
+   AND pg_has_role(session_user,p.proowner,'USAGE')
+   AND has_schema_privilege(current_user,'public','CREATE')
+   AND has_database_privilege(current_user,current_database(),'TEMP')) AS owner_ok,
  p.proconfig=ARRAY['search_path=""'] AS path_ok,
  (SELECT count(*) FROM pg_proc q WHERE q.pronamespace=p.pronamespace AND q.proname=p.proname) AS variants,
  has_function_privilege('service_role',p.oid,'EXECUTE') AS service_exec,
