@@ -166,64 +166,19 @@ async function attachTelegramToUser(
   targetUserId: string,
   tgUser: VerifiedTelegramUser
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
-  // Проверяем, не привязан ли этот Telegram к другому аккаунту
-  const { data: conflict } = await admin
+  // The unique Telegram index arbitrates concurrent links. Never merge identities here.
+  const { data: linked, error } = await admin
     .from("profiles")
-    .select("id, email")
-    .eq("telegram_id", tgUser.id)
-    .neq("id", targetUserId)
+    .update({ telegram_id: tgUser.id, telegram_username: tgUser.username })
+    .eq("id", targetUserId)
+    .or(`telegram_id.is.null,telegram_id.eq.${tgUser.id}`)
+    .select("id")
     .maybeSingle();
-
-  if (conflict) {
-    const isSyntheticTgAccount =
-      typeof conflict.email === "string" &&
-      conflict.email.startsWith("tg_") &&
-      conflict.email.endsWith("@telegram.tiyin.kz");
-
-    let canAutoMerge = false;
-    if (isSyntheticTgAccount) {
-      const { data: conflictBiz } = await admin
-        .from("businesses")
-        .select("id")
-        .eq("owner_id", conflict.id)
-        .maybeSingle();
-
-      if (!conflictBiz) {
-        canAutoMerge = true;
-      }
-    }
-
-    if (!canAutoMerge) {
-      return {
-        ok: false,
-        status: 409,
-        error: "Этот Telegram уже привязан к другому аккаунту TIYIN Space.",
-      };
-    }
-
-    // Освобождаем telegram_id и удаляем пустой технический дубль
-    await admin
-      .from("profiles")
-      .update({ telegram_id: null, telegram_username: null })
-      .eq("id", conflict.id);
-
-    await admin.from("profiles").delete().eq("id", conflict.id);
-    await admin.auth.admin.deleteUser(conflict.id);
-  }
-
-  const { error: profErr } = await admin
-    .from("profiles")
-    .update({
-      telegram_id: tgUser.id,
-      telegram_username: tgUser.username,
-    })
-    .eq("id", targetUserId);
-
-  if (profErr) {
+  if (error || !linked) {
     return {
       ok: false,
-      status: 500,
-      error: "Не удалось сохранить привязку Telegram в профиле.",
+      status: 409,
+      error: "Проверьте текущую привязку Telegram в профиле TIYIN.",
     };
   }
 
@@ -302,6 +257,7 @@ export async function POST(req: NextRequest) {
     }
 
     const tgUser = verified.user;
+    if (!/^[0-9]{1,20}$/.test(tgUser.id)) return NextResponse.json({ error: "Некорректный Telegram ID" }, {status:401});
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
@@ -316,7 +272,7 @@ export async function POST(req: NextRequest) {
       }
 
       const { data: userRes, error: userErr } = await admin.auth.getUser(accessToken);
-      if (userErr || !userRes.user) {
+      if (userErr || !userRes.user || userRes.user.is_anonymous) {
         return NextResponse.json({ error: "Сессия недействительна." }, { status: 401 });
       }
 
@@ -338,11 +294,17 @@ export async function POST(req: NextRequest) {
 
     // MODE C: ПРИВЯЗКА ПО 6-ЗНАЧНОМУ КОДУ ИЛИ DEEP LINK (startapp) + СРАЗУ ВХОД
     if (action === "link_by_code") {
+      if (Math.abs(Date.now() / 1000 - Number(mode === "webapp" ? new URLSearchParams(String(body.initData)).get("auth_date") : body.widgetData?.auth_date)) > 300) {
+        return NextResponse.json({error: "Откройте Telegram заново."}, {status:401});
+      }
       const rawStartParam = String(body.startParam || "").trim();
       const rawCode = String(body.code || "").trim();
 
       let targetUserId: string | null = null;
       if (rawStartParam) {
+        if (mode !== "webapp" || new URLSearchParams(String(body.initData)).get("start_param") !== rawStartParam) {
+          return NextResponse.json({ error: "Откройте ссылку в Telegram." }, { status: 400 });
+        }
         targetUserId = verifySignedStartParam(rawStartParam);
       } else if (rawCode) {
         targetUserId = consumeSixDigitLinkCode(rawCode);
@@ -373,7 +335,7 @@ export async function POST(req: NextRequest) {
         .eq("id", targetUserId)
         .maybeSingle();
 
-      const targetEmail = authUserData?.user?.email || profData?.email || "";
+      const targetEmail = authUserData?.user?.email || "";
       if (!targetEmail) {
         return NextResponse.json(
           { error: "Не удалось найти email привязанного аккаунта." },
@@ -386,7 +348,7 @@ export async function POST(req: NextRequest) {
         email: targetEmail,
       });
 
-      if (linkErr || !linkData?.properties?.hashed_token) {
+      if (linkErr || linkData?.user?.id !== targetUserId || !linkData?.properties?.hashed_token) {
         return NextResponse.json(
           { error: linkErr?.message || "Не удалось создать сессию входа." },
           { status: 500 }
@@ -404,53 +366,14 @@ export async function POST(req: NextRequest) {
     }
 
     // MODE B: ВХОД ИЛИ РЕГИСТРАЦИЯ ЧЕРЕЗ TELEGRAM
-    let { data: existingProfile } = await admin
+    const { data: existingProfile, error: profileError } = await admin
       .from("profiles")
       .select("id, email, role, full_name")
       .eq("telegram_id", tgUser.id)
       .maybeSingle();
 
-    // Если в profiles ещё нет telegram_id, проверяем, не привязан ли он уже в business_channels (уведомления)
-    if (!existingProfile) {
-      const { data: chMatches } = await admin
-        .from("business_channels")
-        .select("business_id")
-        .eq("owner_telegram_chat_id", tgUser.id)
-        .limit(2);
-
-      if (chMatches && chMatches.length === 1 && chMatches[0].business_id) {
-        const { data: matchedBiz } = await admin
-          .from("businesses")
-          .select("owner_id")
-          .eq("id", chMatches[0].business_id)
-          .maybeSingle();
-
-        if (matchedBiz?.owner_id) {
-          const { data: ownerProf } = await admin
-            .from("profiles")
-            .select("id, email, role, full_name, telegram_id")
-            .eq("id", matchedBiz.owner_id)
-            .maybeSingle();
-
-          if (ownerProf && !ownerProf.telegram_id) {
-            await admin
-              .from("profiles")
-              .update({
-                telegram_id: tgUser.id,
-                telegram_username: tgUser.username,
-              })
-              .eq("id", ownerProf.id);
-
-            existingProfile = {
-              id: ownerProf.id,
-              email: ownerProf.email,
-              role: ownerProf.role,
-              full_name: ownerProf.full_name,
-            };
-          }
-        }
-      }
-    }
+    // Notification channel ownership is not an authentication factor.
+    if (profileError) return NextResponse.json({ error: "Не удалось проверить профиль." }, { status: 503 });
 
     // Если Telegram ещё не привязан и запрошен безопасный режим без молчаливого создания дубля
     if (!existingProfile && !allowCreate) {
@@ -464,7 +387,7 @@ export async function POST(req: NextRequest) {
     }
 
     let targetUserId = existingProfile?.id || "";
-    let targetEmail = existingProfile?.email || "";
+    let targetEmail = "";
     let targetRole: string = existingProfile?.role || roleMode;
 
     if (targetUserId) {
@@ -495,28 +418,12 @@ export async function POST(req: NextRequest) {
         },
       });
 
-      if (createErr) {
-        const { data: fallbackLink, error: fallbackErr } =
-          await admin.auth.admin.generateLink({
-            type: "magiclink",
-            email: syntheticEmail,
-          });
-
-        if (fallbackErr || !fallbackLink?.user) {
-          return NextResponse.json(
-            { error: createErr.message || "Не удалось создать аккаунт." },
-            { status: 500 }
-          );
-        }
-
-        targetUserId = fallbackLink.user.id;
-        targetEmail = syntheticEmail;
-      } else if (created.user) {
-        targetUserId = created.user.id;
-        targetEmail = created.user.email || syntheticEmail;
+      if (createErr || !created.user) {
+        return NextResponse.json({error:"Не удалось создать профиль. Войдите через существующий аккаунт."}, {status:409});
       }
-
-      await admin.from("profiles").upsert({
+      targetUserId = created.user.id;
+      targetEmail = created.user.email || syntheticEmail;
+      const { error: writeError } = await admin.from("profiles").upsert({
         id: targetUserId,
         email: targetEmail,
         full_name: tgUser.fullName,
@@ -525,6 +432,7 @@ export async function POST(req: NextRequest) {
         telegram_username: tgUser.username,
       });
 
+      if (writeError) return NextResponse.json({ error: "Не удалось сохранить профиль." }, { status: 409 });
       targetRole = roleMode;
     }
 
@@ -556,13 +464,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    if (!targetEmail) return NextResponse.json({error:"Нет подтверждённого аккаунта."}, {status:403});
     // Генерируем одноразовый magiclink-токен, чтобы браузер получил полноценную сессию Supabase
     const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
       type: "magiclink",
       email: targetEmail,
     });
 
-    if (linkErr || !linkData?.properties?.hashed_token) {
+    if (linkErr || linkData?.user?.id !== targetUserId || !linkData?.properties?.hashed_token) {
       return NextResponse.json(
         { error: linkErr?.message || "Не удалось создать сессию входа." },
         { status: 500 }

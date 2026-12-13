@@ -98,7 +98,7 @@ async function run(){
       end $$;
       begin;
       insert into tiyin_app.catalog values ('${A}','${owner}',true,now());
-      insert into tiyin_app.claims values ('${operator}','${A}','expired',now()-interval '1 second');
+      insert into tiyin_app.claims values ('${operator}','${A}','${owner}','expired',now()-interval '1 second');
       set local role service_role;
       do $$ begin
         if public.consumer_v1('${owner}','confirm','${A}','40000000-0000-4000-8000-000000000001','expired') is not null

@@ -26,6 +26,10 @@ async function call(actor, payload, status = 200) {
   );
   await call("owner", { op: "publish", published: true });
   const op = "operator";
+  const withdrawn = await call(op, { op: "issue" });
+  await call("owner", { op: "publish", published: false });
+  await call("owner", { op: "publish", published: true });
+  await call("owner", { op: "confirm", client, code: withdrawn.code }, 409);
   const old = await call(op, { op: "issue" });
   const { code } = await call(op, { op: "issue" });
   await call("owner", { op: "confirm", client, code: old.code }, 409);

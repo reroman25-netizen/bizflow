@@ -13,7 +13,7 @@ create table tiyin_app.catalog (
 create table tiyin_app.claims (
  actor uuid references auth.users on delete cascade,
  shop uuid references public.businesses(id) on delete cascade,
- digest text not null unique, expires timestamptz not null,
+ proprietor uuid not null, digest text not null unique, expires timestamptz not null,
  primary key(actor,shop)
 );
 create table tiyin_app.links (
@@ -71,17 +71,19 @@ begin
  select owner_id into proprietor_id from public.businesses where id=shop_id and is_active for share;
  if proprietor_id is null then return null; end if;
  if op='issue' then
-  if not exists(select from tiyin_app.catalog where shop=shop_id and proprietor=proprietor_id and published)
+  perform 1 from tiyin_app.catalog where shop=shop_id and proprietor=proprietor_id and published for share;
+  if not found
     or exists(select from public.clients where business_id=shop_id and user_id=uid)
     then return null; end if;
-  insert into tiyin_app.claims values(uid,shop_id,hash_code,now()+interval '5 minutes')
-    on conflict(actor,shop) do update set digest=excluded.digest,expires=excluded.expires;
+  insert into tiyin_app.claims values(uid,shop_id,proprietor_id,hash_code,now()+interval '5 minutes')
+    on conflict(actor,shop) do update set proprietor=excluded.proprietor,digest=excluded.digest,expires=excluded.expires;
   return jsonb_build_object('ok',true);
  end if;
  if proprietor_id<>uid then return null; end if;
  if op='publish' then
   insert into tiyin_app.catalog values(shop_id,uid,payload::boolean,now())
     on conflict(shop) do update set proprietor=uid,published=excluded.published,changed=now();
+  if not payload::boolean then delete from tiyin_app.claims where shop=shop_id; end if;
  end if;
  if op in ('status','publish') then
   return jsonb_build_object('published',exists(select from tiyin_app.catalog where shop=shop_id and proprietor=uid and published),
@@ -92,9 +94,11 @@ begin
   return jsonb_build_object('linked',false);
  end if;
  if op='confirm' then
+  perform 1 from tiyin_app.catalog where shop=shop_id and proprietor=uid and published for share;
+  if not found then return null; end if;
   perform 1 from public.clients where business_id=shop_id and id=customer and user_id is null for update;
   if not found then return null; end if;
-  delete from tiyin_app.claims where shop=shop_id and digest=hash_code and expires>clock_timestamp() returning actor into who;
+  delete from tiyin_app.claims where shop=shop_id and proprietor=uid and digest=hash_code and expires>clock_timestamp() returning actor into who;
   if who is null or exists(select from public.clients where business_id=shop_id and user_id=who) then return null; end if;
   insert into tiyin_app.links(client,shop,actor,proprietor) values(customer,shop_id,who,uid) on conflict do nothing;
   if found then return jsonb_build_object('linked',true); end if;

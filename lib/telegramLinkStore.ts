@@ -17,11 +17,13 @@ function getStore(): Map<string, LinkCodeEntry> {
 }
 
 function getSigningSecret(): string {
-  return (
+  const secret = (
     process.env.SUPABASE_SERVICE_ROLE_KEY ||
     process.env.TELEGRAM_AUTH_BOT_TOKEN ||
-    "tiyin-link-secret"
+    ""
   ).trim();
+  if (!secret) throw new Error("Telegram signing unavailable");
+  return secret;
 }
 
 function pruneExpired(store: Map<string, LinkCodeEntry>) {
@@ -120,8 +122,8 @@ export function verifySignedStartParam(startParam: string): string | null {
   try {
     const raw = String(startParam || "").trim();
     if (!raw.startsWith("L_")) return null;
-    const parts = raw.split("_");
-    if (parts.length !== 3) return null;
+    const parts = /^L_([A-Za-z0-9_-]{27})_([A-Za-z0-9_-]{16})$/.exec(raw);
+    if (!parts) return null;
 
     const payloadB64 = parts[1];
     const sig = parts[2];

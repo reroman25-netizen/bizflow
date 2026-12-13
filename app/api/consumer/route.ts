@@ -26,7 +26,7 @@ export async function GET(req: NextRequest) {
     const user = auth?.startsWith("Bearer ")
       ? (await db.auth.getUser(auth.slice(7))).data.user
       : null;
-    if (auth !== null && !user)
+    if (auth !== null && (!user || user.is_anonymous))
       return accessJson({ error: "Войдите повторно" }, 401);
     let listed = ids(process.env.TIYIN_CATALOG_BUSINESS_IDS);
     const mine = new Set<string>();

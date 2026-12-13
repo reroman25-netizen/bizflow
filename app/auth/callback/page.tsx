@@ -38,12 +38,13 @@ function AuthCallbackHandler() {
         }
 
         // Проверяем/создаём профиль
-        const { data: existingProf } = await supabase
+        const { data: existingProf, error: readError } = await supabase
           .from("profiles")
           .select("id, role, full_name")
           .eq("id", user.id)
           .maybeSingle();
 
+        if (readError) throw readError;
         const metaName =
           (user.user_metadata?.full_name as string | undefined) ||
           (user.user_metadata?.name as string | undefined) ||
@@ -52,12 +53,13 @@ function AuthCallbackHandler() {
         let finalRole = existingProf?.role || roleMode;
 
         if (!existingProf) {
-          await supabase.from("profiles").upsert({
+          const { error: createError } = await supabase.from("profiles").insert({
             id: user.id,
             email: user.email || "",
             full_name: metaName,
             role: roleMode,
           });
+          if (createError) throw createError;
           finalRole = roleMode;
         } else if (!existingProf.full_name && metaName) {
           await supabase
