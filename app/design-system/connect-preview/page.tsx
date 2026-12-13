@@ -2,14 +2,15 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import ConnectWorkspace from "./ConnectWorkspace";
 
-export default function ConnectPreview({ searchParams }: { searchParams: { mode?: string; tenant?: string } }) {
+export default async function ConnectPreview({ searchParams }: { searchParams: Promise<{ mode?: string; tenant?: string }> }) {
   if (process.env.NODE_ENV !== "development") notFound();
   if (process.env.TIYIN_CONNECT_FIXTURE !== "1" || process.env.NEXT_PUBLIC_SUPABASE_URL !== "http://127.0.0.1:3221") {
     return <ConnectWorkspace />;
   }
-  const guest=searchParams.mode === "guest";
-  const mode = guest ? "buyer" : searchParams.mode === "buyer" || searchParams.mode === "operator" ? searchParams.mode : "business";
-  const second = searchParams.tenant === "second" && mode === "business";
+  const query = await searchParams;
+  const guest=query.mode === "guest";
+  const mode = guest ? "buyer" : query.mode === "buyer" || query.mode === "operator" ? query.mode : "business";
+  const second = query.tenant === "second" && mode === "business";
   const businessId = second ? "10000000-0000-4000-8000-000000000002" : "10000000-0000-4000-8000-000000000001";
   const accessToken = guest ? undefined : mode === "buyer" ? "fixture-buyer" : mode === "operator" ? "fixture-operator" : second ? "fixture-owner-b" : "fixture-owner";
   return <div className="tiyin-business min-h-screen p-4 md:p-8">

@@ -3,6 +3,6 @@ import { respondWithStorefrontManifest } from "@/lib/storefrontPwaServer";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_req: NextRequest, { params }: { params: { slug: string } }) {
-  return respondWithStorefrontManifest(params.slug);
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
+  return respondWithStorefrontManifest((await params).slug);
 }

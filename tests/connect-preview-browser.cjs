@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict');
-const {chromium}=require(process.env.TIYIN_PLAYWRIGHT_MODULE || 'playwright');
+const {chromium}=require(process.env.TIYIN_PLAYWRIGHT_MODULE || 'playwright-core');
 (async()=>{
 const browser=await chromium.launch({executablePath:process.env.TIYIN_CHROMIUM || '/usr/bin/chromium',args:['--no-sandbox']});
 try{

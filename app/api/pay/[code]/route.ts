@@ -26,7 +26,7 @@ function isValidOptionalPhone(raw: string): boolean {
 
 export async function GET(
   req: NextRequest,
-  { params }: { params: Promise<{ code: string }> | { code: string } }
+  { params }: { params: Promise<{ code: string }> }
 ) {
   try {
     const resolved = await Promise.resolve(params);
@@ -269,7 +269,7 @@ export async function GET(
 
 export async function POST(
   req: NextRequest,
-  { params }: { params: Promise<{ code: string }> | { code: string } }
+  { params }: { params: Promise<{ code: string }> }
 ) {
   try {
     const resolved = await Promise.resolve(params);

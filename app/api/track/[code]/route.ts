@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { accessJson, accessOrders, resolveOrderBusiness, sameOrigin, uuid } from "@/lib/orderAccess";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
-type Context = { params: { code: string } };
+type Context = { params: Promise<{ code: string }> };
 
 async function authorized(req: NextRequest, id: string, action: "track" | "rate") {
   if (!uuid.test(id)) return null;
@@ -14,7 +14,7 @@ async function authorized(req: NextRequest, id: string, action: "track" | "rate"
 
 export async function GET(req: NextRequest, { params }: Context) {
   try {
-    const access = await authorized(req, params.code, "track");
+    const access = await authorized(req, (await params).code, "track");
     if (!access) return accessJson({ ok: false, error: "Заказ недоступен. Откройте витрину или обратитесь в магазин." }, 404);
     const { business, order } = access;
     const admin = getSupabaseAdmin();
@@ -60,7 +60,7 @@ export async function GET(req: NextRequest, { params }: Context) {
 export async function POST(req: NextRequest, { params }: Context) {
   if (!sameOrigin(req)) return accessJson({ ok: false }, 403);
   try {
-    const access = await authorized(req, params.code, "rate");
+    const access = await authorized(req, (await params).code, "rate");
     if (!access) return accessJson({ ok: false }, 404);
     const admin = getSupabaseAdmin();
     const { data: delivery, error: deliveryError } = await admin.from("deliveries").select("status,delivered_at")

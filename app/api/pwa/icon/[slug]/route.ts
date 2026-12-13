@@ -67,9 +67,9 @@ function renderFallback(store: StorefrontPwa, size: number) {
   );
 }
 
-export async function GET(req: NextRequest, { params }: { params: { slug: string } }) {
+export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
-    const store = await getStorefrontPwa(params.slug);
+    const store = await getStorefrontPwa((await params).slug);
     if (!store) return new NextResponse(null, { status: 404, headers: noCache });
     const requested = Number(req.nextUrl.searchParams.get("size"));
     const size = requested === 180 || requested === 192 ? requested : 512;

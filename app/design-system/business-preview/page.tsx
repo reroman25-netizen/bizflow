@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Dashboard from "@/app/dashboard/Dashboard";
 import type { BusinessPreviewData } from "@/app/dashboard/Dashboard";
 
-export default function BusinessPreview({ searchParams }: { searchParams: { state?: string } }) {
+export default async function BusinessPreview({ searchParams }: { searchParams: Promise<{ state?: string }> }) {
   if (process.env.NODE_ENV !== "development") notFound();
   const business = {
     id: "demo-business", owner_id: "demo-owner", slug: "tamyr-demo", name: "Tamyr Studio",
@@ -32,7 +32,7 @@ export default function BusinessPreview({ searchParams }: { searchParams: { stat
     links: [{ id: "demo-link", label: "Instagram", code: "demo-instagram", created_at: new Date().toISOString() }],
     totalVisits: 54, directCount: 13, qrCount: 9, customCounts: { "demo-instagram": 32 },
   };
-  const creating = searchParams.state === "create";
+  const creating = (await searchParams).state === "create";
   return <Dashboard key={creating ? "create" : "business"} preview={{ business: creating ? null : business, orders, traffic, products: [product], clients: orders.map(order => ({
     id: order.id, business_id: business.id, name: order.client_name, phone: order.client_phone,
     orders_count: 1, total_spent: order.total_price, last_order_at: order.created_at,

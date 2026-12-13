@@ -64,8 +64,8 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
   const [quote, setQuote] = useState("");
   const [attachment, setAttachment] = useState("");
   const [recording,setRecording] = useState(false);
-  const recorder=useRef<MediaRecorder>();
-  const recordingTimer=useRef<ReturnType<typeof setTimeout>>();
+  const recorder=useRef<MediaRecorder | undefined>(undefined);
+  const recordingTimer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(()=>()=>{clearTimeout(recordingTimer.current);const current=recorder.current;
     if(current){current.onstop=null;if(current.state!=="inactive")current.stop();current.stream.getTracks().forEach(track=>track.stop());}
   },[]);
@@ -95,7 +95,7 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
   const [campaignImage,setCampaignImage] = useState<File>();
   const [savedCampaignImage,setSavedCampaignImage] = useState("");
   const [editingDraft,setEditingDraft] = useState<Campaign>();
-  const uploadedCampaign=useRef<{file:File;url:string}>();
+  const uploadedCampaign=useRef<{file:File;url:string} | undefined>(undefined);
   const [campaignProduct,setCampaignProduct] = useState("");
   const [stats,setStats] = useState<Record<string,number>>({});
   const [quickReplies,setQuickReplies] = useState<{id:string;body:string}[]>([]);
@@ -110,10 +110,10 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
   const mounted=useRef(false);
   const microphonePending=useRef(false);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const openingThread=useRef<Promise<{id:string}>>();
+  const openingThread=useRef<Promise<{id:string}> | undefined>(undefined);
   const draftOperation = useRef("");
-  const draftFile = useRef<{ file: File; id: string }>();
-  const campaignOperation = useRef<{key:string;id:string}>();
+  const draftFile = useRef<{ file: File; id: string } | undefined>(undefined);
+  const campaignOperation = useRef<{key:string;id:string} | undefined>(undefined);
   const [replyId,setReplyId] = useState<number>();
   const sequence = useRef(5);
   const selected = threads.find(item => item.id === active) ?? searchThreads?.find(item=>item.id===active) ?? threads[0] ?? {id:"",name:"Диалог не выбран",initials:"·",snippet:"",time:"",tone:"gray",unread:0};

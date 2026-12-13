@@ -13,8 +13,8 @@ async function readStorefrontPwa(slug: string) {
   }
 }
 
-export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
-  const store = await readStorefrontPwa(params.slug);
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const store = await readStorefrontPwa((await params).slug);
   if (!store) {
     return { title: "Онлайн-витрина", applicationName: null, manifest: null, appleWebApp: null };
   }
@@ -40,9 +40,9 @@ export async function generateMetadata({ params }: { params: { slug: string } })
 
 export default async function BusinessStorefrontLayout({ children, params }: {
   children: React.ReactNode;
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  const store = await readStorefrontPwa(params.slug);
+  const store = await readStorefrontPwa((await params).slug);
   return store?.enabled
     ? <StorefrontPwaWorker key={store.id} scope={store.scope}>{children}</StorefrontPwaWorker>
     : <>{children}</>;

@@ -29,7 +29,7 @@ export function Sheet({
     time: number;
     last: number;
     id: number;
-  }>();
+  } | undefined>(undefined);
   const latest = useRef({ close, busy });
   latest.current = { close, busy };
   function paint(y: number) {
