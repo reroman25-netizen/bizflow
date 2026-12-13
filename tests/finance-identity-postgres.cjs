@@ -137,7 +137,51 @@ async function connect(database = name, user = "postgres") {
       );
   }
   await check("matches_before");
-  await q(read("supabase/finance_identity.sql"));
+  const migration = read("supabase/finance_identity.sql").replaceAll(
+    "\r\n",
+    "\n",
+  );
+  const snapshot = () =>
+    q(`select oid,proname,proowner,proacl::text,prosecdef,proconfig
+    from pg_proc where pronamespace='public'::regnamespace and proname in
+    ('adjust_client_bonus','create_order_with_access','merge_bonus_clients',
+    'prepare_invoice_bonus_order','settle_order_bonus') order by oid`);
+  const initial = await snapshot();
+  assert.equal(initial.length, 5);
+  for (const row of initial)
+    assert.equal(row.proacl, "{postgres=X/postgres,service_role=X/postgres}");
+  // A single extra space in a stored body must still fail. Also simulate DDL
+  // changing permissions and function settings before the verification pass.
+  const altered = migration
+    .replace(
+      "DECLARE candidate public.clients",
+      "DECLARE  candidate public.clients",
+    )
+    .replace(
+      "  END IF;\n END LOOP;\nEND $finance$",
+      `   GRANT EXECUTE ON FUNCTION public.merge_bonus_clients(uuid,text) TO anon;
+   ALTER FUNCTION public.merge_bonus_clients(uuid,text) SECURITY INVOKER;
+   ALTER FUNCTION public.merge_bonus_clients(uuid,text) SET search_path=public;
+  END IF;
+ END LOOP;
+END $finance$`,
+    );
+  assert.notEqual(altered, migration);
+  await assert.rejects(
+    q(altered),
+    /after.*merge_bonus_clients.*SECURITY DEFINER.*search_path.*anon has EXECUTE.*ACL expected=.*prosrc SHA256 expected=/,
+  );
+  await q("rollback");
+  assert.deepEqual(await snapshot(), initial);
+  await check("matches_before");
+  // Exercise the exact same postconditions with either editor line ending.
+  await q(migration.replace(/COMMIT;\s*$/, "ROLLBACK;"));
+  await check("matches_before");
+  await q(migration.replaceAll("\n", "\r\n"));
+  assert.deepEqual(await snapshot(), initial);
+  console.log(
+    "PASS LF, CRLF, OID/ACL/owner/config preservation and rollback on drift",
+  );
   await check("matches_after");
   await assert.rejects(
     q(read("supabase/finance_identity.sql")),
