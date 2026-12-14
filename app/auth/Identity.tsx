@@ -1,4 +1,5 @@
 "use client";
+import { serviceClient, startOAuth } from "@/lib/identityOAuth";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
@@ -445,6 +446,19 @@ export default function Identity({ security = false }: { security?: boolean }) {
             {step === "home" && (
               <>
                 <p className="id-caption">Один аккаунт для покупок и бизнеса</p>
+                {serviceClient() && !mini && (
+                  <button
+                    className="ui-primary w-full mb-3"
+                    disabled={busy}
+                    onClick={() =>
+                      startOAuth(target).catch(() =>
+                        message("Не удалось начать единый вход."),
+                      )
+                    }
+                  >
+                    Войти через id.tiyin.kz
+                  </button>
+                )}
                 <div className="id-list">
                   {row(<Send />, "Продолжить через Telegram", () =>
                     go("telegram"),

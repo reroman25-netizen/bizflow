@@ -38,7 +38,7 @@ function initTelegramApp() {
 
 export function TelegramMiniAppInit() {
   useEffect(() => {
-    if (typeof window === "undefined" || location.pathname === "/auth/callback" ||
+    if (typeof window === "undefined" || ["/auth/callback", "/auth/sso", "/auth/consent"].includes(location.pathname) ||
       process.env.NEXT_PUBLIC_SUPABASE_URL === "https://identity.invalid") return;
 
     // 1. Блокируем случайный щипок (pinch-zoom) на iOS Safari / PWA / Telegram WebView

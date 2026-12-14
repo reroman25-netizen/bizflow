@@ -10,6 +10,7 @@ const services = [
   "/delivery",
   "/admin",
   "/auth/security",
+  "/auth/consent",
 ];
 export function safeTarget(value: string | null) {
   if (value && services.includes(value)) return value;
@@ -19,6 +20,8 @@ export function safeTarget(value: string | null) {
 }
 export function destination(host: string, params: URLSearchParams) {
   const shop = safeTarget(params.get("returnTo"));
+  if (shop === "/auth/consent")
+    return host === "id.tiyin.kz" ? shop : "/";
   if (shop === "/auth/security") return shop;
   if (shop?.endsWith("?tiyin=orders")) return shop;
   if (isConsumerLogin(host, params.get("from"))) return "/consumer/home";

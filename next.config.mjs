@@ -4,7 +4,13 @@ const nextConfig = {
     return [{source:"/",has:[{type:"host",value:"id[.]tiyin[.]kz"}],destination:"/auth",permanent:false},{source:"/",has:[{type:"host",value:"app[.]tiyin[.]kz"}],destination:"/consumer/home",permanent:false}];
   },
   async headers() {
-    return [{source:"/auth/:path*",headers:[{key:"Cache-Control",value:"private, no-store"},{key:"Referrer-Policy",value:"no-referrer"}]},{
+    return [{
+      source: "/auth/:flow(consent|sso)",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline'" },
+        { key: "X-Frame-Options", value: "DENY" },
+      ],
+    },{source:"/auth/:path*",headers:[{key:"Cache-Control",value:"private, no-store"},{key:"Referrer-Policy",value:"no-referrer"}]},{
       source: "/design-system/business-preview/:path*",
       headers: [
         { key: "Content-Security-Policy", value: "connect-src 'none'; form-action 'none'; worker-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'" },
