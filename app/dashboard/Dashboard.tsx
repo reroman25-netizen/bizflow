@@ -28,7 +28,6 @@ import {
   Copy,
   Check,
   LogOut,
-  Lock,
   Mail,
   KeyRound,
   Save,
@@ -182,7 +181,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [loading, setLoading] = useState(!preview);
   const [userId, setUserId] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string>("");
-  const [accessDenied, setAccessDenied] = useState(false);
   const [linkedTelegramId, setLinkedTelegramId] = useState<string | null>(null);
   const [linkedTelegramUsername, setLinkedTelegramUsername] = useState<string>("");
   const [userEmail, setUserEmail] = useState<string>("");
@@ -376,12 +374,18 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
   const loadBusinessData = useCallback(async (uid: string) => {
     const supabase = getSupabaseClient();
-    const { data: biz } = await supabase
+    const { data: biz, error: lookupError } = await supabase
       .from("businesses")
       .select("*")
       .eq("owner_id", uid)
       .maybeSingle();
 
+    if (lookupError) {
+      setLoading(false);
+      setUserId(null);
+      setCreateError("Не удалось проверить доступ к кабинету. Обновите страницу.");
+      return;
+    }
     if (!biz) {
       setBusiness(null);
       setLoading(false);
@@ -529,7 +533,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
       const { data: verifiedUserData, error: verifiedUserErr } =
         await supabase.auth.getUser();
 
-      if (verifiedUserErr || !verifiedUserData.user) {
+      if (verifiedUserErr || !verifiedUserData.user || verifiedUserData.user.is_anonymous || verifiedUserData.user.id !== session.user.id) {
         await supabase.auth.signOut();
         router.replace("/auth?mode=business&tab=login");
         return;
@@ -539,19 +543,13 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
       const { data: prof } = await supabase
         .from("profiles")
-        .select("role, telegram_id, telegram_username")
+        .select("telegram_id, telegram_username")
         .eq("id", user.id)
         .maybeSingle();
 
       if (prof?.telegram_id) {
         setLinkedTelegramId(String(prof.telegram_id));
         setLinkedTelegramUsername(String(prof.telegram_username || ""));
-      }
-
-      if (prof && prof.role === "client") {
-        setAccessDenied(true);
-        setLoading(false);
-        return;
       }
 
       setUserId(user.id);
@@ -1788,37 +1786,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
   if (loading) {
     return <Loading label="Загрузка кабинета…" />;
-  }
-
-  if (accessDenied) {
-    return (
-      <div className="tiyin-business tb-page-center">
-        <div className="tb-panel tb-content max-w-md w-full text-center space-y-4">
-          <Lock className="w-10 h-10 text-slate-400 mx-auto" />
-          <h1 className="text-xl font-bold text-neutral-950">
-            Доступ только для владельцев бизнеса
-          </h1>
-          <p className="text-sm text-slate-500">
-            Вы вошли как клиент. Чтобы создать платформу своего бизнеса, выйдите
-            и зарегистрируйтесь во вкладке «Я бизнес».
-          </p>
-          <div className="flex gap-2 justify-center pt-2">
-            <Link
-              href="/"
-              className="px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-700"
-            >
-              На главную
-            </Link>
-            <button
-              onClick={handleLogout}
-              className="px-4 py-2.5 rounded-xl bg-neutral-950 text-white text-sm font-medium"
-            >
-              Выйти
-            </button>
-          </div>
-        </div>
-      </div>
-    );
   }
 
   if (!business) {

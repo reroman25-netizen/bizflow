@@ -50,7 +50,7 @@ const DEFAULT_BOT_USERNAME = (
 export function TelegramAuthButton({
   roleMode = "business",
   action = "login",
-  allowCreate = true,
+  allowCreate = false,
   accessToken,
   label,
   onSuccess,

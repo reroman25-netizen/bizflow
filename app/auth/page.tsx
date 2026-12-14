@@ -1,5 +1,6 @@
 "use client";
 
+import { identityDestination, isConsumerLogin } from "@/lib/identityDestination";
 import { consumerGoogle, consumerTelegram } from "@/lib/consumerProviders";
 import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -35,28 +36,7 @@ interface TelegramWebAppExtended {
   };
 }
 
-async function tryAutoLinkTelegramWebApp(accessToken: string) {
-  try {
-    if (typeof window === "undefined") return;
-    const tg = (window as unknown as TelegramWebAppExtended).Telegram;
-    const initData = tg?.WebApp?.initData || "";
-    if (!initData) return;
-    await fetch("/api/auth/telegram", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${accessToken}`,
-      },
-      body: JSON.stringify({
-        mode: "webapp",
-        action: "link",
-        initData,
-      }),
-    });
-  } catch {
-    // ignore background link errors
-  }
-}
+const registrationNotice = "Если требуется подтверждение, мы отправим письмо. Если у вас уже есть TIYIN ID, войдите с ним.";
 
 function GoogleIcon() {
   return (
@@ -81,14 +61,14 @@ function GoogleIcon() {
   );
 }
 
-function AuthForm() {
+function AuthForm({ consumer }: { consumer: boolean }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const initialMode = searchParams.get("mode") === "client" ? "client" : "business";
-  const initialTab = searchParams.get("tab") === "login" ? "login" : "register";
+  const initialMode = consumer || searchParams.get("mode") === "client" ? "client" : "business";
+  const initialTab = searchParams.get("tab") === "register" ? "register" : consumer || searchParams.get("tab") === "login" ? "login" : "register";
 
   const [roleMode, setRoleMode] = useState<"business" | "client">(initialMode);
-  const consumer = roleMode === "client" && searchParams.get("from") === "consumer";
+  const destination = identityDestination(consumer, roleMode);
   const [authTab, setAuthTab] = useState<"register" | "login">(initialTab);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -109,7 +89,7 @@ function AuthForm() {
   const [showCodeInput, setShowCodeInput] = useState(false);
   const [linkCode, setLinkCode] = useState("");
 
-  const completeSessionFromTokenHash = async (tokenHash: string, role?: string) => {
+  const completeSessionFromTokenHash = async (tokenHash: string) => {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.auth.verifyOtp({
       token_hash: tokenHash,
@@ -117,7 +97,7 @@ function AuthForm() {
     });
 
     if (error || !data.session) {
-      setErrorMsg(error?.message || "Не удалось создать сессию входа.");
+      setErrorMsg("Не удалось завершить вход. Повторите попытку.");
       return;
     }
 
@@ -133,11 +113,7 @@ function AuthForm() {
       }
     }
 
-    if (role === "client") {
-      router.push("/");
-    } else {
-      router.push("/dashboard");
-    }
+    router.replace(destination);
   };
 
   useEffect(() => {
@@ -176,7 +152,7 @@ function AuthForm() {
             setErrorMsg(json.error || "Ссылка привязки устарела. Получите новую в Настройках.");
             return;
           }
-          await completeSessionFromTokenHash(json.token_hash, json.role);
+          await completeSessionFromTokenHash(json.token_hash);
         } catch {
           setInfoMsg("");
           setErrorMsg("Ошибка соединения при привязке Telegram.");
@@ -205,7 +181,7 @@ function AuthForm() {
         },
       });
       if (error) {
-        setErrorMsg(error.message || "Не удалось запустить вход через Google.");
+        setErrorMsg("Не удалось запустить вход через Google.");
         setGoogleLoading(false);
       }
     } catch {
@@ -237,7 +213,7 @@ function AuthForm() {
 
     setLoading(true);
     try {
-      await completeSessionFromTokenHash(result.token_hash, result.role);
+      await completeSessionFromTokenHash(result.token_hash);
     } catch {
       setErrorMsg("Ошибка соединения при входе через Telegram.");
     } finally {
@@ -268,7 +244,7 @@ function AuthForm() {
         setErrorMsg(json.error || "Не удалось создать аккаунт через Telegram.");
         return;
       }
-      await completeSessionFromTokenHash(json.token_hash, json.role);
+      await completeSessionFromTokenHash(json.token_hash);
     } catch {
       setErrorMsg("Ошибка соединения с сервером.");
     } finally {
@@ -304,7 +280,7 @@ function AuthForm() {
         setErrorMsg(json.error || "Неверный или устаревший код.");
         return;
       }
-      await completeSessionFromTokenHash(json.token_hash, json.role);
+      await completeSessionFromTokenHash(json.token_hash);
     } catch {
       setErrorMsg("Ошибка соединения с сервером.");
     } finally {
@@ -332,11 +308,18 @@ function AuthForm() {
         const { data, error } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          ...(consumer ? { options: { data: { full_name: fullName.trim() }, emailRedirectTo: window.location.origin + "/auth/callback?role=client&from=consumer" } } : {}),
+          options: {
+            data: { full_name: fullName.trim() },
+            emailRedirectTo: window.location.origin + "/auth/callback?role=" + roleMode + (consumer ? "&from=consumer" : ""),
+          },
         });
 
         if (error) {
-          setErrorMsg(error.message);
+          if (["user_already_exists", "email_exists"].includes(error.code || "") || error.message === "User already registered") {
+            setInfoMsg(registrationNotice);
+          } else {
+            setErrorMsg("Не удалось завершить регистрацию. Проверьте адрес и пароль или попробуйте позже.");
+          }
           setLoading(false);
           return;
         }
@@ -352,15 +335,12 @@ function AuthForm() {
         }
 
         if (!data.session) {
-          setInfoMsg(
-            "Аккаунт создан! Подтвердите почту по ссылке в письме, затем войдите."
-          );
+          setInfoMsg(registrationNotice);
           setLoading(false);
           return;
         }
 
-        if (!consumer) await tryAutoLinkTelegramWebApp(data.session.access_token);
-        router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
+        router.replace(destination);
         return;
       }
 
@@ -377,14 +357,10 @@ function AuthForm() {
 
       const user = data.user;
       if (user) {
-        if (data.session?.access_token) {
-          if (!consumer) await tryAutoLinkTelegramWebApp(data.session.access_token);
-        }
-        if (consumer) { router.replace("/consumer/home"); return; }
-        const checkRes = await fetch("/api/admin/check", {
+        const checkRes = consumer ? null : await fetch("/api/admin/check", {
           headers: { Authorization: `Bearer ${data.session.access_token}` },
         });
-        if (checkRes.ok) {
+        if (checkRes?.ok) {
           const checkJson = await checkRes.json();
           if (checkJson.isAdmin) {
             router.push("/admin");
@@ -392,12 +368,13 @@ function AuthForm() {
           }
         }
 
-        const { data: prof } = await supabase
+        const { data: prof, error: profileError } = await supabase
           .from("profiles")
-          .select("role")
+          .select("id")
           .eq("id", user.id)
           .maybeSingle();
 
+        if (profileError) throw profileError;
         if (!prof) {
           const { error: createError } = await supabase.from("profiles").insert({
             id: user.id,
@@ -405,15 +382,8 @@ function AuthForm() {
             role: roleMode,
           });
           if (createError && createError.code !== "23505") throw createError;
-          router.push(consumer ? "/consumer/home" : roleMode === "business" ? "/dashboard" : "/");
-          return;
         }
-
-        if (prof.role === "business" || prof.role === "admin") {
-          router.push("/dashboard");
-        } else {
-          router.push("/");
-        }
+        router.replace(destination);
       }
     } catch {
       setErrorMsg("Ошибка соединения с сервером.");
@@ -449,7 +419,7 @@ function AuthForm() {
                 <p className="text-xs sm:text-sm text-slate-500 mt-1">
                   Этот Telegram{" "}
                   {pendingTgChoice.username ? `(@${pendingTgChoice.username}) ` : ""}
-                  ещё не привязан к кабинету TIYIN OS. Выберите, как продолжить:
+                  ещё не привязан к TIYIN ID. Если аккаунт уже есть, войдите привычным способом и привяжите Telegram в настройках.
                 </p>
               </div>
 
@@ -461,7 +431,7 @@ function AuthForm() {
               >
                 <UserPlus className="w-4 h-4" />
                 <span>
-                  {loading ? "Создаём кабинет..." : "Создать новый кабинет"}
+                  {loading ? "Создаём кабинет..." : "Создать новый TIYIN ID"}
                 </span>
               </button>
 
@@ -529,7 +499,7 @@ function AuthForm() {
             </div>
           ) : (
             <>
-              <div className="ui-segments grid grid-cols-2 mb-5">
+              {!consumer && <div className="ui-segments grid grid-cols-2 mb-5">
                 <button
                   type="button"
                   aria-pressed={roleMode === "business"} onClick={() => setRoleMode("business")}
@@ -554,17 +524,17 @@ function AuthForm() {
                   <User className="w-4 h-4" />
                   Я клиент
                 </button>
-              </div>
+              </div>}
 
               <h1 className="ui-title mb-2">
-                {authTab === "register"
+                {consumer ? (authTab === "login" ? "Вход в TIYIN ID" : "Создать TIYIN ID") : authTab === "register"
                   ? roleMode === "business"
                     ? "Создать витрину"
                     : "Регистрация клиента"
                   : "Вход в TIYIN OS"}
               </h1>
               <p className="text-sm text-slate-600 mb-4">
-                {roleMode === "client" ? "Оформлять заказы можно и без аккаунта." :
+                {consumer ? "Для покупок и управления бизнесом подходит один аккаунт." : roleMode === "client" ? "Оформлять заказы можно и без аккаунта." :
                   authTab === "register" ? "3 месяца бесплатно · 0% комиссии с продаж" : "Войдите в кабинет бизнеса"}
               </p>
               {roleMode === "business" && authTab === "register" && (
@@ -702,6 +672,7 @@ function AuthForm() {
                     <button
                       type="button"
                       onClick={() => {
+                        setInfoMsg("");
                         setAuthTab("login");
                         setErrorMsg("");
                       }}
@@ -716,6 +687,7 @@ function AuthForm() {
                     <button
                       type="button"
                       onClick={() => {
+                        setInfoMsg("");
                         setAuthTab("register");
                         setErrorMsg("");
                       }}
@@ -746,6 +718,15 @@ function AuthForm() {
   );
 }
 
+function AuthEntry() {
+  const params = useSearchParams();
+  const [host, setHost] = useState<string | null>(null);
+  useEffect(() => setHost(window.location.hostname), []);
+  if (host === null) return null;
+  const consumer = isConsumerLogin(host, params.get("from"));
+  return <AuthForm key={String(consumer)} consumer={consumer} />;
+}
+
 export default function AuthPage() {
   return (
     <Suspense
@@ -755,7 +736,7 @@ export default function AuthPage() {
         </div>
       }
     >
-      <AuthForm />
+      <AuthEntry />
     </Suspense>
   );
 }

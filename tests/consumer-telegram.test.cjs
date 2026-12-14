@@ -50,7 +50,8 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
         },
         maybeSingle() {
           return {
-            data: known && table === "profiles" ? { id, role: "client" } : null,
+            data:
+              known && table === "profiles" ? { id, role: "business" } : null,
           };
         },
       };
@@ -95,8 +96,13 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
     401,
   );
   assert.equal((await (await run({})).json()).needs_choice, true);
+  assert.equal(
+    (await (await run({ allowCreate: undefined })).json()).needs_choice,
+    true,
+  );
   assert.equal((await run({ action: "link" })).status, 409);
   known = true;
+  assert.equal((await (await run({})).json()).role, "business");
   assert.equal((await (await run({})).json()).token_hash, "test");
   subject = "other";
   assert.equal((await run({})).status, 500);

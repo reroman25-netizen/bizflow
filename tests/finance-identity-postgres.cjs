@@ -150,7 +150,7 @@ async function connect(database = name, user = "postgres") {
   await q(read("supabase/telegram_identity_check.sql"));
   db = original;
   console.log("PASS PostgreSQL 15.8, ordered migrations and function hashes");
-  const [a, b] = (await q("select id from businesses order by id")).map(
+  const [a] = (await q("select id from businesses order by id")).map(
     (r) => r.id,
   );
   const [u, v, card, other, invoice, session] = Array.from({ length: 6 }, () =>
@@ -158,6 +158,32 @@ async function connect(database = name, user = "postgres") {
   );
   const token = session.replaceAll("-", "").repeat(2);
   await q("insert into auth.users(id) values($1),($2)", [u, v]);
+  // Model the production ownership policies on the isolated fixture.
+  const b = randomUUID();
+  await q("insert into profiles(id,role) values ($1,'client')", [u]);
+  await q(`grant insert, update on businesses to authenticated;
+    create policy add_own on businesses for insert with check (auth.uid() = owner_id);
+    create policy view_shop on businesses for select using (is_active or auth.uid() = owner_id);
+    create policy edit_own on businesses for update using (auth.uid() = owner_id)
+      with check (auth.uid() = owner_id)`);
+  await q("begin; set local role authenticated");
+  await q("select set_config('request.jwt.claim.sub',$1,true)", [u]);
+  await q("insert into businesses(id,owner_id) values($1,$2)", [b, u]);
+  assert.equal(
+    (
+      await q(
+        "update businesses set is_active=false where id=$1 returning id",
+        [a],
+      )
+    ).length,
+    0,
+  );
+  await q("commit");
+  assert.equal(
+    (await first("select role from profiles where id=$1", [u])).role,
+    "client",
+  );
+  console.log("PASS client creates B with existing UUID, cannot edit A");
   await q(
     "update businesses set cashback_enabled=true,cashback_expire_days=10 where id=$1",
     [a],
@@ -335,6 +361,11 @@ async function connect(database = name, user = "postgres") {
     settle(y, paid.id, "award", card),
   ]);
   assert.equal(await balance(), before + 5);
+  assert.equal(
+    (await first("select owner_id from businesses where id=$1", [b])).owner_id,
+    u,
+  );
+  console.log("PASS owner of B buys and earns cashback at A");
   const old = randomUUID();
   await q(
     "insert into orders(id,business_id,payment_status,total_price,order_code) values($1,$2,'paid',100,'OLD')",

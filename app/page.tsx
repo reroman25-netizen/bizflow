@@ -17,7 +17,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { getSupabaseClient, isSupabaseConfigured } from "@/lib/supabaseClient";
-import { Business, Profile } from "@/lib/types";
+import { Business } from "@/lib/types";
 import { KZ_CITIES, ALL_CITIES_LABEL } from "@/lib/cities";
 import { BrandLogo } from "@/components/BrandLogo";
 import { PhoneDemo } from "@/components/PhoneDemo";
@@ -36,7 +36,6 @@ export default function HomePage() {
   const [hasSearched, setHasSearched] = useState(false);
 
   const [userEmail, setUserEmail] = useState<string | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
@@ -65,17 +64,8 @@ export default function HomePage() {
     const loadSession = async () => {
       const { data } = await supabase.auth.getSession();
       const user = data.session?.user;
-      if (user) {
+      if (user && !user.is_anonymous) {
         setUserEmail(user.email || null);
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("*")
-          .eq("id", user.id)
-          .maybeSingle();
-        if (prof) {
-          setProfile(prof as Profile);
-          if (prof.role === "admin") setIsAdmin(true);
-        }
         if (data.session?.access_token) {
           const res = await fetch("/api/admin/check", {
             headers: { Authorization: `Bearer ${data.session.access_token}` },
@@ -140,7 +130,6 @@ export default function HomePage() {
     const supabase = getSupabaseClient();
     await supabase.auth.signOut();
     setUserEmail(null);
-    setProfile(null);
     setIsAdmin(false);
   };
 
@@ -174,7 +163,6 @@ export default function HomePage() {
 
             {userEmail ? (
               <>
-                {(profile?.role === "business" || isAdmin) && (
                   <Link
                     href="/dashboard"
                     className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-[#08090D] text-white text-xs sm:text-sm font-semibold hover:bg-[#1A1C24] tiyin-press shadow-tiyin-card"
@@ -183,7 +171,6 @@ export default function HomePage() {
                     <span className="hidden sm:inline">Мой кабинет</span>
                     <span className="sm:hidden">Кабинет</span>
                   </Link>
-                )}
                 <button
                   onClick={handleSignOut}
                   className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-full border border-[#E9ECF1] bg-white text-[#4E5564] text-xs sm:text-sm font-medium hover:bg-[#F1F3F6] tiyin-press"
@@ -400,7 +387,7 @@ export default function HomePage() {
           </div>
           <Link
             href={
-              userEmail && (profile?.role === "business" || isAdmin)
+              userEmail
                 ? "/dashboard"
                 : "/auth?mode=business&tab=register"
             }

@@ -245,7 +245,7 @@ export async function POST(req: NextRequest) {
         : "login";
     const roleMode: "business" | "client" =
       body.roleMode === "client" ? "client" : "business";
-    const allowCreate: boolean = body.allowCreate !== false;
+    const allowCreate: boolean = body.allowCreate === true;
 
     const verified =
       mode === "webapp"
@@ -350,7 +350,7 @@ export async function POST(req: NextRequest) {
 
       if (linkErr || linkData?.user?.id !== targetUserId || !linkData?.properties?.hashed_token) {
         return NextResponse.json(
-          { error: linkErr?.message || "Не удалось создать сессию входа." },
+          { error: "Не удалось создать сессию входа." },
           { status: 500 }
         );
       }
@@ -473,7 +473,7 @@ export async function POST(req: NextRequest) {
 
     if (linkErr || linkData?.user?.id !== targetUserId || !linkData?.properties?.hashed_token) {
       return NextResponse.json(
-        { error: linkErr?.message || "Не удалось создать сессию входа." },
+        { error: "Не удалось создать сессию входа." },
         { status: 500 }
       );
     }
@@ -487,7 +487,7 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Ошибка авторизации Telegram" },
+      { error: "Не удалось войти через Telegram." },
       { status: 500 }
     );
   }

@@ -1,4 +1,5 @@
 "use client";
+import { identityDestination, isConsumerLogin } from "@/lib/identityDestination";
 import { Loading } from "@/components/ui/Loading";
 
 import { useEffect, useState, Suspense } from "react";
@@ -14,11 +15,14 @@ function AuthCallbackHandler() {
     const finishOAuth = async () => {
       try {
         const supabase = getSupabaseClient();
-        const roleMode = searchParams.get("role") === "client" ? "client" : "business";
+        const consumer = isConsumerLogin(window.location.hostname, searchParams.get("from"));
+        if (searchParams.has("error") || new URLSearchParams(location.hash.slice(1)).has("error")) throw new Error();
+        const roleMode = consumer || searchParams.get("role") === "client" ? "client" : "business";
         const code = searchParams.get("code");
 
         if (code) {
-          await supabase.auth.exchangeCodeForSession(code);
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) throw error;
         }
 
         // Ждём немного, если Supabase разбирает hash-токен
@@ -32,15 +36,15 @@ function AuthCallbackHandler() {
         const session = data.session;
         const user = session?.user;
 
-        if (!session || !user) {
-          setErrorMsg("Не удалось завершить вход через Google. Попробуйте ещё раз.");
+        if (!session || !user || user.is_anonymous) {
+          setErrorMsg("Не удалось завершить вход в TIYIN ID. Попробуйте ещё раз.");
           return;
         }
 
         // Проверяем/создаём профиль
         const { data: existingProf, error: readError } = await supabase
           .from("profiles")
-          .select("id, role, full_name")
+          .select("id, full_name")
           .eq("id", user.id)
           .maybeSingle();
 
@@ -50,7 +54,6 @@ function AuthCallbackHandler() {
           (user.user_metadata?.name as string | undefined) ||
           "";
 
-        let finalRole = existingProf?.role || roleMode;
 
         if (!existingProf) {
           const { error: createError } = await supabase.from("profiles").insert({
@@ -59,8 +62,7 @@ function AuthCallbackHandler() {
             full_name: metaName,
             role: roleMode,
           });
-          if (createError) throw createError;
-          finalRole = roleMode;
+          if (createError && createError.code !== "23505") throw createError;
         } else if (!existingProf.full_name && metaName) {
           await supabase
             .from("profiles")
@@ -68,7 +70,7 @@ function AuthCallbackHandler() {
             .eq("id", user.id);
         }
 
-        if (roleMode === "client" && searchParams.get("from") === "consumer") { router.replace("/consumer/home"); return; }
+        if (consumer) { router.replace("/consumer/home"); return; }
         const checkRes = await fetch("/api/admin/check", {
           headers: { Authorization: `Bearer ${session.access_token}` },
         });
@@ -80,13 +82,9 @@ function AuthCallbackHandler() {
           }
         }
 
-        if (finalRole === "client") {
-          router.replace("/");
-        } else {
-          router.replace("/dashboard");
-        }
+        router.replace(identityDestination(consumer, roleMode));
       } catch {
-        setErrorMsg("Ошибка соединения при завершении входа через Google.");
+        setErrorMsg("Не удалось завершить вход в TIYIN ID. Повторите попытку.");
       }
     };
 
@@ -100,7 +98,7 @@ function AuthCallbackHandler() {
           <div role="alert" className="text-sm font-semibold text-red-700">{errorMsg}</div>
           <button
             type="button"
-            onClick={() => router.replace("/auth?mode=business&tab=login")}
+            onClick={() => router.replace(isConsumerLogin(location.hostname, searchParams.get("from")) ? "/auth?mode=client&from=consumer&tab=login" : "/auth?mode=business&tab=login")}
             className="w-full py-3 ui-primary text-sm font-semibold"
           >
             Вернуться ко входу
@@ -111,7 +109,7 @@ function AuthCallbackHandler() {
   }
 
   return (
-    <Loading label="Выполняем вход через Google..." />
+    <Loading label="Выполняем вход в TIYIN ID..." />
   );
 }
 

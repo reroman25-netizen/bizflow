@@ -1169,6 +1169,7 @@ function Space({ id, token }: { id: string; token: string }) {
                       Привязать Google
                     </button>
                   )}
+                <a className="ca-link" href="/dashboard">Кабинет бизнеса</a>
                 <button className="ca-link" disabled={busy} onClick={signOut}>
                   <LogOut />
                   Выйти на этом устройстве
