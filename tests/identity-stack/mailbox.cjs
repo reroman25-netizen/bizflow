@@ -20,7 +20,9 @@ net
             .replace(/=\r\n/g, "")
             .replace(/=3D/g, "=")
             .replace(/&amp;/g, "&");
-          const token = text.match(/[?&]token=([a-zA-Z0-9_-]+)/)?.[1];
+          const token =
+            text.match(/>([0-9]{6})<\/p>/)?.[1] ??
+            text.match(/[?&]token=([a-zA-Z0-9_-]+)/)?.[1];
           if (token) mail.set(recipient, token);
           buffer = buffer.slice(end + 5);
           data = false;
@@ -46,6 +48,10 @@ net
   .listen(1025);
 http
   .createServer((req, res) => {
+    if (req.url === "/otp.html") {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.end(require("node:fs").readFileSync("/otp.html"));
+    }
     const key = req.url.slice(1);
     if (!mail.has(key)) {
       res.writeHead(404);

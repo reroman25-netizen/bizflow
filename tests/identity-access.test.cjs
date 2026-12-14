@@ -96,47 +96,16 @@ test("Account role and verified operator are independent from business ownership
   user.is_anonymous = true;
   assert.equal((await verifyAdminRequest("Bearer fixture")).ok, false);
 });
-test("Mailbox change uses the caller session and never sets confirmation flags", async () => {
-  process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:3221";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "fixture";
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "public";
-  process.env.ADMIN_EMAIL = "operator@example.test";
-  const user = { id: "buyer", email: "tg_123@telegram.tiyin.kz" };
-  const { POST } = compile("app/api/auth/link-email/route.ts", {
-    "@supabase/supabase-js": {
-      createClient: () => ({
-        auth: { getUser: async () => ({ data: { user } }) },
-      }),
-    },
-  });
-  const run = (email) =>
-    POST(
-      new Request("https://example.test/api/auth/link-email", {
-        method: "POST",
-        headers: { authorization: "Bearer dummy" },
-        body: JSON.stringify({ email, password: "test-only-123" }),
-      }),
-    );
-  const old = global.fetch;
-  let sent = 0;
-  global.fetch = async (url, opts) => {
-    assert.equal(url.pathname, "/auth/v1/user");
-    assert.equal(opts.headers.Authorization, "Bearer dummy");
-    assert.deepEqual(Object.keys(JSON.parse(opts.body)).sort(), [
-      "email",
-    ]);
-    sent++;
-    return Response.json({});
-  };
+test("Legacy technical mailbox replacement stays closed without sending email", async () => {
+  const { POST } = compile("app/api/auth/link-email/route.ts");
+  const old=global.fetch;
+  let sent=false;
+  global.fetch=async()=>{sent=true;throw Error("Unexpected email request")};
   try {
-    assert.equal((await run(process.env.ADMIN_EMAIL)).status, 403);
-    assert.equal((await (await run("test@example.test")).json()).pending, true);
-    user.email = "existing@example.test";
-    assert.equal((await run("other@example.test")).status, 403);
-    assert.equal(sent, 1);
-  } finally {
-    global.fetch = old;
-  }
+    const response=await POST();
+    assert.equal(response.status,409);
+    assert.equal(sent,false);
+  } finally {global.fetch=old}
 });
 test("A paid order keeps its business and original client without a phone merge", async () => {
   let settled = false;

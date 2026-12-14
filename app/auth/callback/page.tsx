@@ -39,7 +39,12 @@ export default function Callback() {
         (linked && user.id !== f.actor) ||
         (f.kind === "recovery") !== recovery ||
         (["google-link", "google"].includes(f.kind) &&
-          !user.identities?.some((i) => i.provider === "google")) ||
+          (!user.email_confirmed_at ||
+            !user.identities?.some(
+              (i) =>
+                i.provider === "google" &&
+                i.identity_data?.email_verified === true,
+            ))) ||
         (["signup", "mail", "recovery"].includes(f.kind) &&
           (!user.email_confirmed_at ||
             !personal(user.email) ||

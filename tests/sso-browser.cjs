@@ -2,21 +2,24 @@
 const { chromium } = require("playwright-core"),
   assert = require("node:assert/strict"),
   crypto = require("node:crypto");
-const auth = "http://127.0.0.1:18999",
+const otp = process.argv.includes("--otp");
+const auth = otp ? "http://127.0.0.1:18995" : "http://127.0.0.1:18999",
   site = "http://127.0.0.1:3200",
   center = "https://id.tiyin.kz";
 (async () => {
   const password = crypto.randomUUID();
-  const session = await (
-    await fetch(auth + "/signup", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        email: crypto.randomUUID() + "@example.org",
-        password,
-      }),
-    })
-  ).json();
+  const session = otp
+    ? { user: { email: crypto.randomUUID() + "@example.org" } }
+    : await (
+        await fetch(auth + "/signup", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: crypto.randomUUID() + "@example.org",
+            password,
+          }),
+        })
+      ).json();
   assert.ok(session.user);
   session.expires_at = Math.floor(Date.now() / 1000) + 3000;
   const browser = await chromium.launch({
@@ -81,6 +84,11 @@ const auth = "http://127.0.0.1:18999",
             headers: { location: center + to.pathname + to.search },
           });
         }
+        if (otp && p.endsWith("/verify") && response.ok) {
+          const verified = await response.clone().json();
+          assert.equal(verified.user.email, session.user.email);
+          session.user.id = verified.user.id;
+        }
         if (p.endsWith("/consent")) approved++;
         if (
           p.endsWith("/oauth/token") &&
@@ -131,10 +139,55 @@ const auth = "http://127.0.0.1:18999",
       await page.goto(origin + "/auth?returnTo=" + encodeURIComponent(target));
       await page.getByText("Войти через id.tiyin.kz", { exact: true }).click();
       if (target === "/consumer/home") {
-        await page.getByText("Продолжить по электронной почте").click();
-        await page.locator('input[type="email"]').fill(session.user.email);
-        await page.locator('input[type="password"]').fill(password);
-        await page.locator('form button[type="submit"]').click();
+        if (otp) {
+          await page.getByText("Продолжить по электронной почте").click();
+          await page.fill("[type=email]", session.user.email);
+          const send = page.getByRole("button", {
+            name: "Получить код",
+            exact: true,
+          });
+          assert.ok(await send.isDisabled());
+          await page.locator("input[type=checkbox]").check();
+          await send.click();
+          const input = page.getByLabel("Код из письма");
+          await input.waitFor();
+          assert.equal(
+            await input.getAttribute("autocomplete"),
+            "one-time-code",
+          );
+          assert.ok(await page.getByText(/Отправить снова через/).isDisabled());
+          const code = await (
+            await fetch("http://127.0.0.1:18127/" + session.user.email)
+          ).text();
+          assert.ok(/^\d{6}$/.test(code));
+          await input.fill(code === "000000" ? "111111" : "000000");
+          await page.getByText("Подтвердить код").click();
+          await page.getByText(/Код не подходит/).waitFor();
+          await input.evaluate((el, value) => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData(
+              "text",
+              value.slice(0, 3) + " " + value.slice(3),
+            );
+            el.dispatchEvent(
+              new ClipboardEvent("paste", {
+                clipboardData,
+                bubbles: true,
+                cancelable: true,
+              }),
+            );
+          }, code);
+          assert.ok((await input.inputValue()) === code);
+          await page.getByText("Подтвердить код").click();
+          console.log(
+            "PASS consent, SMTP code, cooldown, wrong code and paste",
+          );
+        } else {
+          await page.getByText("Войти по паролю", { exact: true }).click();
+          await page.locator('input[type="email"]').fill(session.user.email);
+          await page.locator('input[type="password"]').fill(password);
+          await page.locator('form button[type="submit"]').click();
+        }
       }
       if (!target.includes("demo"))
         await page

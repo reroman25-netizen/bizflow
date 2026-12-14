@@ -31,7 +31,8 @@ import "./identity.css";
 type Step =
   | "home"
   | "login"
-  | "register"
+  | "email"
+  | "otp"
   | "recovery"
   | "telegram"
   | "google"
@@ -40,8 +41,9 @@ type Step =
   | "password";
 const titles: Record<Step, string> = {
   home: "TIYIN ID",
-  login: "Вход по почте",
-  register: "Создать TIYIN ID",
+  login: "Вход по паролю",
+  email: "Электронная почта",
+  otp: "Введите код",
   recovery: "Восстановить доступ",
   telegram: "Telegram",
   google: "Google",
@@ -53,6 +55,7 @@ const problem =
   "Не удалось подтвердить операцию. Повторите вход. Если способ уже связан с другим аккаунтом, используйте его для входа в тот аккаунт.";
 const notice =
   "Если отправка доступна, проверьте почту. Откройте последнюю ссылку в этом браузере.";
+const otpEnabled = process.env.NEXT_PUBLIC_TIYIN_EMAIL_OTP === "1";
 const demo = "Интерактивное превью. Отправка данных отключена.";
 export default function Identity({ security = false }: { security?: boolean }) {
   const [step, setStep] = useState<Step>(security ? "security" : "home");
@@ -67,9 +70,22 @@ export default function Identity({ security = false }: { security?: boolean }) {
   const [creating, create] = useState(false);
   const [operation, setOp] = useState<{ id: string; url: string }>();
   const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [remaining, count] = useState(0);
+  const [attempts, record] = useState(0);
+  const [until, expire] = useState(0);
+  useEffect(() => {
+    if (!until) return;
+    const tick = () =>
+      count(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 500);
+    return () => clearInterval(timer);
+  }, [until]);
   const [initial, init] = useState(false);
   function go(next: Step) {
     setStep(next);
+    setCode("");
     message("");
     agree(false);
     create(false);
@@ -79,7 +95,8 @@ export default function Identity({ security = false }: { security?: boolean }) {
     const q = new URLSearchParams(location.search);
     const dest = destination(location.hostname, q);
     setTarget(dest);
-    if (!security && q.get("tab") === "register") go("register");
+    if (!security && q.get("tab") === "register")
+      go(otpEnabled ? "email" : "login");
     const detect = () => {
       if (
         (window as unknown as { Telegram?: { WebApp?: { initData?: string } } })
@@ -231,6 +248,38 @@ export default function Identity({ security = false }: { security?: boolean }) {
       if (error) throw error;
     }
   }
+  async function requestCode() {
+    if (!consent || !otpEnabled || Date.now() < until) return;
+    const address = email.trim().toLowerCase();
+    if (!personal(address)) {
+      message("Укажите личную почту.");
+      return;
+    }
+    const { error } = await getSupabaseClient().auth.signInWithOtp({
+      email: address,
+      options: { shouldCreateUser: true },
+    });
+    if (
+      error &&
+      error.status !== 429 &&
+      (!error.status || error.status >= 500)
+    ) {
+      message(
+        "Не удалось отправить письмо. Проверьте соединение и повторите позже.",
+      );
+      return;
+    }
+    setEmail(address);
+    setStep("otp");
+    setCode("");
+    if (!error) record(0);
+    count(60);
+    expire(Date.now() + 60000);
+    if (error)
+      message(
+        "Если письмо не пришло, проверьте папку «Спам» или повторите запрос позже.",
+      );
+  }
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const fields = new FormData(e.currentTarget);
@@ -322,23 +371,42 @@ export default function Identity({ security = false }: { security?: boolean }) {
         message(notice);
         return;
       }
-      if (step === "register") {
-        if (!consent) return;
-        const { data, error } = await auth.signUp({
+      if (step === "email") return requestCode();
+      if (step === "otp") {
+        if (!otpEnabled || !consent || attempts >= 5 || !/^\d{6}$/.test(code))
+          return;
+        const { data, error } = await auth.verifyOtp({
           email: address,
-          password,
-          options: {
-            emailRedirectTo: begin({ kind: "signup", target, email: address }),
-            data: { full_name: String(fields.get("name") || "").trim() },
-          },
+          token: code,
+          type: "email",
         });
-        if (error?.code === "weak_password") {
-          message("Выберите более надёжный пароль.");
+        setCode("");
+        if (error || !data.session) {
+          if (error?.status === 429) {
+            record(5);
+            message("Слишком много попыток. Попробуйте позднее.");
+            return;
+          }
+          if (error && (!error.status || error.status >= 500)) {
+            message("Проверьте соединение и попробуйте снова.");
+            return;
+          }
+          record((n) => n + 1);
+          message(
+            attempts >= 4
+              ? "Запросите новый код."
+              : "Код не подходит или устарел. Введите последний код из письма.",
+          );
           return;
         }
-        if (!data.session || error) {
-          message(notice + " Если аккаунт уже есть, войдите с ним.");
-          return;
+        if (
+          !data.user?.email_confirmed_at ||
+          data.user.is_anonymous ||
+          data.user.email?.toLowerCase() !== address ||
+          data.session.user.id !== data.user.id
+        ) {
+          await auth.signOut({ scope: "local" });
+          throw Error();
         }
       } else {
         const { error } = await auth.signInWithPassword({
@@ -353,7 +421,13 @@ export default function Identity({ security = false }: { security?: boolean }) {
       const {
         data: { user },
       } = await auth.getUser();
-      if (!user || user.is_anonymous) throw Error();
+      if (
+        !user ||
+        user.is_anonymous ||
+        user.email?.toLowerCase() !== address ||
+        !user.email_confirmed_at
+      )
+        throw Error();
       const { data: prof, error: read } = await db
         .from("profiles")
         .select("id")
@@ -372,7 +446,8 @@ export default function Identity({ security = false }: { security?: boolean }) {
       location.replace(target);
     });
   }
-  const back = () => go(security ? "security" : "home");
+  const back = () =>
+    go(security ? "security" : step === "otp" ? "email" : "home");
   const row = (
     icon: React.ReactNode,
     text: string,
@@ -460,17 +535,19 @@ export default function Identity({ security = false }: { security?: boolean }) {
                   </button>
                 )}
                 <div className="id-list">
+                  {row(<b>G</b>, "Продолжить через Google", () => go("google"))}
                   {row(<Send />, "Продолжить через Telegram", () =>
                     go("telegram"),
                   )}
-                  {row(<b>G</b>, "Продолжить через Google", () => go("google"))}
                   {row(<Mail />, "Продолжить по электронной почте", () =>
-                    go("login"),
+                    go(otpEnabled ? "email" : "login"),
                   )}
                 </div>
-                <button className="id-action" onClick={() => go("register")}>
-                  Создать TIYIN ID
-                </button>
+                {otpEnabled && (
+                  <button className="id-action" onClick={() => go("login")}>
+                    Войти по паролю
+                  </button>
+                )}
               </>
             )}
             {step === "security" && (account || preview) && (
@@ -479,12 +556,21 @@ export default function Identity({ security = false }: { security?: boolean }) {
                   {row(
                     <Mail />,
                     "Электронная почта",
-                    () => go("mail"),
-                    account?.new_email
-                      ? "Ожидает подтверждения"
-                      : hasMail
-                        ? account?.email
-                        : "Подключить личную почту",
+                    () =>
+                      account?.email
+                        ?.toLowerCase()
+                        .endsWith("@telegram.tiyin.kz")
+                        ? message(
+                            "Вход через Telegram работает без личной почты. Подключение адреса для этого аккаунта пока недоступно.",
+                          )
+                        : go("mail"),
+                    account?.email?.toLowerCase().endsWith("@telegram.tiyin.kz")
+                      ? "Вход через Telegram"
+                      : account?.new_email
+                        ? "Ожидает подтверждения"
+                        : hasMail
+                          ? account?.email
+                          : "Подключить личную почту",
                   )}
                   {row(
                     <Send />,
@@ -547,7 +633,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                     ? "Для входа через Google откройте сервис в Safari или Chrome."
                     : security
                       ? "Подключайте только собственный аккаунт Google."
-                      : "Если у вас уже есть TIYIN ID, подключите Google в его настройках."}
+                      : "Используйте подтверждённую почту вашего TIYIN ID. Для другого адреса подключите Google в настройках."}
                 </p>
                 {!security && terms}
                 <button
@@ -590,19 +676,6 @@ export default function Identity({ security = false }: { security?: boolean }) {
                           onError={message}
                         />
                       )}
-                    {!security && (
-                      <button
-                        className="id-action"
-                        onClick={() => {
-                          create(!creating);
-                          agree(false);
-                        }}
-                      >
-                        {creating
-                          ? "У меня есть TIYIN ID"
-                          : "Создать TIYIN ID через Telegram"}
-                      </button>
-                    )}
                   </>
                 ) : (
                   <>
@@ -641,15 +714,6 @@ export default function Identity({ security = false }: { security?: boolean }) {
             {!active && !telegram && step !== "google" && (
               <>
                 <form onSubmit={submit} className="id-form">
-                  {step === "register" && (
-                    <input
-                      name="name"
-                      placeholder="Ваше имя"
-                      autoComplete="name"
-                      maxLength={100}
-                      required
-                    />
-                  )}
                   {step === "mail" && (
                     <p>
                       Подтвердите старый и новый адреса. Если нет доступа к
@@ -657,7 +721,38 @@ export default function Identity({ security = false }: { security?: boolean }) {
                       поддержку.
                     </p>
                   )}
-                  {step !== "password" ? (
+                  {step === "otp" ? (
+                    <>
+                      <p className="id-caption">
+                        Код из 6 цифр для <strong>{email}</strong>
+                      </p>
+                      <input
+                        className="id-otp"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        aria-label="Код из письма"
+                        autoFocus
+                        required
+                        pattern="[0-9]{6}"
+                        placeholder="000000"
+                        disabled={busy || attempts >= 5}
+                        value={code}
+                        onChange={(e) =>
+                          setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                        }
+                        onPaste={(e) => {
+                          const value = e.clipboardData
+                            .getData("text")
+                            .replace(/\D/g, "");
+                          if (value.length === 6) {
+                            e.preventDefault();
+                            setCode(value);
+                          }
+                        }}
+                      />
+                    </>
+                  ) : step !== "password" ? (
                     <input
                       type="email"
                       name="email"
@@ -676,35 +771,46 @@ export default function Identity({ security = false }: { security?: boolean }) {
                       required
                     />
                   )}
-                  {step !== "recovery" && step !== "mail" && (
-                    <input
-                      type="password"
-                      name="password"
-                      placeholder={
-                        step === "login" ? "Пароль" : "Пароль от 10 символов"
-                      }
-                      minLength={step === "login" ? 6 : 10}
-                      autoComplete={
-                        step === "login" ? "current-password" : "new-password"
-                      }
-                      required
-                    />
-                  )}
-                  {step === "register" && terms}
+                  {step !== "recovery" &&
+                    step !== "mail" &&
+                    step !== "email" &&
+                    step !== "otp" && (
+                      <input
+                        type="password"
+                        name="password"
+                        placeholder={
+                          step === "login" ? "Пароль" : "Пароль от 10 символов"
+                        }
+                        minLength={step === "login" ? 6 : 10}
+                        autoComplete={
+                          step === "login" ? "current-password" : "new-password"
+                        }
+                        required
+                      />
+                    )}
+                  {step === "email" && terms}
                   <button
                     type="submit"
                     className="ui-primary"
-                    disabled={busy || (step === "register" && !consent)}
+                    disabled={
+                      busy ||
+                      (step === "email" && (!consent || remaining > 0)) ||
+                      (step === "otp" && (code.length !== 6 || attempts >= 5))
+                    }
                   >
                     {busy
                       ? "Подождите…"
                       : step === "login"
                         ? "Войти"
-                        : step === "register"
-                          ? "Создать TIYIN ID"
-                          : step === "password"
-                            ? "Сохранить пароль"
-                            : "Отправить письмо"}
+                        : step === "email"
+                          ? remaining
+                            ? `Повторить через ${remaining} с`
+                            : "Получить код"
+                          : step === "otp"
+                            ? "Подтвердить код"
+                            : step === "password"
+                              ? "Сохранить пароль"
+                              : "Отправить письмо"}
                     <ArrowRight size={18} />
                   </button>
                 </form>
@@ -713,14 +819,28 @@ export default function Identity({ security = false }: { security?: boolean }) {
                     Забыли пароль?
                   </button>
                 )}
-                {!security && (
+                {step === "otp" && (
                   <button
                     className="id-action"
-                    onClick={() => go(step === "login" ? "register" : "login")}
+                    disabled={busy || remaining > 0}
+                    onClick={() => run(requestCode)}
                   >
-                    {step === "login"
-                      ? "Создать TIYIN ID"
-                      : "Уже есть TIYIN ID? Войти"}
+                    {remaining
+                      ? `Отправить снова через ${remaining} с`
+                      : "Отправить код снова"}
+                  </button>
+                )}
+                {!security && otpEnabled && (
+                  <button
+                    disabled={busy}
+                    className="id-action"
+                    onClick={() => go(step === "email" ? "login" : "email")}
+                  >
+                    {step === "email"
+                      ? "Войти по паролю"
+                      : step === "otp"
+                        ? "Изменить адрес"
+                        : "Получить код на почту"}
                   </button>
                 )}
               </>

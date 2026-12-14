@@ -226,3 +226,17 @@
     padding: 10px;
   }
 }
+.id-window .id-otp:not([type="checkbox"]) {
+  text-align: center;
+  letter-spacing: 0.36em;
+  padding-inline-start: calc(16px + 0.36em);
+  font-variant-numeric: tabular-nums;
+  font-size: 26px;
+  font-weight: 600;
+}
+.id-caption strong {
+  overflow-wrap: anywhere;
+}
+.id-window .id-action:disabled {
+  color: var(--tg-theme-hint-color, #757983);
+}

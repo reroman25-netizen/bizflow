@@ -121,7 +121,7 @@ const web = "https://app.tiyin.kz",
       await page.goto(web + "/auth?mode=business");
       await page.getByRole("heading", { name: "TIYIN ID" }).waitFor();
       assert.equal(await page.getByText(/^Я бизнес$|^Я клиент$/).count(), 0);
-      await page.getByText("Продолжить по электронной почте").click();
+      await page.getByText("Войти по паролю", { exact: true }).click();
       await page.fill("[type=email]", user.email);
       await page.fill("[type=password]", "fixture-only");
       const consumerLoaded = page.waitForResponse(
@@ -149,7 +149,9 @@ const web = "https://app.tiyin.kz",
           r.request().headers().authorization === "Bearer google-fixture",
       );
       user.app_metadata.provider = "google";
-      user.identities = [{ provider: "google" }];
+      user.identities = [
+        { provider: "google", identity_data: { email_verified: true } },
+      ];
       await page.goto(web + "/auth");
       await page.getByText("Продолжить через Google").click();
       await page.locator("input[type=checkbox]").check();
@@ -193,16 +195,9 @@ const web = "https://app.tiyin.kz",
         created ? "and owner-scoped creation request" : "",
       );
       await page.goto(web + "/auth?tab=register");
-      await page.fill("form input[name=name]", "Fixture");
-      await page.fill("[type=email]", user.email);
-      await page.fill("[type=password]", "fixture-only");
-      await page.locator("input[type=checkbox]").first().check();
-      await page.click("form [type=submit]");
-      await page.getByText(/Если отправка доступна/).waitFor();
-      assert.doesNotMatch(
-        await page.locator("body").innerText(),
-        /already registered/i,
-      );
+      await page.getByText("Получить код", { exact: true }).waitFor();
+      assert.equal(await page.locator("[type=password]").count(), 0);
+      assert.equal(signup, 0);
       await page.goto(web + "/auth/security?from=consumer");
       await page.getByText("Изменить пароль").waitFor();
       await page.getByText("Изменить пароль").click();
@@ -235,6 +230,28 @@ const web = "https://app.tiyin.kz",
       await page.goto(web + "/auth/callback?code=reset");
       await page.locator(".ui-panel [role=alert]").waitFor();
       console.log("PASS password recovery, replay denied");
+      if (role === "client") {
+        await page.goto(web + "/auth");
+        await page.getByText("Продолжить через Google").click();
+        await page.locator("input[type=checkbox]").check();
+        await page
+          .getByRole("button", { name: "Продолжить через Google" })
+          .click();
+        await page.waitForURL("https://identity.invalid/**");
+        user.identities = [
+          { provider: "google", identity_data: { email_verified: false } },
+        ];
+        const logout = page.waitForRequest((r) =>
+          r.url().includes("/auth/v1/logout"),
+        );
+        await page.goto(web + "/auth/callback?code=unverified");
+        await page.locator(".ui-panel [role=alert]").waitFor();
+        assert.equal(
+          new URL((await logout).url()).searchParams.get("scope"),
+          "local",
+        );
+        console.log("PASS unverified Google email refused");
+      }
       if (role === "business") {
         user.email = "tg_456@telegram.tiyin.kz";
         user.identities = [];
@@ -245,11 +262,19 @@ const web = "https://app.tiyin.kz",
           .getByRole("button", { name: "Продолжить через Google" })
           .click();
         await page.waitForURL("https://identity.invalid/**");
-        user.identities = [{ provider: "google" }];
+        user.identities = [
+          { provider: "google", identity_data: { email_verified: true } },
+        ];
         await page.goto(web + "/auth/callback?code=signin");
         await page.waitForURL(web + "/consumer/home");
         user.identities = [];
         await page.goto(web + "/auth/security");
+        await page.getByText("Электронная почта").click();
+        await page
+          .getByText(/Подключение адреса для этого аккаунта пока недоступно/)
+          .waitFor();
+        user.email = "previous@example.test";
+        await page.reload();
         await page.getByText("Электронная почта").click();
         await page.fill("[type=email]", "personal@example.test");
         const mail = page.waitForRequest(
@@ -270,7 +295,9 @@ const web = "https://app.tiyin.kz",
           .click();
         await page.getByRole("button", { name: "Подключить Google" }).click();
         await page.waitForURL("https://identity.invalid/**");
-        user.identities = [{ provider: "google" }];
+        user.identities = [
+          { provider: "google", identity_data: { email_verified: true } },
+        ];
         await page.goto(web + "/auth/callback?code=link");
         await page.waitForURL(web + "/auth/security");
         await page.getByText("Подключён", { exact: true }).first().waitFor();
@@ -290,7 +317,9 @@ const web = "https://app.tiyin.kz",
         );
         await page.waitForURL("https://identity.invalid/**");
         user.id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-        user.identities = [{ provider: "google" }];
+        user.identities = [
+          { provider: "google", identity_data: { email_verified: true } },
+        ];
         const logout = page.waitForRequest((r) =>
           r.url().includes("/auth/v1/logout"),
         );
@@ -305,7 +334,7 @@ const web = "https://app.tiyin.kz",
           "PASS Google link mismatched UUID blocked and local session cleared",
         );
         console.log(
-          "PASS synthetic mailbox replacement and Google linking with matching UUID",
+          "PASS technical mailbox deferred, personal mailbox replacement and Google linking with matching UUID",
         );
       }
       await page.close();
