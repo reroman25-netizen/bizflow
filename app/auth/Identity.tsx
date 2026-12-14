@@ -220,7 +220,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
       await authHeader();
       const { error } = await auth.linkIdentity({
         provider: "google",
-        options: { redirectTo },
+        options: { redirectTo, queryParams: { prompt: "select_account" } },
       });
       if (error) throw error;
     } else {
@@ -652,7 +652,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                   )}
                   {step === "mail" && (
                     <p>
-                      Потребуется подтверждение почты. Если нет доступа к
+                      Подтвердите старый и новый адреса. Если нет доступа к
                       старому адресу, сохраните текущий вход и обратитесь в
                       поддержку.
                     </p>

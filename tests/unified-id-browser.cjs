@@ -274,6 +274,36 @@ const web = "https://app.tiyin.kz",
         await page.goto(web + "/auth/callback?code=link");
         await page.waitForURL(web + "/auth/security");
         await page.getByText("Подключён", { exact: true }).first().waitFor();
+        user.identities = [];
+        await page.goto(web + "/auth/security");
+        await page
+          .getByRole("button", { name: /Google/ })
+          .first()
+          .click();
+        const link = page.waitForRequest((r) =>
+          r.url().includes("/user/identities/authorize"),
+        );
+        await page.getByRole("button", { name: "Подключить Google" }).click();
+        assert.equal(
+          new URL((await link).url()).searchParams.get("prompt"),
+          "select_account",
+        );
+        await page.waitForURL("https://identity.invalid/**");
+        user.id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+        user.identities = [{ provider: "google" }];
+        const logout = page.waitForRequest((r) =>
+          r.url().includes("/auth/v1/logout"),
+        );
+        await page.goto(web + "/auth/callback?code=other");
+        await page.locator(".ui-panel [role=alert]").waitFor();
+        assert.equal(
+          new URL((await logout).url()).searchParams.get("scope"),
+          "local",
+        );
+        assert.equal(profileWrites, 0);
+        console.log(
+          "PASS Google link mismatched UUID blocked and local session cleared",
+        );
         console.log(
           "PASS synthetic mailbox replacement and Google linking with matching UUID",
         );

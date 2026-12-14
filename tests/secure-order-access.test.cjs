@@ -30,6 +30,8 @@ require.extensions[".ts"] = (module, filename) => {
 };
 
 const origin = "https://orders.example";
+// Keep this process-local test origin independent of the Next build environment.
+process.env.NEXT_PUBLIC_SITE_URL = origin;
 const a = "00000000-0000-0000-0000-000000000001";
 const b = "00000000-0000-0000-0000-000000000002";
 const orderA = "00000000-0000-0000-0000-000000000011";

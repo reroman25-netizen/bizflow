@@ -1,7 +1,14 @@
 // Local disposable GoTrue only. Do not use deployment credentials.
 import assert from "node:assert/strict";
 import { createHmac, randomBytes, createHash } from "node:crypto";
-const host = "http://127.0.0.1:18999";
+const stack = process.argv.includes("--stack");
+const issuer = "http://127.0.0.1:18999";
+const host = stack ? "http://127.0.0.1:18800/auth/v1" : issuer;
+if (stack) {
+  const check = await fetch(host + "/health");
+  assert.equal(check.status, 401);
+  assert.equal(check.headers.get("server"), "kong/3.9.1");
+}
 const rand = () => randomBytes(32).toString("base64url");
 const enc = (x) => Buffer.from(JSON.stringify(x)).toString("base64url");
 const claims = (t) => JSON.parse(Buffer.from(t.split(".")[1], "base64url"));
@@ -26,6 +33,7 @@ async function call(
     method,
     redirect: "manual",
     headers: {
+      ...(stack ? { apikey: "local-public-fixture" } : {}),
       "content-type": "application/json",
       ...(token ? { Authorization: "Bearer " + token } : {}),
     },
@@ -48,7 +56,7 @@ async function call(
 }
 assert.equal((await call("/health")).version, "v2.186.0");
 const discovery = await call("/.well-known/openid-configuration");
-assert.equal(discovery.token_endpoint, host + "/oauth/token");
+assert.equal(discovery.token_endpoint, issuer + "/oauth/token");
 const center = await call("/signup", {
   email: rand() + "@example.org",
   password: rand(),
@@ -115,7 +123,19 @@ for (const service of ["app", "business", "shop"]) {
     refresh_token: auth.refresh_token,
   };
   await call("/token?grant_type=refresh_token", refresh, null, "POST", true);
-  const next = await call("/oauth/token", { ...refresh, client_id });
+  if (stack) await new Promise((resolve) => setTimeout(resolve, 1100));
+  const short = stack && service === "app" && process.argv.includes("--expiry");
+  const next = short
+    ? await (
+        await fetch("http://127.0.0.1:18996/oauth/token", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...refresh, client_id }),
+          redirect: "error",
+        })
+      ).json()
+    : await call("/oauth/token", { ...refresh, client_id });
+  if (short) assert.equal(next.expires_in, 10);
   const rest = "http://127.0.0.1:18998/fixture";
   const headers = {
     authorization: "Bearer " + next.access_token,
@@ -135,6 +155,22 @@ for (const service of ["app", "business", "shop"]) {
   assert.ok(rows.some((x) => x.label === service));
   assert.ok(rows.every((x) => x.owner_id === uuid));
   assert.equal(claims(next.access_token).sub, uuid);
+  let afterRevoke;
+  if (stack && service === "app") {
+    assert.ok(next.access_token !== auth.access_token);
+    const other = await call("/signup", {
+      email: rand() + "@example.org",
+      password: rand(),
+    });
+    afterRevoke = await (
+      await import("./identity-stack/services.mjs")
+    ).checkServices(
+      uuid,
+      auth.access_token,
+      next.access_token,
+      other.access_token,
+    );
+  }
   if (service === "app")
     await call(
       "/user/oauth/grants?client_id=" + client_id,
@@ -150,6 +186,7 @@ for (const service of ["app", "business", "shop"]) {
     "POST",
     true,
   );
+  if (afterRevoke) await afterRevoke(short);
   console.log(
     "PASS",
     service,
