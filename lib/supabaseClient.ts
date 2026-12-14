@@ -11,7 +11,8 @@ export function getSupabaseClient(): SupabaseClient {
   if (!client) {
     client = createClient(
       supabaseUrl || "https://placeholder.supabase.co",
-      supabaseAnonKey || "placeholder-anon-key"
+      supabaseAnonKey || "placeholder-anon-key",
+      { auth: { flowType: "pkce", detectSessionInUrl: false } },
     );
   }
   return client;

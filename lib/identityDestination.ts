@@ -3,9 +3,31 @@ export function isConsumerLogin(hostname: string, from: string | null) {
   return hostname === "app.tiyin.kz" || from === "consumer";
 }
 
-export function identityDestination(
-  consumer: boolean,
-  mode: "client" | "business",
-) {
-  return consumer ? "/consumer/home" : mode === "business" ? "/dashboard" : "/";
+const services = [
+  "/",
+  "/dashboard",
+  "/consumer/home",
+  "/delivery",
+  "/admin",
+  "/auth/security",
+];
+export function safeTarget(value: string | null) {
+  if (value && services.includes(value)) return value;
+  if (value && /^\/[a-z0-9][a-z0-9_-]{0,79}\?tiyin=orders$/i.test(value))
+    return value;
+  return null;
+}
+export function destination(host: string, params: URLSearchParams) {
+  const shop = safeTarget(params.get("returnTo"));
+  if (shop === "/auth/security") return shop;
+  if (shop?.endsWith("?tiyin=orders")) return shop;
+  if (isConsumerLogin(host, params.get("from"))) return "/consumer/home";
+  return (
+    shop ||
+    (params.get("mode") === "client"
+      ? "/"
+      : host === "id.tiyin.kz"
+        ? "/auth/security"
+        : "/dashboard")
+  );
 }

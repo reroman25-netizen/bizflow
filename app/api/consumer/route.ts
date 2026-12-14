@@ -4,6 +4,10 @@ import { accessJson, uuid } from "@/lib/orderAccess";
 import { getEffectiveBonusBalance } from "@/lib/cashback";
 import type { Consumer } from "@/lib/consumer";
 
+// A Telegram routing address is not evidence of a verified personal mailbox.
+function confirmedContact(user:{email?:string;email_confirmed_at?:string;phone_confirmed_at?:string}){
+ return !!(user.phone_confirmed_at || (user.email_confirmed_at && user.email && !user.email.toLowerCase().endsWith("@telegram.tiyin.kz")));
+}
 function ids(value?: string) {
   return [
     ...new Set(
@@ -55,9 +59,7 @@ export async function GET(req: NextRequest) {
       if (error || !data) throw Error();
       listed = data.listed;
       if (user) {
-        result.verified = !!(
-          user.email_confirmed_at || user.phone_confirmed_at
-        );
+        result.verified = confirmedContact(user);
         result.sync = data.settings;
         result.chats = data.chats;
         result.chats.forEach((c) => mine.add(c.business_id));
@@ -306,7 +308,7 @@ export async function POST(req: NextRequest) {
         args.payload = String(published);
       }
       if (op === "issue") {
-        if (!user.email_confirmed_at && !user.phone_confirmed_at)
+        if (!confirmedContact(user))
           return accessJson({}, 403);
         secret = randomBytes(16).toString("hex");
         args.hash_code = hashAccess(secret);

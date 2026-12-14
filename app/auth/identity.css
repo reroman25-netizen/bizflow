@@ -1,0 +1,228 @@
+.id-screen {
+  min-height: 100dvh;
+  background: var(--tg-theme-secondary-bg-color, #f2f2f7);
+  color: var(--tg-theme-text-color, #121318);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  padding: calc(env(safe-area-inset-top) + 14px) 18px
+    calc(env(safe-area-inset-bottom) + 20px);
+  --id-blue: var(--tg-theme-button-color, #087ae8);
+  --id-bg: var(--tg-theme-bg-color, white);
+}
+.id-window {
+  max-width: 418px;
+  margin: auto;
+  text-align: center;
+}
+.id-window header,
+.id-window footer,
+.id-row,
+.id-window .ui-primary {
+  display: flex;
+  align-items: center;
+}
+.id-window header {
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: 0.13em;
+}
+.id-window header > * {
+  min-width: 42px;
+  min-height: 42px;
+  display: grid;
+  place-items: center;
+}
+.id-window header > svg {
+  color: var(--id-blue);
+  padding: 10px;
+}
+.id-window header a,
+.id-window header button {
+  border-radius: 50%;
+  background: var(--id-bg);
+}
+.id-emblem {
+  margin: clamp(28px, 9vh, 106px) auto 18px;
+  width: 82px;
+  height: 82px;
+  border-radius: 27px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #53ceff, #087ff2 66%, #1767de);
+  color: white;
+  box-shadow:
+    inset 0 1px 2px #ffffff80,
+    0 9px 26px #087ae825;
+  font-size: 36px;
+  font-weight: 750;
+  letter-spacing: -0.06em;
+}
+.id-emblem svg {
+  width: 37px;
+  height: 37px;
+}
+.id-window h1 {
+  font-size: 28px;
+  font-weight: 730;
+  letter-spacing: -0.04em;
+  line-height: 1.2;
+}
+.id-window p {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--tg-theme-hint-color, #626978);
+}
+.id-caption {
+  margin: 9px auto 0;
+}
+.id-list,
+.id-form {
+  margin-top: 26px;
+  animation: id-enter 0.2s ease-out;
+}
+.id-list {
+  border-radius: 23px;
+  background: var(--id-bg);
+  overflow: hidden;
+}
+.id-row {
+  width: 100%;
+  text-align: left;
+  gap: 12px;
+  min-height: 65px;
+  padding: 10px 15px;
+  position: relative;
+  font-size: 16px;
+  font-weight: 550;
+}
+.id-row + .id-row:before {
+  position: absolute;
+  top: 0;
+  left: 62px;
+  right: 0;
+  height: 1px;
+  background: #8993a333;
+  content: "";
+}
+.id-row > span:first-child {
+  width: 35px;
+  height: 35px;
+  border-radius: 12px;
+  background: #e4f2ff;
+  color: #087ae8;
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+}
+.id-row svg {
+  width: 19px;
+}
+.id-row > svg {
+  margin-left: auto;
+  color: #a0a6b2;
+}
+.id-row:disabled > svg {
+  color: #13ac76;
+}
+.id-row small {
+  display: block;
+  font-size: 13px;
+  color: #838894;
+  overflow-wrap: anywhere;
+}
+.id-action {
+  display: block;
+  margin: 8px auto 0;
+  min-height: 46px;
+  font-size: 15px;
+  color: var(--id-blue);
+  font-weight: 550;
+}
+.id-form,
+.id-window form {
+  display: grid;
+  gap: 12px;
+}
+.id-window input:not([type="checkbox"]) {
+  width: 100%;
+  padding: 16px;
+  background: var(--id-bg);
+  border-radius: 16px;
+  font-size: 16px;
+}
+.id-window .ui-primary {
+  background: var(--id-blue);
+  color: white;
+  min-height: 50px;
+  border-radius: 18px;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.id-window .ui-primary:disabled {
+  opacity: 0.52;
+}
+.id-window label {
+  text-align: left;
+  padding: 6px;
+}
+.id-window footer {
+  justify-content: center;
+  gap: 18px;
+  margin: 38px 0 12px;
+  color: var(--tg-theme-hint-color, #6c7381);
+  font-size: 13px;
+}
+.id-feedback {
+  background: var(--id-bg);
+  border-radius: 16px;
+  padding: 16px;
+  margin-top: 14px;
+}
+.id-window button {
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s;
+}
+.id-window button:active {
+  transform: scale(0.975);
+  opacity: 0.78;
+  transition: none;
+}
+@keyframes id-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .id-window * {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
+}
+
+.id-window .id-row > span:nth-child(2) {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.id-window .id-row > span:first-child,
+.id-window .id-row > svg {
+  flex-shrink: 0;
+}
+.id-window button:focus-visible,
+.id-window a:focus-visible {
+  outline: 2px solid var(--id-blue);
+  outline-offset: -2px;
+}
+.id-window .id-list .id-row {
+  letter-spacing: -0.025em;
+}
+@media (max-width: 365px) {
+  .id-row {
+    font-size: 15px;
+    gap: 9px;
+    padding: 10px;
+  }
+}

@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright-core");
 const web = "https://app.tiyin.kz",
-  local = "http://127.0.0.1:3187";
+  local = "http://127.0.0.1:3000";
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.TIYIN_CHROMIUM || "/usr/bin/chromium",
@@ -22,6 +22,7 @@ const web = "https://app.tiyin.kz",
           : "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
       const user = {
         id,
+        email_confirmed_at: "2026-01-01",
         email: role + "@example.test",
         user_metadata: {},
         app_metadata: { provider: "email" },
@@ -52,9 +53,25 @@ const web = "https://app.tiyin.kz",
             headers: { "access-control-allow-origin": "*" },
           });
         if (url.origin === "https://identity.invalid") {
+          if (path === "/auth/v1/authorize")
+            return route.fulfill({ status: 200, body: "provider" });
+          if (path === "/auth/v1/recover" || path === "/auth/v1/logout")
+            return json({});
+          if (
+            path === "/auth/v1/token" &&
+            url.searchParams.get("grant_type") === "pkce"
+          ) {
+            if (!req.postDataJSON().code_verifier) return json({}, 400);
+            return json({ ...session, access_token: "google-fixture" });
+          }
           if (path === "/auth/v1/token") {
             logins++;
             return json(session);
+          }
+          if (path === "/auth/v1/user/identities/authorize") {
+            return json({
+              url: "https://identity.invalid/auth/v1/authorize?provider=google",
+            });
           }
           if (path === "/auth/v1/user") return json(user);
           if (path === "/auth/v1/signup") {
@@ -102,8 +119,9 @@ const web = "https://app.tiyin.kz",
         return route.fulfill({ response });
       });
       await page.goto(web + "/auth?mode=business");
-      await page.getByRole("heading", { name: "Вход в TIYIN ID" }).waitFor();
+      await page.getByRole("heading", { name: "TIYIN ID" }).waitFor();
       assert.equal(await page.getByText(/^Я бизнес$|^Я клиент$/).count(), 0);
+      await page.getByText("Продолжить по электронной почте").click();
       await page.fill("[type=email]", user.email);
       await page.fill("[type=password]", "fixture-only");
       const consumerLoaded = page.waitForResponse(
@@ -131,10 +149,27 @@ const web = "https://app.tiyin.kz",
           r.request().headers().authorization === "Bearer google-fixture",
       );
       user.app_metadata.provider = "google";
-      await page.goto(
-        web +
-          "/auth/callback?role=client&from=consumer#access_token=google-fixture&refresh_token=synthetic&expires_in=3600&token_type=bearer&type=signup",
+      user.identities = [{ provider: "google" }];
+      await page.goto(web + "/auth");
+      await page.getByText("Продолжить через Google").click();
+      await page.locator("input[type=checkbox]").check();
+      const googleReq = page.waitForRequest((r) =>
+        r.url().startsWith("https://identity.invalid/auth/v1/authorize"),
       );
+      await page
+        .getByRole("button", { name: "Продолжить через Google" })
+        .click();
+      const authUrl = new URL((await googleReq).url());
+      assert.equal(
+        authUrl.searchParams.get("redirect_to"),
+        web + "/auth/callback",
+      );
+      assert.equal(
+        authUrl.searchParams.get("code_challenge_method")?.toLowerCase(),
+        "s256",
+      );
+      await page.waitForURL("https://identity.invalid/**");
+      await page.goto(web + "/auth/callback?code=synthetic");
       await oauthLoaded;
       await page.waitForURL(web + "/consumer/home");
       if (role === "client") {
@@ -158,16 +193,91 @@ const web = "https://app.tiyin.kz",
         created ? "and owner-scoped creation request" : "",
       );
       await page.goto(web + "/auth?tab=register");
-      await page.fill("form input[type=text]", "Fixture");
+      await page.fill("form input[name=name]", "Fixture");
       await page.fill("[type=email]", user.email);
       await page.fill("[type=password]", "fixture-only");
       await page.locator("input[type=checkbox]").first().check();
       await page.click("form [type=submit]");
-      await page.getByText(/Если требуется подтверждение/).waitFor();
+      await page.getByText(/Если отправка доступна/).waitFor();
       assert.doesNotMatch(
         await page.locator("body").innerText(),
         /already registered/i,
       );
+      await page.goto(web + "/auth/security?from=consumer");
+      await page.getByText("Изменить пароль").waitFor();
+      await page.getByText("Изменить пароль").click();
+      await page.fill("[name=current]", "fixture-only");
+      await page.fill("[name=password]", "updated-fixture");
+      const update = page.waitForRequest(
+        (r) => r.url().includes("/auth/v1/user") && r.method() === "PUT",
+      );
+      await page.click("form button[type=submit]");
+      assert.equal(
+        (await update).postDataJSON().current_password,
+        "fixture-only",
+      );
+      await page.getByText("Пароль изменён.").waitFor();
+      await page.getByText("Установить или восстановить пароль").click();
+      const reset = page.waitForRequest((r) =>
+        r.url().includes("/auth/v1/recover"),
+      );
+      await page.click("form button[type=submit]");
+      assert.ok((await reset).postDataJSON().code_challenge);
+      await page.goto(web + "/auth/callback?code=reset");
+      await page.getByRole("heading", { name: "Новый пароль" }).waitFor();
+      await page.fill("[name=password]", "fixture-reset");
+      const changed = page.waitForRequest(
+        (r) => r.url().includes("/auth/v1/user") && r.method() === "PUT",
+      );
+      await page.click("form button");
+      assert.equal((await changed).postDataJSON().password, "fixture-reset");
+      await page.waitForURL(web + "/auth?**");
+      await page.goto(web + "/auth/callback?code=reset");
+      await page.locator(".ui-panel [role=alert]").waitFor();
+      console.log("PASS password recovery, replay denied");
+      if (role === "business") {
+        user.email = "tg_456@telegram.tiyin.kz";
+        user.identities = [];
+        await page.goto(web + "/auth");
+        await page.getByText("Продолжить через Google").click();
+        await page.locator("input[type=checkbox]").check();
+        await page
+          .getByRole("button", { name: "Продолжить через Google" })
+          .click();
+        await page.waitForURL("https://identity.invalid/**");
+        user.identities = [{ provider: "google" }];
+        await page.goto(web + "/auth/callback?code=signin");
+        await page.waitForURL(web + "/consumer/home");
+        user.identities = [];
+        await page.goto(web + "/auth/security");
+        await page.getByText("Электронная почта").click();
+        await page.fill("[type=email]", "personal@example.test");
+        const mail = page.waitForRequest(
+          (r) => r.url().includes("/auth/v1/user") && r.method() === "PUT",
+        );
+        await page.click("form button");
+        const payload = (await mail).postDataJSON();
+        assert.equal(payload.email, "personal@example.test");
+        assert.ok(!payload.password && payload.code_challenge);
+        await page.getByText(/Подтвердите оба адреса/).waitFor();
+        user.email = payload.email;
+        await page.goto(web + "/auth/callback?code=mail");
+        await page.waitForURL(web + "/auth/security");
+        await page.getByText("Изменить пароль").waitFor();
+        await page
+          .getByRole("button", { name: /Google/ })
+          .first()
+          .click();
+        await page.getByRole("button", { name: "Подключить Google" }).click();
+        await page.waitForURL("https://identity.invalid/**");
+        user.identities = [{ provider: "google" }];
+        await page.goto(web + "/auth/callback?code=link");
+        await page.waitForURL(web + "/auth/security");
+        await page.getByText("Подключён", { exact: true }).first().waitFor();
+        console.log(
+          "PASS synthetic mailbox replacement and Google linking with matching UUID",
+        );
+      }
       await page.close();
     }
   } finally {

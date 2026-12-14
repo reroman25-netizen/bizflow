@@ -89,7 +89,6 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { TiyinLogo } from "@/components/ui/TiyinLogo";
 import { TiyinAiCenter } from "@/components/TiyinAiCenter";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
-import { TelegramAuthButton } from "@/components/TelegramAuthButton";
 import { VisualStorefrontEditor } from "@/components/VisualStorefrontEditor";
 import { YandexDeliverySettings } from "@/components/YandexDeliverySettings";
 import { canActivateFreeProTrial, hasActiveProAccess, getProPlanLabel, SAAS_BASE_MONTHLY_PRICE, SAAS_BASE_TRIAL_MONTHS, SAAS_PRO_MONTHLY_PRICE } from "@/lib/proPlan";
@@ -182,15 +181,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [userId, setUserId] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string>("");
   const [linkedTelegramId, setLinkedTelegramId] = useState<string | null>(null);
-  const [linkedTelegramUsername, setLinkedTelegramUsername] = useState<string>("");
-  const [userEmail, setUserEmail] = useState<string>("");
-  const [linkEmailInput, setLinkEmailInput] = useState<string>("");
-  const [linkPasswordInput, setLinkPasswordInput] = useState<string>("");
-  const [linkingEmail, setLinkingEmail] = useState<boolean>(false);
-  const [linkEmailError, setLinkEmailError] = useState<string>("");
-  const [tgLinkCode, setTgLinkCode] = useState<string>("");
-  const [tgDeepLink, setTgDeepLink] = useState<string>("");
-  const [generatingTgCode, setGeneratingTgCode] = useState<boolean>(false);
 
   const [business, setBusiness] = useState<Business | null>(preview?.business ?? null);
   const [products, setProducts] = useState<Product[]>(preview?.products ?? []);
@@ -525,7 +515,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
       const session = data.session;
 
       if (!session?.user) {
-        router.replace("/auth?mode=business&tab=login");
+        router.replace("/auth?returnTo=/dashboard");
         return;
       }
 
@@ -534,8 +524,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         await supabase.auth.getUser();
 
       if (verifiedUserErr || !verifiedUserData.user || verifiedUserData.user.is_anonymous || verifiedUserData.user.id !== session.user.id) {
-        await supabase.auth.signOut();
-        router.replace("/auth?mode=business&tab=login");
+        await supabase.auth.signOut({scope:"local"});
+        router.replace("/auth?returnTo=/dashboard");
         return;
       }
 
@@ -549,12 +539,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
       if (prof?.telegram_id) {
         setLinkedTelegramId(String(prof.telegram_id));
-        setLinkedTelegramUsername(String(prof.telegram_username || ""));
       }
 
       setUserId(user.id);
       setAccessToken(session.access_token);
-      setUserEmail(user.email || "");
       await loadBusinessData(user.id);
 
       setTgRecipientsLoading(true);
@@ -1716,71 +1704,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     }
   };
 
-  const isSyntheticEmail =
-    !userEmail ||
-    (userEmail.startsWith("tg_") && userEmail.endsWith("@telegram.tiyin.kz"));
-
-  const handleGenerateTelegramLinkCode = async () => {
-    if (!accessToken) return;
-    setGeneratingTgCode(true);
-    setUploadError("");
-    try {
-      const res = await fetch("/api/auth/telegram-link-code", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        setUploadError(json.error || "Не удалось создать код для Telegram.");
-        return;
-      }
-      setTgLinkCode(json.code || "");
-      setTgDeepLink(json.deepLink || "");
-    } catch {
-      setUploadError("Ошибка соединения при создании кода.");
-    } finally {
-      setGeneratingTgCode(false);
-    }
-  };
-
-  const handleLinkEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!accessToken) return;
-    setLinkEmailError("");
-    setLinkingEmail(true);
-    try {
-      const res = await fetch("/api/auth/link-email", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          email: linkEmailInput.trim(),
-          password: linkPasswordInput,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setLinkEmailError(json.error || "Не удалось привязать почту.");
-        return;
-      }
-      setLinkEmailInput("");
-      setLinkPasswordInput("");
-      showNotice(
-        "Подтвердите адрес по ссылке в письме, затем войдите снова."
-      );
-    } catch {
-      setLinkEmailError("Ошибка соединения с сервером.");
-    } finally {
-      setLinkingEmail(false);
-    }
-  };
-
   const handleLogout = async () => {
     if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
     const supabase = getSupabaseClient();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({scope:"local"});
     router.push("/");
   };
 
@@ -3708,184 +3635,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 openOrders();
                 requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("business-order-notifications")?.scrollIntoView()));
               }} /></Card>
-                {/* Unified Auth & Notifications Card (Google/Email + Telegram) */}
-                <div className="tb-panel space-y-4">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                      Способы входа и уведомления
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Один аккаунт для сайта (Google / почта) и Telegram Mini App. Привязанный Telegram автоматически получает все заказы и чеки.
-                    </p>
-                  </div>
-
-                  {/* 1. Telegram block */}
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-9 h-9 rounded-xl bg-sky-100 text-sky-600 flex items-center justify-center shrink-0">
-                          <Send className="w-4 h-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-sm text-neutral-950">
-                            Telegram (вход + уведомления)
-                          </div>
-                          <div className="text-xs text-slate-500 truncate mt-0.5">
-                            {linkedTelegramId
-                              ? `${
-                                  linkedTelegramUsername
-                                    ? `@${linkedTelegramUsername}`
-                                    : `ID ${linkedTelegramId}`
-                                } · вход в 1 клик и уведомления активны`
-                              : "Привяжите Telegram для входа в 1 клик и получения заказов"}
-                          </div>
-                        </div>
-                      </div>
-                      {linkedTelegramId && (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold shrink-0">
-                          Подключён
-                        </span>
-                      )}
-                    </div>
-
-                    {!linkedTelegramId && (
-                      <div className="space-y-2.5 pt-1">
-                        <TelegramAuthButton
-                          action="link"
-                          accessToken={accessToken}
-                          label="Привязать Telegram к кабинету"
-                          onSuccess={async (res) => {
-                            if (res.telegram_id) {
-                              setLinkedTelegramId(res.telegram_id);
-                              setLinkedTelegramUsername(res.telegram_username || "");
-                              setTgLinkCode("");
-                              setTgDeepLink("");
-                              showNotice(
-                                "Telegram привязан! Вход в 1 клик и уведомления о заказах включены автоматически."
-                              );
-                              try {
-                                const recRes = await fetch("/api/dashboard/order-recipients", {
-                                  headers: { Authorization: `Bearer ${accessToken}` },
-                                });
-                                if (recRes.ok) {
-                                  const recJson = await recRes.json();
-                                  if (Array.isArray(recJson.recipients)) {
-                                    setTgRecipients(recJson.recipients);
-                                  }
-                                }
-                              } catch {
-                                // ignore
-                              }
-                            }
-                          }}
-                          onError={(msg) => setUploadError(msg)}
-                        />
-
-                        {!tgLinkCode ? (
-                          <button
-                            type="button"
-                            disabled={generatingTgCode}
-                            onClick={handleGenerateTelegramLinkCode}
-                            className="w-full py-2.5 px-3.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-neutral-800 inline-flex items-center justify-center gap-1.5 transition"
-                          >
-                            <KeyRound className="w-3.5 h-3.5" />
-                            <span>
-                              {generatingTgCode
-                                ? "Генерируем код..."
-                                : "Код / ссылка для Telegram Mini App"}
-                            </span>
-                          </button>
-                        ) : (
-                          <div className="rounded-xl bg-white border border-sky-200 p-3.5 space-y-2.5">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs text-slate-600">
-                                6-значный код (действует 15 мин):
-                              </span>
-                              <span className="font-mono text-base font-extrabold tracking-widest text-neutral-950 bg-slate-100 px-2.5 py-1 rounded-lg">
-                                {tgLinkCode}
-                              </span>
-                            </div>
-                            {tgDeepLink && (
-                              <a
-                                href={tgDeepLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="w-full py-2.5 px-3.5 rounded-xl bg-[#229ED9] hover:bg-[#1c8cc2] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                                <span>Открыть Telegram и привязать в 1 клик</span>
-                              </a>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 2. Google / Email block */}
-                  <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-4 space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-9 h-9 rounded-xl bg-neutral-200/80 text-neutral-900 flex items-center justify-center shrink-0">
-                          <Mail className="w-4 h-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <div className="font-semibold text-sm text-neutral-950">
-                            Google / Электронная почта
-                          </div>
-                          <div className="text-xs text-slate-500 truncate mt-0.5">
-                            {!isSyntheticEmail
-                              ? userEmail
-                              : "Укажите ваш Gmail и пароль — сможете входить через Google или почту с любого браузера"}
-                          </div>
-                        </div>
-                      </div>
-                      {!isSyntheticEmail && (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold shrink-0">
-                          Подключена
-                        </span>
-                      )}
-                    </div>
-
-                    {isSyntheticEmail && (
-                      <form onSubmit={handleLinkEmail} className="space-y-2.5 pt-1">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <input
-                            type="email"
-                            value={linkEmailInput}
-                            onChange={(e) => setLinkEmailInput(e.target.value)}
-                            placeholder="Ваш Gmail (name@gmail.com)"
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
-                            required
-                          />
-                          <input
-                            type="password"
-                            value={linkPasswordInput}
-                            onChange={(e) => setLinkPasswordInput(e.target.value)}
-                            placeholder="Пароль (от 6 символов)"
-                            minLength={6}
-                            className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
-                            required
-                          />
-                        </div>
-
-                        {linkEmailError && (
-                          <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-                            {linkEmailError}
-                          </div>
-                        )}
-
-                        <button
-                          type="submit"
-                          disabled={linkingEmail}
-                          className="w-full sm:w-auto px-4 py-2.5 rounded-xl ui-primary disabled:opacity-50  text-xs font-semibold transition"
-                        >
-                          {linkingEmail ? "Сохраняем..." : "Привязать почту"}
-                        </button>
-                      </form>
-                    )}
-                  </div>
-                </div>
+                <Link href="/auth/security?returnTo=/dashboard" className="tb-panel flex items-center justify-between gap-3">
+                  <span>TIYIN ID и безопасность</span><span aria-hidden="true">›</span>
+                </Link>
 
                 <div className="ui-panel px-5 py-4 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
                   <span className="font-semibold text-neutral-800">Правовые документы (РУС / ҚАЗ)</span>

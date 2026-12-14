@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import {
-  consumeSixDigitLinkCode,
-  verifySignedStartParam,
-} from "@/lib/telegramLinkStore";
+import { consume, acceptOnce } from "@/lib/telegramLinkStore";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +21,7 @@ interface VerifiedTelegramUser {
   username: string;
 }
 
-const MAX_AUTH_AGE_SECONDS = 86400; // 24 часа
+const MAX_AUTH_AGE_SECONDS = 300;
 
 function timingSafeHexEqual(a: string, b: string): boolean {
   try {
@@ -39,9 +36,11 @@ function timingSafeHexEqual(a: string, b: string): boolean {
 
 function verifyWebAppInitData(
   initData: string,
-  botToken: string
+  botToken: string,
 ): { ok: true; user: VerifiedTelegramUser } | { ok: false; error: string } {
   const params = new URLSearchParams(initData);
+  if (new Set(params.keys()).size !== Array.from(params.keys()).length)
+    return { ok: false, error: "Откройте Telegram заново." };
   const hash = params.get("hash") || "";
   if (!hash) {
     return { ok: false, error: "Отсутствует подпись Telegram Mini App." };
@@ -49,8 +48,15 @@ function verifyWebAppInitData(
 
   const authDate = Number(params.get("auth_date") || "0");
   const nowSec = Math.floor(Date.now() / 1000);
-  if (!authDate || Math.abs(nowSec - authDate) > MAX_AUTH_AGE_SECONDS) {
-    return { ok: false, error: "Сессия Telegram устарела. Откройте приложение заново." };
+  if (
+    !Number.isSafeInteger(authDate) ||
+    !authDate ||
+    Math.abs(nowSec - authDate) > MAX_AUTH_AGE_SECONDS
+  ) {
+    return {
+      ok: false,
+      error: "Сессия Telegram устарела. Откройте приложение заново.",
+    };
   }
 
   const entries: string[] = [];
@@ -104,7 +110,7 @@ function verifyWebAppInitData(
 
 function verifyWidgetData(
   widgetData: TelegramUserPayload,
-  botToken: string
+  botToken: string,
 ): { ok: true; user: VerifiedTelegramUser } | { ok: false; error: string } {
   const hash = String(widgetData.hash || "");
   if (!hash || !widgetData.id) {
@@ -113,7 +119,11 @@ function verifyWidgetData(
 
   const authDate = Number(widgetData.auth_date || 0);
   const nowSec = Math.floor(Date.now() / 1000);
-  if (!authDate || Math.abs(nowSec - authDate) > MAX_AUTH_AGE_SECONDS) {
+  if (
+    !Number.isSafeInteger(authDate) ||
+    !authDate ||
+    Math.abs(nowSec - authDate) > MAX_AUTH_AGE_SECONDS
+  ) {
     return { ok: false, error: "Запрос входа устарел. Попробуйте ещё раз." };
   }
 
@@ -155,7 +165,8 @@ function verifyWidgetData(
     ok: true,
     user: {
       id: String(widgetData.id),
-      fullName: fullName || widgetData.username || `Пользователь ${widgetData.id}`,
+      fullName:
+        fullName || widgetData.username || `Пользователь ${widgetData.id}`,
       username: String(widgetData.username || "").trim(),
     },
   };
@@ -164,7 +175,7 @@ function verifyWidgetData(
 async function attachTelegramToUser(
   admin: SupabaseClient,
   targetUserId: string,
-  tgUser: VerifiedTelegramUser
+  tgUser: VerifiedTelegramUser,
 ): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   // The unique Telegram index arbitrates concurrent links. Never merge identities here.
   const { data: linked, error } = await admin
@@ -182,47 +193,17 @@ async function attachTelegramToUser(
     };
   }
 
-  // Если у пользователя уже есть бизнес — автоматически подставим Chat ID для уведомлений (если пусто)
-  const { data: biz } = await admin
-    .from("businesses")
-    .select("id")
-    .eq("owner_id", targetUserId)
-    .maybeSingle();
-
-  if (biz?.id) {
-    const { data: ch } = await admin
-      .from("business_channels")
-      .select("owner_telegram_chat_id")
-      .eq("business_id", biz.id)
-      .maybeSingle();
-
-    if (!ch?.owner_telegram_chat_id) {
-      await admin.from("business_channels").upsert(
-        {
-          business_id: biz.id,
-          owner_telegram_chat_id: tgUser.id,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: "business_id" }
-      );
-    }
-  }
-
   return { ok: true };
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const botToken = (
-      process.env.TELEGRAM_AUTH_BOT_TOKEN ||
-      process.env.TELEGRAM_NOTIFY_BOT_TOKEN ||
-      ""
-    ).trim();
+    const botToken = (process.env.TELEGRAM_AUTH_BOT_TOKEN || "").trim();
 
     if (!botToken) {
       return NextResponse.json(
-        { error: "Токен Telegram-бота не настроен на сервере." },
-        { status: 500 }
+        { error: "Вход через Telegram пока недоступен." },
+        { status: 500 },
       );
     }
 
@@ -230,142 +211,88 @@ export async function POST(req: NextRequest) {
     const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
     if (!supabaseUrl || !serviceRoleKey) {
       return NextResponse.json(
-        { error: "Не настроены ключи Supabase на сервере." },
-        { status: 500 }
+        { error: "Вход временно недоступен." },
+        { status: 500 },
       );
     }
 
     const body = await req.json();
-    const mode: "webapp" | "widget" = body.mode === "webapp" ? "webapp" : "widget";
-    const action: "login" | "link" | "link_by_code" =
-      body.action === "link"
-        ? "link"
-        : body.action === "link_by_code"
-        ? "link_by_code"
-        : "login";
-    const roleMode: "business" | "client" =
-      body.roleMode === "client" ? "client" : "business";
-    const allowCreate: boolean = body.allowCreate === true;
-
-    const verified =
-      mode === "webapp"
-        ? verifyWebAppInitData(String(body.initData || ""), botToken)
-        : verifyWidgetData((body.widgetData || {}) as TelegramUserPayload, botToken);
-
-    if (!verified.ok) {
-      return NextResponse.json({ error: verified.error }, { status: 401 });
-    }
-
-    const tgUser = verified.user;
-    if (!/^[0-9]{1,20}$/.test(tgUser.id)) return NextResponse.json({ error: "Некорректный Telegram ID" }, {status:401});
-
+    if (body.action === "link_by_code")
+      return NextResponse.json(
+        { error: "Запросите новый код." },
+        { status: 400 },
+      );
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
-
-    // MODE A: ПРИВЯЗКА TELEGRAM К УЖЕ АВТОРИЗОВАННОМУ АККАУНТУ
+    const action = body.action === "link" ? "link" : "login";
+    const roleMode = "client";
+    const allowCreate = body.allowCreate === true && body.consent === true;
+    let subject: string | null = null;
     if (action === "link") {
-      const authHeader = req.headers.get("authorization") || "";
-      const accessToken = authHeader.replace(/^Bearer\s+/i, "").trim();
-      if (!accessToken) {
-        return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 });
+      const token = req.headers
+        .get("authorization")
+        ?.match(/^Bearer (.+)$/)?.[1];
+      if (token) {
+        const { data, error } = await admin.auth.getUser(token);
+        if (!error && data.user && !data.user.is_anonymous)
+          subject = data.user.id;
       }
-
-      const { data: userRes, error: userErr } = await admin.auth.getUser(accessToken);
-      if (userErr || !userRes.user || userRes.user.is_anonymous) {
-        return NextResponse.json({ error: "Сессия недействительна." }, { status: 401 });
-      }
-
-      const attachRes = await attachTelegramToUser(admin, userRes.user.id, tgUser);
-      if (!attachRes.ok) {
+      if (!subject)
         return NextResponse.json(
-          { error: attachRes.error },
-          { status: attachRes.status }
+          { error: "Войдите повторно." },
+          { status: 401 },
         );
-      }
-
-      return NextResponse.json({
-        ok: true,
-        linked: true,
-        telegram_id: tgUser.id,
-        telegram_username: tgUser.username,
-      });
+    }
+    let tgUser: VerifiedTelegramUser;
+    let signature = "";
+    if (body.mode === "bot") {
+      const id = await consume(
+        admin,
+        subject ? "link" : allowCreate ? "register" : "login",
+        subject,
+        String(body.id),
+        req.cookies.get("__Host-tiyin-id")?.value || "",
+        String(body.code),
+      );
+      if (!id)
+        return NextResponse.json(
+          { error: "Код не подходит или истёк. Повторите запрос." },
+          { status: 401 },
+        );
+      tgUser = { id, username: "", fullName: "Пользователь Telegram" };
+    } else {
+      const raw = String(body.initData || "");
+      const mini = body.mode === "webapp";
+      const verified = mini
+        ? verifyWebAppInitData(raw, botToken)
+        : verifyWidgetData(body.widgetData || {}, botToken);
+      if (!verified.ok)
+        return NextResponse.json({ error: verified.error }, { status: 401 });
+      tgUser = verified.user;
+      signature = mini
+        ? new URLSearchParams(raw).get("hash") || ""
+        : String(body.widgetData?.hash || "");
+    }
+    if (!/^[1-9][0-9]{0,19}$/.test(tgUser.id))
+      return NextResponse.json(
+        { error: "Некорректный Telegram ID" },
+        { status: 401 },
+      );
+    const expired = () =>
+      NextResponse.json(
+        { error: "Откройте Telegram заново или получите код у бота." },
+        { status: 409 },
+      );
+    if (subject) {
+      if (body.mode !== "bot" && !(await acceptOnce(admin, signature)))
+        return expired();
+      const result = await attachTelegramToUser(admin, subject, tgUser);
+      return result.ok
+        ? NextResponse.json({ ok: true, telegram_id: tgUser.id })
+        : NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    // MODE C: ПРИВЯЗКА ПО 6-ЗНАЧНОМУ КОДУ ИЛИ DEEP LINK (startapp) + СРАЗУ ВХОД
-    if (action === "link_by_code") {
-      if (Math.abs(Date.now() / 1000 - Number(mode === "webapp" ? new URLSearchParams(String(body.initData)).get("auth_date") : body.widgetData?.auth_date)) > 300) {
-        return NextResponse.json({error: "Откройте Telegram заново."}, {status:401});
-      }
-      const rawStartParam = String(body.startParam || "").trim();
-      const rawCode = String(body.code || "").trim();
-
-      let targetUserId: string | null = null;
-      if (rawStartParam) {
-        if (mode !== "webapp" || new URLSearchParams(String(body.initData)).get("start_param") !== rawStartParam) {
-          return NextResponse.json({ error: "Откройте ссылку в Telegram." }, { status: 400 });
-        }
-        targetUserId = verifySignedStartParam(rawStartParam);
-      } else if (rawCode) {
-        targetUserId = consumeSixDigitLinkCode(rawCode);
-      }
-
-      if (!targetUserId) {
-        return NextResponse.json(
-          {
-            error:
-              "Код или ссылка недействительны либо устарели. Получите новый код в Настройках на сайте.",
-          },
-          { status: 400 }
-        );
-      }
-
-      const attachRes = await attachTelegramToUser(admin, targetUserId, tgUser);
-      if (!attachRes.ok) {
-        return NextResponse.json(
-          { error: attachRes.error },
-          { status: attachRes.status }
-        );
-      }
-
-      const { data: authUserData } = await admin.auth.admin.getUserById(targetUserId);
-      const { data: profData } = await admin
-        .from("profiles")
-        .select("email, role")
-        .eq("id", targetUserId)
-        .maybeSingle();
-
-      const targetEmail = authUserData?.user?.email || "";
-      if (!targetEmail) {
-        return NextResponse.json(
-          { error: "Не удалось найти email привязанного аккаунта." },
-          { status: 500 }
-        );
-      }
-
-      const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
-        type: "magiclink",
-        email: targetEmail,
-      });
-
-      if (linkErr || linkData?.user?.id !== targetUserId || !linkData?.properties?.hashed_token) {
-        return NextResponse.json(
-          { error: "Не удалось создать сессию входа." },
-          { status: 500 }
-        );
-      }
-
-      return NextResponse.json({
-        ok: true,
-        linked: true,
-        token_hash: linkData.properties.hashed_token,
-        role: profData?.role || "business",
-        telegram_id: tgUser.id,
-        telegram_username: tgUser.username,
-      });
-    }
-
-    // MODE B: ВХОД ИЛИ РЕГИСТРАЦИЯ ЧЕРЕЗ TELEGRAM
     const { data: existingProfile, error: profileError } = await admin
       .from("profiles")
       .select("id, email, role, full_name")
@@ -373,7 +300,11 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
 
     // Notification channel ownership is not an authentication factor.
-    if (profileError) return NextResponse.json({ error: "Не удалось проверить профиль." }, { status: 503 });
+    if (profileError)
+      return NextResponse.json(
+        { error: "Не удалось проверить профиль." },
+        { status: 503 },
+      );
 
     // Если Telegram ещё не привязан и запрошен безопасный режим без молчаливого создания дубля
     if (!existingProfile && !allowCreate) {
@@ -386,40 +317,43 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (body.mode !== "bot" && !(await acceptOnce(admin, signature)))
+      return expired();
     let targetUserId = existingProfile?.id || "";
     let targetEmail = "";
     let targetRole: string = existingProfile?.role || roleMode;
 
     if (targetUserId) {
-      // Обновляем username, если сменился, и берём актуальный email из auth.users
-      const { data: authUserData } = await admin.auth.admin.getUserById(targetUserId);
+      // Only Auth can supply the current mailbox for this UUID.
+      const { data: authUserData } =
+        await admin.auth.admin.getUserById(targetUserId);
       if (authUserData?.user?.email) {
+        if (authUserData.user.id !== targetUserId) return expired();
         targetEmail = authUserData.user.email;
       }
-
-      await admin
-        .from("profiles")
-        .update({
-          telegram_username: tgUser.username,
-          full_name: existingProfile?.full_name || tgUser.fullName,
-        })
-        .eq("id", targetUserId);
     } else {
       const syntheticEmail = `tg_${tgUser.id}@telegram.tiyin.kz`;
 
       // Пытаемся создать нового пользователя в Supabase Auth
-      const { data: created, error: createErr } = await admin.auth.admin.createUser({
-        email: syntheticEmail,
-        email_confirm: true,
-        user_metadata: {
-          full_name: tgUser.fullName,
-          telegram_id: tgUser.id,
-          telegram_username: tgUser.username,
-        },
-      });
+      const { data: created, error: createErr } =
+        await admin.auth.admin.createUser({
+          email: syntheticEmail,
+          email_confirm: true,
+          user_metadata: {
+            full_name: tgUser.fullName,
+            telegram_id: tgUser.id,
+            telegram_username: tgUser.username,
+          },
+        });
 
       if (createErr || !created.user) {
-        return NextResponse.json({error:"Не удалось создать профиль. Войдите через существующий аккаунт."}, {status:409});
+        return NextResponse.json(
+          {
+            error:
+              "Не удалось создать профиль. Войдите через существующий аккаунт.",
+          },
+          { status: 409 },
+        );
       }
       targetUserId = created.user.id;
       targetEmail = created.user.email || syntheticEmail;
@@ -432,63 +366,51 @@ export async function POST(req: NextRequest) {
         telegram_username: tgUser.username,
       });
 
-      if (writeError) return NextResponse.json({ error: "Не удалось сохранить профиль." }, { status: 409 });
+      if (writeError)
+        return NextResponse.json(
+          { error: "Не удалось сохранить профиль." },
+          { status: 409 },
+        );
       targetRole = roleMode;
     }
 
-    // Если у пользователя есть бизнес — автоматически подставляем Chat ID для уведомлений (если ещё не задан)
-    if (targetUserId) {
-      const { data: biz } = await admin
-        .from("businesses")
-        .select("id")
-        .eq("owner_id", targetUserId)
-        .maybeSingle();
-
-      if (biz?.id) {
-        const { data: ch } = await admin
-          .from("business_channels")
-          .select("owner_telegram_chat_id")
-          .eq("business_id", biz.id)
-          .maybeSingle();
-
-        if (!ch?.owner_telegram_chat_id) {
-          await admin.from("business_channels").upsert(
-            {
-              business_id: biz.id,
-              owner_telegram_chat_id: tgUser.id,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "business_id" }
-          );
-        }
-      }
-    }
-
-    if (!targetEmail) return NextResponse.json({error:"Нет подтверждённого аккаунта."}, {status:403});
+    if (!targetEmail)
+      return NextResponse.json(
+        { error: "Нет подтверждённого аккаунта." },
+        { status: 403 },
+      );
     // Генерируем одноразовый magiclink-токен, чтобы браузер получил полноценную сессию Supabase
-    const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
-      type: "magiclink",
-      email: targetEmail,
-    });
+    const { data: linkData, error: linkErr } =
+      await admin.auth.admin.generateLink({
+        type: "magiclink",
+        email: targetEmail,
+      });
 
-    if (linkErr || linkData?.user?.id !== targetUserId || !linkData?.properties?.hashed_token) {
+    if (
+      linkErr ||
+      linkData?.user?.id !== targetUserId ||
+      !linkData?.properties?.hashed_token
+    ) {
       return NextResponse.json(
         { error: "Не удалось создать сессию входа." },
-        { status: 500 }
+        { status: 500 },
       );
     }
 
-    return NextResponse.json({
-      ok: true,
-      token_hash: linkData.properties.hashed_token,
-      role: targetRole,
-      telegram_id: tgUser.id,
-      telegram_username: tgUser.username,
-    });
+    return NextResponse.json(
+      {
+        ok: true,
+        token_hash: linkData.properties.hashed_token,
+        role: targetRole,
+        telegram_id: tgUser.id,
+        telegram_username: tgUser.username,
+      },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (err) {
     return NextResponse.json(
       { error: "Не удалось войти через Telegram." },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

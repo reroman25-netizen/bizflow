@@ -124,7 +124,6 @@ test("Mailbox change uses the caller session and never sets confirmation flags",
     assert.equal(opts.headers.Authorization, "Bearer dummy");
     assert.deepEqual(Object.keys(JSON.parse(opts.body)).sort(), [
       "email",
-      "password",
     ]);
     sent++;
     return Response.json({});

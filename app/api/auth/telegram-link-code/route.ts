@@ -1,60 +1,54 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import {
-  createSignedStartParam,
-  createSixDigitLinkCode,
-} from "@/lib/telegramLinkStore";
-
-export const dynamic = "force-dynamic";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { start } from "@/lib/telegramLinkStore";
 
 export async function POST(req: NextRequest) {
+  const fail = () =>
+    NextResponse.json({ error: "Запросите новый код позже." }, { status: 429 });
   try {
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!supabaseUrl || !serviceRoleKey) {
-      return NextResponse.json(
-        { error: "Не настроены ключи Supabase на сервере." },
-        { status: 500 }
-      );
-    }
-
-    const authHeader = req.headers.get("authorization") || "";
-    const accessToken = authHeader.replace(/^Bearer\s+/i, "").trim();
-    if (!accessToken) {
-      return NextResponse.json({ error: "Требуется авторизация." }, { status: 401 });
-    }
-
-    const admin = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    const { data: userRes, error: userErr } = await admin.auth.getUser(accessToken);
-    if (userErr || !userRes.user || userRes.user.is_anonymous) {
-      return NextResponse.json({ error: "Сессия недействительна." }, { status: 401 });
-    }
-
-    const userId = userRes.user.id;
-    const code = createSixDigitLinkCode(userId, 15);
-    const startParam = createSignedStartParam(userId, 30);
-
-    const botUsername = (
-      process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME || "tiyinapp_bot"
-    )
-      .replace(/^@/, "")
-      .trim();
-
-    const deepLink = `https://t.me/${botUsername}?startapp=${startParam}`;
-
-    return NextResponse.json({
-      ok: true,
-      code,
-      deepLink,
-      expiresInMinutes: 15,
-    });
-  } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Не удалось создать код привязки." },
-      { status: 500 }
+    const name = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.replace(
+      /^@/,
+      "",
     );
+    if (
+      !name ||
+      !/^\w{5,32}$/.test(name) ||
+      !process.env.TELEGRAM_AUTH_BOT_TOKEN ||
+      !process.env.TIYIN_ID_WEBHOOK_SECRET
+    )
+      return fail();
+    if (req.headers.get("sec-fetch-site")==="cross-site") return fail();
+    const { intent } = await req.json();
+    if (!["login", "register", "link"].includes(intent)) return fail();
+    const db = getSupabaseAdmin();
+    let subject = null;
+    if (intent === "link") {
+      const token = req.headers
+        .get("authorization")
+        ?.match(/^Bearer (.+)$/)?.[1];
+      if (!token) return fail();
+      const { data, error } = await db.auth.getUser(token);
+      if (error || !data.user || data.user.is_anonymous) return fail();
+      subject = data.user.id;
+    }
+    const challenge = await start(db, intent, subject);
+    if (!challenge) return fail();
+    const response = NextResponse.json(
+      {
+        id: challenge.id,
+        url: "https://t.me/" + name + "?start=id_" + challenge.id,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+    response.cookies.set("__Host-tiyin-id", challenge.secret, {
+      secure: true,
+      httpOnly: true,
+      path: "/",
+      sameSite: "strict",
+      maxAge: 180,
+    });
+    return response;
+  } catch {
+    return fail();
   }
 }

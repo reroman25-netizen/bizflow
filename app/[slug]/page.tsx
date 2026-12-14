@@ -320,6 +320,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
   const [compactList, setCompactList] = useState(false);
   const [bottomTab, setBottomTab] = useState<BottomTab>("shop");
+  useEffect(()=>{if(new URLSearchParams(location.search).get("tiyin")==="orders") setBottomTab("orders")},[]);
   const [selectedCategory, setSelectedCategory] = useState("Все");
   const [catalogSearch, setCatalogSearch] = useState("");
   const [catalogSelectedCat, setCatalogSelectedCat] = useState<string | null>(null);
@@ -1979,6 +1980,10 @@ function BusinessStorefront({ slug }: { slug: string }) {
         {/* ================= TAB 3: МОИ ЗАКАЗЫ ================= */}
         {bottomTab === "orders" && (
           <div className="px-3.5 pt-4 space-y-4">
+            <div className="flex flex-wrap justify-between gap-2 text-sm text-tiyin-blue">
+              <a href={(userId?"/auth/security":"/auth")+"?returnTo="+encodeURIComponent("/"+slug+"?tiyin=orders")}>{userId?"TIYIN ID и безопасность":"Войти в TIYIN ID"}</a>
+              <a href="https://app.tiyin.kz/consumer/home" rel="noreferrer">Все ваши бонусы в TIYIN App ↗</a>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h1 className="font-bold text-lg text-neutral-950">Мои заказы</h1>

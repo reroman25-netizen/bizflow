@@ -35,19 +35,12 @@ export async function POST(req: NextRequest) {
     }
     const body = await req.json();
     const cleanEmail = String(body.email || "").trim().toLowerCase();
-    const password = String(body.password || "");
+
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail) || cleanEmail.endsWith("@telegram.tiyin.kz")) {
       return NextResponse.json(
         { error: "Укажите корректную электронную почту." },
-        { status: 400 }
-      );
-    }
-
-    if (password.length < 6) {
-      return NextResponse.json(
-        { error: "Пароль должен содержать минимум 6 символов." },
         { status: 400 }
       );
     }
@@ -60,7 +53,7 @@ export async function POST(req: NextRequest) {
     const change = await fetch(new URL("/auth/v1/user", supabaseUrl), {
       method: "PUT", redirect: "error", cache: "no-store",
       headers: { apikey: anon, Authorization: "Bearer " + accessToken, "Content-Type": "application/json" },
-      body: JSON.stringify({ email: cleanEmail, password }),
+      body: JSON.stringify({ email: cleanEmail }),
     });
     if (!change.ok) return NextResponse.json({error:"Не удалось начать привязку. Повторите вход и проверьте адрес."},{status:400});
     return NextResponse.json({ok:true,pending:true});

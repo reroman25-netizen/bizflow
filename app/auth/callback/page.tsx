@@ -1,126 +1,130 @@
 "use client";
-import { identityDestination, isConsumerLogin } from "@/lib/identityDestination";
+import { useEffect, useRef, useState } from "react";
+import { getSupabaseClient } from "@/lib/supabaseClient";
+import { takeFlow, personal } from "@/lib/identityFlow";
 import { Loading } from "@/components/ui/Loading";
 
-import { useEffect, useState, Suspense } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { getSupabaseClient } from "@/lib/supabaseClient";
-
-function AuthCallbackHandler() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const [errorMsg, setErrorMsg] = useState("");
-
-  useEffect(() => {
-    const finishOAuth = async () => {
-      try {
-        const supabase = getSupabaseClient();
-        const consumer = isConsumerLogin(window.location.hostname, searchParams.get("from"));
-        if (searchParams.has("error") || new URLSearchParams(location.hash.slice(1)).has("error")) throw new Error();
-        const roleMode = consumer || searchParams.get("role") === "client" ? "client" : "business";
-        const code = searchParams.get("code");
-
-        if (code) {
-          const { error } = await supabase.auth.exchangeCodeForSession(code);
-          if (error) throw error;
-        }
-
-        // Ждём немного, если Supabase разбирает hash-токен
-        let { data } = await supabase.auth.getSession();
-        if (!data.session) {
-          await new Promise((r) => setTimeout(r, 400));
-          const retry = await supabase.auth.getSession();
-          data = retry.data;
-        }
-
-        const session = data.session;
-        const user = session?.user;
-
-        if (!session || !user || user.is_anonymous) {
-          setErrorMsg("Не удалось завершить вход в TIYIN ID. Попробуйте ещё раз.");
-          return;
-        }
-
-        // Проверяем/создаём профиль
-        const { data: existingProf, error: readError } = await supabase
-          .from("profiles")
-          .select("id, full_name")
-          .eq("id", user.id)
-          .maybeSingle();
-
-        if (readError) throw readError;
-        const metaName =
-          (user.user_metadata?.full_name as string | undefined) ||
-          (user.user_metadata?.name as string | undefined) ||
-          "";
-
-
-        if (!existingProf) {
-          const { error: createError } = await supabase.from("profiles").insert({
-            id: user.id,
-            email: user.email || "",
-            full_name: metaName,
-            role: roleMode,
-          });
-          if (createError && createError.code !== "23505") throw createError;
-        } else if (!existingProf.full_name && metaName) {
-          await supabase
-            .from("profiles")
-            .update({ full_name: metaName })
-            .eq("id", user.id);
-        }
-
-        if (consumer) { router.replace("/consumer/home"); return; }
-        const checkRes = await fetch("/api/admin/check", {
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        });
-        if (checkRes.ok) {
-          const checkJson = await checkRes.json();
-          if (checkJson.isAdmin) {
-            router.replace("/admin");
-            return;
-          }
-        }
-
-        router.replace(identityDestination(consumer, roleMode));
-      } catch {
-        setErrorMsg("Не удалось завершить вход в TIYIN ID. Повторите попытку.");
-      }
-    };
-
-    finishOAuth();
-  }, [router, searchParams]);
-
-  if (errorMsg) {
-    return (
-      <div className="min-h-dvh bg-tiyin-bg flex items-center justify-center px-4">
-        <div className="max-w-sm w-full ui-panel p-6 text-center space-y-4 shadow-sm">
-          <div role="alert" className="text-sm font-semibold text-red-700">{errorMsg}</div>
-          <button
-            type="button"
-            onClick={() => router.replace(isConsumerLogin(location.hostname, searchParams.get("from")) ? "/auth?mode=client&from=consumer&tab=login" : "/auth?mode=business&tab=login")}
-            className="w-full py-3 ui-primary text-sm font-semibold"
-          >
-            Вернуться ко входу
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <Loading label="Выполняем вход в TIYIN ID..." />
+export default function Callback() {
+  const running = useRef(false);
+  const [error, setError] = useState(false);
+  const [reset, setReset] = useState<{ uid: string; target: string } | null>(
+    null,
   );
-}
-
-export default function AuthCallbackPage() {
-  return (
-    <Suspense
-      fallback={
-        <Loading label="Выполняем вход..." />
+  const [busy, setBusy] = useState(false);
+  const [retry, setRetry] = useState("/auth");
+  useEffect(() => {
+    if (running.current) return;
+    running.current = true;
+    (async () => {
+      const q = new URLSearchParams(location.search);
+      const code = q.get("code");
+      const fragment = location.hash;
+      history.replaceState(null, "", "/auth/callback");
+      if (!code || q.has("error") || fragment) throw Error();
+      const f = takeFlow();
+      setRetry("/auth?returnTo=" + encodeURIComponent(f.target));
+      const db = getSupabaseClient();
+      const { data, error } = await db.auth.exchangeCodeForSession(code);
+      if (error || !data.session) throw Error();
+      const {
+        data: { user },
+      } = await db.auth.getUser();
+      const recovery =
+        "redirectType" in data && data.redirectType === "recovery";
+      const linked = f.kind === "google-link" || f.kind === "mail";
+      if (
+        !user ||
+        user.is_anonymous ||
+        user.id !== data.session.user.id ||
+        (linked && user.id !== f.actor) ||
+        (f.kind === "recovery") !== recovery ||
+        (["google-link", "google"].includes(f.kind) &&
+          !user.identities?.some((i) => i.provider === "google")) ||
+        (["signup", "mail", "recovery"].includes(f.kind) &&
+          (!user.email_confirmed_at ||
+            !personal(user.email) ||
+            user.email?.toLowerCase() !== f.email))
+      ) {
+        await db.auth.signOut({ scope: "local" });
+        throw Error();
       }
-    >
-      <AuthCallbackHandler />
-    </Suspense>
+      if (recovery) {
+        setReset({ uid: user.id, target: f.target });
+        return;
+      }
+      const { data: profile, error: read } = await db
+        .from("profiles")
+        .select("id")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (read) throw read;
+      if (!profile) {
+        const { error } = await db.from("profiles").insert({
+          id: user.id,
+          email: user.email,
+          full_name: String(user.user_metadata?.full_name || "").slice(0, 120),
+          role: "client",
+        });
+        if (error && error.code !== "23505") throw error;
+      }
+      location.replace(f.target);
+    })().catch(() => setError(true));
+  }, []);
+  if (error)
+    return (
+      <main className="ui-auth ui-screen p-5">
+        <div className="ui-panel max-w-sm mx-auto p-6">
+          <p role="alert">
+            Не удалось подтвердить операцию. Откройте последнюю ссылку в
+            браузере, где начали вход, или повторите запрос.
+          </p>
+          <a className="ui-primary mt-4" href={retry}>
+            Ко входу
+          </a>
+        </div>
+      </main>
+    );
+  if (!reset) return <Loading label="Подтверждаем TIYIN ID…" />;
+  return (
+    <main className="ui-auth ui-screen p-5">
+      <form
+        className="ui-panel max-w-sm mx-auto p-6 space-y-4"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const password = String(
+            new FormData(e.currentTarget).get("password"),
+          );
+          setBusy(true);
+          try {
+            const { auth } = getSupabaseClient();
+            if ((await auth.getUser()).data.user?.id !== reset.uid)
+              throw Error();
+            const { error } = await auth.updateUser({ password });
+            if (error) throw error;
+            const logout = await auth.signOut({ scope: "global" });
+            if (logout.error) throw logout.error;
+            location.replace(retry);
+          } catch {
+            setError(true);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        <h1 className="ui-title">Новый пароль</h1>
+        <input
+          type="password"
+          name="password"
+          required
+          minLength={10}
+          placeholder="Не менее 10 символов"
+          autoComplete="new-password"
+          className="ui-field w-full p-3"
+        />
+        <button disabled={busy} className="ui-primary w-full">
+          Сохранить и войти заново
+        </button>
+      </form>
+    </main>
   );
 }

@@ -26,13 +26,17 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
   process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:3221";
   const store = compile("lib/telegramLinkStore.ts");
   const id = "ffffffff-ffff-4fff-8fff-ffffffffffff";
-  assert.equal(
-    store.verifySignedStartParam(store.createSignedStartParam(id)),
-    id,
-  );
+  process.env.TIYIN_ID_OTP_SECRET = token;
+  const seen = new Set();
   let known = false,
     subject = id;
   const db = {
+    async rpc(name, { key_id }) {
+      assert.equal(name, "tiyin_identity_challenge");
+      if (seen.has(key_id)) return { data: null };
+      seen.add(key_id);
+      return { data: "ok" };
+    },
     from(table) {
       assert.ok(["profiles", "businesses"].includes(table));
       return {
@@ -102,8 +106,10 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
   );
   assert.equal((await run({ action: "link" })).status, 409);
   known = true;
+  seen.clear();
   assert.equal((await (await run({})).json()).role, "business");
-  assert.equal((await (await run({})).json()).token_hash, "test");
+  assert.equal((await run({})).status, 409);
+  seen.clear();
   subject = "other";
   assert.equal((await run({})).status, 500);
   const params = new URLSearchParams({
@@ -124,7 +130,7 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
       await run({
         ...mini,
         action: "link_by_code",
-        startParam: store.createSignedStartParam(id),
+        startParam: "legacy",
       })
     ).status,
     400,
