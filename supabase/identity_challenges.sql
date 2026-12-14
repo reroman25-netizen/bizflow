@@ -66,8 +66,23 @@ BEGIN
  END IF;
  RETURN NULL;
 END $$;
-REVOKE ALL ON FUNCTION public.tiyin_identity_challenge(text,text,text,uuid,text,text,text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.tiyin_identity_challenge(text,text,text,uuid,text,text,text) TO service_role;
+-- Default ACLs can include project-specific roles and grant options.
+-- Normalize only this new signature, before the creating transaction commits.
+REVOKE ALL ON FUNCTION public.tiyin_identity_challenge(text,text,text,uuid,text,text,text) FROM PUBLIC;
+DO $normalize$
+DECLARE
+ f oid := 'public.tiyin_identity_challenge(text,text,text,uuid,text,text,text)'::regprocedure;
+ recipient name;
+BEGIN
+ FOR recipient IN
+   SELECT DISTINCT pg_get_userbyid(a.grantee)
+   FROM pg_proc p CROSS JOIN LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+   WHERE p.oid=f AND a.grantee NOT IN (0,p.proowner)
+ LOOP
+   EXECUTE format('REVOKE ALL ON FUNCTION public.tiyin_identity_challenge(text,text,text,uuid,text,text,text) FROM %I RESTRICT',recipient);
+ END LOOP;
+END $normalize$;
+GRANT EXECUTE ON FUNCTION public.tiyin_identity_challenge(text,text,text,uuid,text,text,text) TO CURRENT_USER,service_role;
 DO $$ DECLARE r text; f oid:='public.tiyin_identity_challenge(text,text,text,uuid,text,text,text)'::regprocedure;
 BEGIN
  FOREACH r IN ARRAY ARRAY['anon','authenticated','service_role'] LOOP
@@ -77,7 +92,13 @@ BEGIN
  (r<>'service_role' AND pg_has_role(r,'service_role','MEMBER'))
  THEN RAISE EXCEPTION 'Identity access check failed for %',r; END IF;
  END LOOP;
- IF EXISTS(SELECT FROM pg_proc p,aclexplode(p.proacl) a WHERE p.oid=f AND a.grantee NOT IN (p.proowner,'service_role'::regrole::oid))
+ IF NOT EXISTS (
+   SELECT FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
+   WHERE p.oid=f AND p.proowner=current_user::regrole AND p.proowner<>'service_role'::regrole
+   HAVING count(*)=2 AND bool_and(a.privilege_type='EXECUTE' AND a.grantor=p.proowner AND NOT a.is_grantable)
+      AND count(*) FILTER (WHERE a.grantee=p.proowner)=1
+      AND count(*) FILTER (WHERE a.grantee='service_role'::regrole)=1
+ )
  THEN RAISE EXCEPTION 'Unexpected identity RPC grant'; END IF;
 END $$;
 NOTIFY pgrst,'reload schema';
