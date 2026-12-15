@@ -147,6 +147,9 @@ async function connect(database = name, user = "postgres") {
   await check("matches_after");
   await q(read("supabase/profile_security_check.sql"));
   await q(read("supabase/consumer_v1.sql"));
+  await q(read("supabase/storefront_wallet.sql"));
+  await q("create table business_channels(business_id uuid primary key,owner_telegram_chat_id text)");
+  await q(read("supabase/storefront_wallet_check.sql"));
   await q(read("supabase/telegram_identity_check.sql"));
   db = original;
   console.log("PASS PostgreSQL 15.8, ordered migrations and function hashes");
@@ -207,7 +210,7 @@ async function connect(database = name, user = "postgres") {
   const rpc = async (c, sql, args) =>
     (await c.query("select * from public." + sql, args)).rows[0];
   const deny = (promise) => assert.rejects(promise, { code: "42501" });
-  function checkout(c, buyer, target = card, key = randomUUID(), want = true) {
+  function checkout(c, buyer, target = card, key = randomUUID(), want = true, phone = null) {
     return rpc(c, "create_order_with_access($1,$2,$3,$4,$5,$6)", [
       a,
       token,
@@ -216,7 +219,8 @@ async function connect(database = name, user = "postgres") {
       {
         order_code: key.slice(0, 8),
         client_name: "Test",
-        client_phone: "+77000000000",
+        client_phone: phone || "+77000000000",
+        wallet_scope:phone?"buyer-v1":undefined,
         client_id: target,
         items: [],
         total_price: 100,
@@ -241,6 +245,17 @@ async function connect(database = name, user = "postgres") {
   const balance = async () =>
     (await first("select bonus_balance from clients where id=$1", [card]))
       .bonus_balance;
+  const customer=randomUUID();
+  await q("insert into auth.users(id) values ($1)",[customer]);
+  const buy=(c,who,phone)=>checkout(c,who,null,randomUUID(),false,phone);
+  assert.equal((await buy(x,u,"+77000000001")).client_id,card);
+  assert.equal((await buy(x,null,"+77000000000")).client_id,null);
+  assert.equal((await buy(x,customer,"+77000000000")).client_id,null);
+  const firstPurchases=await Promise.all([buy(x,customer,"+77000000002"),buy(y,customer,"+77000000003")]);
+  assert.ok(firstPurchases[0].client_id);
+  assert.equal(firstPurchases[0].client_id,firstPurchases[1].client_id);
+  await deny(checkout(x,v,card,randomUUID(),false,"+77000000000"));
+  console.log("PASS storefront UUID wallet, guest collision, first checkout race, wrong owner");
   await deny(checkout(x, v));
   await deny(checkout(x, null));
   await deny(checkout(x, v, null));
@@ -405,6 +420,12 @@ async function connect(database = name, user = "postgres") {
     "insert into tiyin_app.links(client,shop,actor,proprietor) select $1,$2,$3,owner_id from businesses where id=$2",
     [linked, a, u],
   );
+  const linkedOnly=randomUUID();
+  await q("insert into auth.users(id) values($1)",[linkedOnly]);
+  await q("update tiyin_app.links set actor=$1 where client=$2",[linkedOnly,linked]);
+  assert.equal((await buy(x,linkedOnly,"+77000000009")).client_id,null);
+  assert.equal((await buy(x,null,"+7 700 000 00 00")).client_id,null);
+  await q("update tiyin_app.links set actor=$1 where client=$2",[u,linked]);
   await deny(checkout(x, u, linked));
   await deny(rpc(x, "merge_bonus_clients($1,'+77000000000')", [a]));
   assert.equal(
@@ -416,7 +437,7 @@ async function connect(database = name, user = "postgres") {
     "1",
   );
   assert.equal(
-    (await first("select count(*) n from clients where business_id=$1", [a])).n,
+    (await first("select count(*) n from clients where business_id=$1 and id<>$2", [a,firstPurchases[0].client_id])).n,
     "4",
   );
   assert.equal(

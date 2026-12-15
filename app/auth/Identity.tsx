@@ -54,8 +54,8 @@ const notice =
   "Если отправка доступна, проверьте почту. Откройте последнюю ссылку в этом браузере.";
 const otpEnabled = process.env.NEXT_PUBLIC_TIYIN_EMAIL_OTP === "1";
 const demo = "Интерактивное превью. Отправка данных отключена.";
-export default function Identity({ security = false }: { security?: boolean }) {
-  const [step, setStep] = useState<Step>(security ? "security" : "home");
+export default function Identity({ security=false, shop, businessLink }: {security?:boolean;shop?:{target:string;close:()=>void;save:()=>void};businessLink?:()=>void}) {
+  const [step,setStep]=useState<Step>(businessLink?"telegram":security?"security":"home");
   const [target, setTarget] = useState("");
   const [status, message] = useState("");
   const [busy, wait] = useState(false);
@@ -88,9 +88,9 @@ export default function Identity({ security = false }: { security?: boolean }) {
   }
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    const dest = destination(location.hostname, q);
+    const dest=shop?.target || destination(location.hostname,q);
     setTarget(dest);
-    if (!security && q.get("tab") === "register")
+    if (!shop && !security && q.get("tab") === "register")
       go(otpEnabled ? "email" : "login");
     const detect = () => {
       if (
@@ -110,7 +110,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
           data: { user },
         } = await db.auth.getUser();
         if (!user || user.is_anonymous) {
-          location.replace("/auth?returnTo=/auth/security");
+          if(shop)shop.close();else if(!businessLink)location.replace("/auth?returnTo=/auth/security");
           return;
         }
         const { data, error } = await db
@@ -139,7 +139,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
   useEffect(() => {
     if (!account) return;
     const { data } = getSupabaseClient().auth.onAuthStateChange((_event, s) => {
-      if (!s || s.user.id !== account.id) location.replace("/auth");
+      if (!s || s.user.id !== account.id) shop?shop.close():location.replace("/auth");
       else setAccess(s.access_token);
     });
     return () => data.subscription.unsubscribe();
@@ -202,9 +202,10 @@ export default function Identity({ security = false }: { security?: boolean }) {
       );
       return;
     }
+    shop?.save();
     const redirectTo = begin({
       kind: security ? "google-link" : "google",
-      target: security ? "/auth/security" : target,
+      target: security && !shop ? "/auth/security" : target,
       actor: account?.id,
     });
     const auth = getSupabaseClient().auth;
@@ -282,7 +283,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
           message(result.error || problem);
           return;
         }
-        location.reload();
+        if(businessLink)businessLink();else location.reload();
         return;
       }
       if (step === "password") {
@@ -323,7 +324,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
         const redirect = begin({
           kind: "mail",
           actor: account?.id,
-          target: "/auth/security",
+          target: shop?.target || "/auth/security",
           email: address,
         });
         const { error } = await auth.updateUser(
@@ -416,7 +417,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
         });
         if (error && error.code !== "23505") throw error;
       }
-      location.replace(target);
+      if(shop)shop.close();else location.replace(target);
     });
   }
   const back = () =>
@@ -452,9 +453,9 @@ export default function Identity({ security = false }: { security?: boolean }) {
     go("recovery");
   };
   return (
-    <main className="id-screen ui-screen">
+    <main className={shop||businessLink?"id-screen shop-identity":"id-screen ui-screen"}>
       <section className="id-window">
-        <header>
+        {!(shop||businessLink)?<header>
           {active ? (
             <a
               href={target === "/auth/security" ? "/" : target || "/"}
@@ -469,8 +470,8 @@ export default function Identity({ security = false }: { security?: boolean }) {
           )}
           <span>TIYIN</span>
           <ShieldCheck />
-        </header>
-        <div className="id-emblem">
+        </header>: !active && !businessLink && <button className="flex gap-2 items-center" disabled={busy} onClick={back}><ArrowLeft size={16}/> Назад</button>}
+        {!(shop||businessLink) && <div className="id-emblem">
           {security ? (
             <ShieldCheck />
           ) : telegram ? (
@@ -484,8 +485,8 @@ export default function Identity({ security = false }: { security?: boolean }) {
           ) : (
             <Mail />
           )}
-        </div>
-        <h1>{titles[step]}</h1>
+        </div>}
+        {(!shop||!active)&&!businessLink&&<h1>{titles[step]}</h1>}
 
         {!initial ? (
           <p>Загрузка…</p>
@@ -493,7 +494,8 @@ export default function Identity({ security = false }: { security?: boolean }) {
           <>
             {step === "home" && (
               <>
-                <p className="id-caption">Один аккаунт для покупок и бизнеса</p>
+                {!shop && <p className="id-caption">Один аккаунт для покупок и бизнеса</p>}
+                {shop && <h1>Вход и регистрация</h1>}
                 <details className="id-caption">
                   <summary>Не удаётся войти в старый аккаунт?</summary>
                   Если у вас нет подтверждённой почты или подключённого Google,
@@ -505,8 +507,9 @@ export default function Identity({ security = false }: { security?: boolean }) {
                   <button
                     className="ui-primary w-full mb-3"
                     disabled={busy}
+
                     onClick={() =>
-                      startOAuth(target).catch(() =>
+                      (shop?.save(), startOAuth(target)).catch(() =>
                         message("Не удалось начать единый вход."),
                       )
                     }
@@ -516,7 +519,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                 )}
                 <div className="id-list">
                   {row(<b>G</b>, "Продолжить через Google", () => go("google"))}
-                  {row(<Mail />, "Продолжить по электронной почте", () =>
+                  {row(<Mail />, shop?"Электронная почта":"Продолжить по электронной почте", () =>
                     go(otpEnabled ? "email" : "login"),
                   )}
                 </div>
@@ -549,13 +552,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                           ? account?.email
                           : "Подключить личную почту",
                   )}
-                  {row(
-                    <Send />,
-                    "Telegram для уведомлений",
-                    () => go("telegram"),
-                    linked ? "Подключён" : "Подключить",
-                    linked,
-                  )}
+
                   {row(
                     <b>G</b>,
                     "Google",
@@ -580,7 +577,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                         scope: "local",
                       });
                       if (error) throw error;
-                      location.replace("/auth");
+                      shop?shop.close():location.replace("/auth");
                     })
                   }
                 >
@@ -595,7 +592,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                         scope: "global",
                       });
                       if (error) throw error;
-                      location.replace("/auth");
+                      shop?shop.close():location.replace("/auth");
                     })
                   }
                 >
@@ -622,7 +619,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                 </button>
               </div>
             )}
-            {security && telegram && (
+            {businessLink && security && telegram && (
               <div className="id-form">
                 <p>
                   Подключите Telegram к текущему аккаунту для уведомлений о
@@ -638,7 +635,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                         key={String(mini)}
                         action="link"
                         accessToken={access}
-                        onSuccess={() => location.reload()}
+                        onSuccess={()=>businessLink?businessLink():location.reload()}
                         onError={message}
                       />
                     )}

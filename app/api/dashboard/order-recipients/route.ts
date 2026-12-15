@@ -26,7 +26,7 @@ async function getOwnedBusiness(req: NextRequest) {
     .maybeSingle();
 
   if (!biz) return null;
-  return { admin, business: biz };
+  return { admin, business: biz, actor:userRes.user.id };
 }
 
 export async function GET(req: NextRequest) {
@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       ? (chan.telegram_order_recipients as RecipientItem[])
       : [];
 
-    let recipients: RecipientItem[] = rawList
+    const recipients: RecipientItem[] = rawList
       .filter((r) => r && typeof r.chat_id === "string" && r.chat_id.trim())
       .map((r, idx) => ({
         id: String(r.id || `rec-${idx}`),
@@ -55,17 +55,8 @@ export async function GET(req: NextRequest) {
         chat_id: String(r.chat_id).trim(),
       }));
 
-    if (recipients.length === 0 && chan?.owner_telegram_chat_id?.trim()) {
-      recipients = [
-        {
-          id: "owner-default",
-          name: "Владелец",
-          chat_id: chan.owner_telegram_chat_id.trim(),
-        },
-      ];
-    }
 
-    return NextResponse.json({ ok: true, recipients });
+    return NextResponse.json({ ok: true, recipients, owner:chan?.owner_telegram_chat_id || null });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Ошибка загрузки" },
@@ -82,6 +73,19 @@ export async function PATCH(req: NextRequest) {
     }
 
     const body = await req.json();
+    if (body.connectOwner === true) {
+      const {admin,business,actor}=owned;
+      const {data,error}=await admin.from("profiles").select("telegram_id").eq("id",actor).single();
+      const owner=String(data?.telegram_id || "");
+      if(error || !/^[1-9]\d{0,19}$/.test(owner))
+        return NextResponse.json({error:"Сначала подтвердите Telegram."},{status:409});
+      const write=await admin.from("business_channels").upsert({
+        business_id:business.id, owner_telegram_chat_id:owner, updated_at:new Date().toISOString()
+      },{onConflict:"business_id"});
+      if(write.error)throw write.error;
+      return NextResponse.json({owner});
+    }
+    if(!Array.isArray(body.recipients))return NextResponse.json({error:"Нужен список получателей."},{status:400});
     const incoming = Array.isArray(body.recipients) ? body.recipients : [];
 
     const cleaned: RecipientItem[] = [];
@@ -101,12 +105,10 @@ export async function PATCH(req: NextRequest) {
     }
 
     const { admin, business } = owned;
-    const primaryChatId = cleaned[0]?.chat_id || "";
 
     const { error } = await admin.from("business_channels").upsert(
       {
         business_id: business.id,
-        owner_telegram_chat_id: primaryChatId,
         telegram_order_recipients: cleaned,
         updated_at: new Date().toISOString(),
       },

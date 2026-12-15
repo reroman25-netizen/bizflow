@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
-import { ownsBonusAccount, findClientByPhone, normalizeKzPhoneForCashback } from "@/lib/cashback";
+import { ownsBonusAccount, buyerWallet, normalizeKzPhoneForCashback } from "@/lib/cashback";
 
 import { accessOrders, accessJson, activeSession, hashAccess, resolveOrderBusiness, sameOrigin, uuid, verifiedOrderBuyer } from "@/lib/orderAccess";
 
@@ -143,12 +143,7 @@ export async function POST(req: NextRequest) {
 
     const rawTotalBeforeBonus = itemsSubtotal + deliveryFee;
 
-    const existingClient = await findClientByPhone({
-      buyer,
-      businessId,
-      rawPhone: normalizedPhone,
-      createIfMissing: false,
-    });
+    const existingClient = await buyerWallet(businessId,buyer);
 
     const requested = Number(requestedBonusSpent || 0);
     const wantsBonus = Boolean(useBonus) || requested > 0;
@@ -172,6 +167,7 @@ export async function POST(req: NextRequest) {
         comment: String(comment || "").trim(),
         items: verifiedItems,
         total_price: Math.max(0, Math.round(rawTotalBeforeBonus)),
+        wallet_scope: "buyer-v1",
         checkout_use_bonus: wantsBonus,
         checkout_requested_bonus: Number.isFinite(requested) ? requested : 0,
         checkout_telegram_recipients: recipients,

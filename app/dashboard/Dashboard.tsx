@@ -1,4 +1,5 @@
 "use client";
+import Identity from "@/app/auth/Identity";
 import { CatalogSettings } from "./CatalogSettings";
 import { Sheet } from "@/components/ui/Sheet";
 import { Loading } from "@/components/ui/Loading";
@@ -203,6 +204,22 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [previewReceiptOrder, setPreviewReceiptOrder] = useState<Order | null>(null);
 
   // Telegram order recipients (owner / managers without dashboard access)
+  const [ownerChannel,setOwnerChannel]=useState<string|null>(null);
+  const [linkingOwner,setLinkingOwner]=useState(false);
+  async function connectOwner(){
+    setLinkingOwner(false);
+    setTgRecError("");
+    try {
+      const res=await fetch("/api/dashboard/order-recipients",{
+        method:"PATCH",headers:{Authorization:"Bearer "+accessToken,"Content-Type":"application/json"},
+        body:JSON.stringify({connectOwner:true})
+      });
+      const data=await res.json();
+      if(!res.ok||!data.owner)throw Error();
+      setLinkedTelegramId(data.owner);
+      setOwnerChannel(data.owner);
+    } catch {setTgRecError("Не удалось подключить уведомления владельца. Обновите страницу и повторите.");}
+  }
   const [tgRecipients, setTgRecipients] = useState<TelegramOrderRecipient[]>([]);
   const [tgRecipientsLoading, setTgRecipientsLoading] = useState(false);
   const [tgRecipientsSaving, setTgRecipientsSaving] = useState(false);
@@ -553,6 +570,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         if (recRes.ok) {
           const recJson = await recRes.json();
           if (Array.isArray(recJson.recipients)) {
+            setOwnerChannel(recJson.owner);
             setTgRecipients(recJson.recipients);
           }
         }
@@ -3278,13 +3296,23 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     </div>
                   </div>
 
+                  <div className="rounded-2xl bg-slate-50 p-4 space-y-2">
+                    <strong className="text-sm">Уведомления владельца</strong>
+                    {linkedTelegramId && ownerChannel===linkedTelegramId ? <p className="text-sm">Telegram подключён</p> :
+                      <button type="button" disabled={tgRecipientsLoading} className="ui-primary" onClick={()=>{
+                        if(ownerChannel&&!confirm("Заменить текущий канал владельца на ваш Telegram?"))return;
+                        if(linkedTelegramId) void connectOwner();else setLinkingOwner(true);
+                      }}>Подключить мой Telegram</button>}
+                    {linkingOwner&&<Sheet title="Telegram владельца" close={()=>setLinkingOwner(false)}>
+                      <Identity security businessLink={connectOwner}/>
+                    </Sheet>}
+                  </div>
                   {/* Current recipients list */}
                   {tgRecipientsLoading ? (
                     <div className="text-xs text-slate-400">Загрузка получателей...</div>
                   ) : tgRecipients.length === 0 ? (
                     <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 p-4 text-xs text-slate-500">
-                      Получатели пока не добавлены — укажите Telegram Chat ID ниже, чтобы
-                      заказы и чеки приходили мгновенно.
+                      Дополнительные получатели пока не добавлены.
                     </div>
                   ) : (
                     <div className="space-y-2">

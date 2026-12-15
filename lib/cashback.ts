@@ -201,3 +201,15 @@ export async function ownsBonusAccount(business:string,client:string|null|undefi
   if(error) throw error;
   return data?.id===client;
 }
+
+// Never resolve wallet ownership from a delivery contact, including when no card exists.
+export async function buyerWallet(business:string, buyer:string|null) {
+  if(!buyer)return null;
+  const {data,error}=await getSupabaseAdmin().from("clients")
+    .select("id,name,bonus_balance,bonus_expires_at")
+    .eq("business_id",business).eq("user_id",buyer).limit(2);
+  if(error)throw error;
+  // An ambiguous wallet requires explicit reconciliation. No first-row selection.
+  if(data && data.length>1)throw Error("Ambiguous buyer wallet");
+  return data?.[0]??null;
+}

@@ -52,8 +52,6 @@ import {
   RefreshCw,
   Flag,
   Gift,
-  ChevronDown,
-  ChevronUp,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
@@ -66,9 +64,11 @@ import {
   ClientDeliverySummary,
 } from "@/lib/types";
 import { formatKZT, formatDate, cleanPhoneForWa, cleanTelegramHandle } from "@/lib/format";
-import { BrandLogo } from "@/components/BrandLogo";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
-import { storefrontPhoneKey } from "@/lib/storefrontPwa";
+import BuyerProfile from "@/components/storefront/BuyerProfile";
+import dynamic from "next/dynamic";
+import type {User} from "@supabase/supabase-js";
+const ShopIdentity = dynamic(()=>import("@/app/auth/Identity"),{ssr:false});
 import { LiveTrackingEmbed } from "@/components/LiveTrackingEmbed";
 import { LiveTrackingView } from "@/components/LiveTrackingView";
 import { CATEGORY_PRESETS, CategoryPreset } from "@/lib/categoryPresets";
@@ -113,7 +113,7 @@ interface DisplayCategory {
   count: number;
 }
 
-type BottomTab = "shop" | "catalog" | "orders";
+type BottomTab = "shop" | "catalog" | "profile" | "orders";
 
 const DELIVERY_OPTIONS = [
   {
@@ -377,7 +377,12 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("+7 ");
   const [comment, setComment] = useState("");
-  const [userId, setUserId] = useState<string | null>(null);
+  const [buyer,setBuyer]=useState<User|null>(null);
+  const [buyerName,setBuyerName]=useState("");
+  const [authPanel,setAuthPanel]=useState<"login"|"security"|null>(null);
+  const previousBuyer=useRef<string|undefined>(undefined);
+  const balanceRequest=useRef(0);
+  const historyRequest=useRef(0);
 
   const [cashbackEnabled, setCashbackEnabled] = useState(false);
   const [cashbackPercent, setCashbackPercent] = useState(5);
@@ -387,11 +392,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const [clientBonusTx, setClientBonusTx] = useState<
     { id: string; type: string; amount: number; balance_after: number; order_code: string; note: string; created_at: string }[]
   >([]);
-  const [bonusHistoryOpen, setBonusHistoryOpen] = useState(false);
-  const [bonusLookupOpen, setBonusLookupOpen] = useState(false);
-  const [bonusLookupPhone, setBonusLookupPhone] = useState("+7 ");
-  const [bonusLoading, setBonusLoading] = useState(false);
-  const [bonusCheckedPhone, setBonusCheckedPhone] = useState("");
+  const [bonusLoading,setBonusLoading]=useState(false);
+  const [balanceError,setBalanceError]=useState(false);
   const [useBonusInCart, setUseBonusInCart] = useState(false);
 
   const [connect, setConnect] = useState<{token?:string;product?:{id:string;name:string}}>();
@@ -414,6 +416,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
   const loadMyOrders = useCallback(async (businessId: string, restore = false) => {
     setLoadingMyOrders(true);
     try {
+      const current=++historyRequest.current;
       const { data } = await getSupabaseClient().auth.getSession();
       const token = data.session?.access_token;
       const res = await fetch("/api/orders/client-history", {
@@ -423,7 +426,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
       });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json.orders)) {
+        if(current===historyRequest.current && Array.isArray(json.orders)){
           setMyOrders(json.orders);
           try {
             const key = "tiyin:awaiting:"+businessId;
@@ -443,25 +446,19 @@ function BusinessStorefront({ slug }: { slug: string }) {
   }, [slug]);
 
   const fetchClientCashback = useCallback(
-    async (businessId: string, phoneOverride?: string) => {
-      if (!businessId) return;
-      const storedPhone =
-        typeof window !== "undefined"
-          ? window.localStorage.getItem(storefrontPhoneKey(businessId)) || ""
-          : "";
-      const targetPhone = (phoneOverride ?? storedPhone).trim();
+    async (businessId:string) => {
+      const current=++balanceRequest.current;
       setBonusLoading(true);
+      setBalanceError(false);
       try {
-        const qs = new URLSearchParams({ businessId });
-        if (targetPhone && targetPhone.replace(/\D/g, "").length >= 10) {
-          qs.set("phone", targetPhone);
-        }
+        const qs=new URLSearchParams({businessId});
         const token = (await getSupabaseClient().auth.getSession()).data.session?.access_token;
         const res = await fetch(`/api/storefront/cashback?${qs.toString()}`, {
           headers: token ? {Authorization:"Bearer "+token} : {},
           cache: "no-store",
         });
         const json = await res.json();
+        if(current!==balanceRequest.current)return;
         if (res.ok && json.ok) {
           setCashbackEnabled(Boolean(json.enabled));
           setCashbackPercent(Number(json.percent ?? 5));
@@ -469,20 +466,11 @@ function BusinessStorefront({ slug }: { slug: string }) {
           setCashbackWelcomeBonus(Number(json.welcomeBonus ?? 0));
           setClientBonusBalance(Number(json.bonusBalance || 0));
           setClientBonusTx(Array.isArray(json.transactions) ? json.transactions : []);
-          if (targetPhone && targetPhone.replace(/\D/g, "").length >= 10) {
-            setBonusCheckedPhone(targetPhone);
-            if (typeof window !== "undefined") {
-              window.localStorage.setItem(storefrontPhoneKey(businessId), targetPhone);
-            }
-            setClientPhone((prev) =>
-              prev.replace(/\D/g, "").length >= 10 ? prev : targetPhone
-            );
-          }
-        }
+        } else throw Error();
       } catch {
-        // ignore
+        if(current===balanceRequest.current){setBalanceError(true);setClientBonusBalance(0);setClientBonusTx([]);setUseBonusInCart(false)}
       } finally {
-        setBonusLoading(false);
+        if(current===balanceRequest.current)setBonusLoading(false);
       }
     },
     []
@@ -503,16 +491,6 @@ function BusinessStorefront({ slug }: { slug: string }) {
     const loadStorefront = async () => {
       const supabase = getSupabaseClient();
 
-      const { data: sess } = await supabase.auth.getSession();
-      if (sess.session?.user) {
-        setUserId(sess.session.user.id);
-        const { data: prof } = await supabase
-          .from("profiles")
-          .select("full_name")
-          .eq("id", sess.session.user.id)
-          .maybeSingle();
-        if (prof?.full_name) setClientName(prof.full_name);
-      }
 
       const { data: biz,error:businessError } = await supabase
         .from("businesses")
@@ -587,8 +565,23 @@ function BusinessStorefront({ slug }: { slug: string }) {
       }
 
       setLoading(false);
-      loadMyOrders(typedBiz.id,true);
-      fetchClientCashback(typedBiz.id);
+      const key="store:return:"+slug;
+      try {
+        const saved=sessionStorage.getItem(key);
+        if(saved && new URLSearchParams(location.search).get("tiyin")==="orders"){
+          sessionStorage.removeItem(key);
+          const d=JSON.parse(saved);
+          if(d.business===typedBiz.id && d.until>Date.now() && ["profile","shop","catalog","orders"].includes(d.tab)){
+            setSelectedCategory(d.selected||"Все");setCompactList(!!d.compact);
+            setActiveProduct((prodRes.data as Product[]|null)?.find(item=>item.id===d.product)||null);
+            setBottomTab(d.tab); setCart(d.cart);setCatalogSelectedCat(d.category);setCatalogSearch(d.search);
+            setCheckoutOpen(d.checkout);setPaymentMethod(d.payment);setDeliveryMethod(d.delivery);setDeliveryAddress(d.address);
+            setClientPhone(d.phone);setClientName(d.name);setComment(d.comment);checkoutRequest.current=d.request;
+            pendingOffset.current=d.scroll;
+            history.replaceState(history.state,"",location.pathname);
+          }
+        }
+      } catch { /* No valid local checkout draft */ }
 
       if (typeof window !== "undefined") {
         try {
@@ -628,17 +621,35 @@ function BusinessStorefront({ slug }: { slug: string }) {
     return () => window.clearInterval(t);
   }, [bottomTab, business?.id, loadMyOrders]);
 
-  useEffect(() => {
-    if (!business?.id || !cashbackEnabled) return;
-    const digits = clientPhone.replace(/\D/g, "");
-    if (digits.length < 10) return;
-    const t = window.setTimeout(() => {
-      fetchClientCashback(business.id, clientPhone.trim());
-    }, 500);
-    return () => window.clearTimeout(t);
-  }, [clientPhone, business?.id, cashbackEnabled, fetchClientCashback]);
+  useEffect(()=>{
+    const db=getSupabaseClient();
+    const {data}=db.auth.onAuthStateChange((_event,s)=>{
+      const next=s?.user && !s.user.is_anonymous?s.user:null;
+      if(previousBuyer.current!==next?.id){
+        balanceRequest.current++;historyRequest.current++;
+        setClientBonusBalance(0);setClientBonusTx([]);setMyOrders([]);setUseBonusInCart(false);setBuyerName("");
+      }
+      setBuyer(next);
+    });
+    return ()=>data.subscription.unsubscribe()
+  },[]);
 
-  const positions = useRef<Record<BottomTab, number>>({ shop: 0, catalog: 0, orders: 0 });
+  useEffect(()=>{
+    if(!business?.id)return;
+    const id=buyer?.id;
+    if(previousBuyer.current && previousBuyer.current!==id){
+      setClientName("");setClientPhone("+7 ");setDeliveryAddress("");setComment("");setAuthPanel(null);
+    }
+    previousBuyer.current=id;
+    setBuyerName("");setMyOrders([]);setClientBonusBalance(0);setClientBonusTx([]);setUseBonusInCart(false);
+    let alive=true;
+    if(id)void getSupabaseClient().from("profiles").select("full_name").eq("id",id).maybeSingle().then(({data})=>{
+      if(alive && data?.full_name){setBuyerName(data.full_name);setClientName(n=>n||data.full_name)}
+    });
+    void fetchClientCashback(business.id);void loadMyOrders(business.id,true);
+    return ()=>{alive=false;balanceRequest.current++;historyRequest.current++}
+  },[buyer?.id,business?.id,fetchClientCashback,loadMyOrders]);
+  const positions = useRef<Record<BottomTab, number>>({ shop: 0, catalog: 0, profile:0, orders: 0 });
   const pendingOffset = useScreenPosition(bottomTab);
   const switchTab = (next: BottomTab) => {
     positions.current[bottomTab] = window.scrollY;
@@ -648,7 +659,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
     if (next === "orders" && business) void loadMyOrders(business.id);
   };
   const covered =
-    activeProduct ||
+    authPanel || activeProduct ||
     checkoutOpen ||
     orderResult ||
     bookingService ||
@@ -670,6 +681,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                   setCatalogSelectedCat(null);
                   setCatalogSearch("");
                 }
+              : bottomTab==="orders"?()=>switchTab("profile")
               : bottomTab !== "shop"
                 ? () => switchTab("shop")
                 : undefined,
@@ -1066,11 +1078,8 @@ function BusinessStorefront({ slug }: { slug: string }) {
       if (res.ok) {
         checkoutRequest.current = null;
         if(!json.requiresOnlinePayment) feedback("success")
-        if (typeof window !== "undefined" && clientPhone.trim().replace(/\D/g, "").length >= 10) {
-          try { window.localStorage.setItem(storefrontPhoneKey(business.id), clientPhone.trim()); } catch { /* Optional autofill. */ }
-        }
         setUseBonusInCart(false);
-        fetchClientCashback(business.id, clientPhone.trim());
+        void fetchClientCashback(business.id);
         if (json.orderCode) {
           void loadMyOrders(business.id);
         }
@@ -1499,15 +1508,21 @@ function BusinessStorefront({ slug }: { slug: string }) {
 
   return (
     <div className="tiyin-store" style={theme(brandColor)}>
+      {authPanel && <Sheet title={authPanel==="security"?"Безопасность":"Вход и регистрация"} close={()=>setAuthPanel(null)}>
+        <ShopIdentity security={authPanel==="security"} shop={{
+          target:"/"+slug+"?tiyin=orders", close:()=>setAuthPanel(null),
+          save:()=>sessionStorage.setItem("store:return:"+slug,JSON.stringify({
+            business:business.id,until:Date.now()+600000,tab:bottomTab,cart,selected:selectedCategory,compact:compactList,product:activeProduct?.id,category:catalogSelectedCat,search:catalogSearch,
+            checkout:checkoutOpen,payment:paymentMethod,delivery:deliveryMethod,address:deliveryAddress,
+            phone:clientPhone,name:clientName,comment,request:checkoutRequest.current,scroll:window.scrollY
+          }))
+        }}/>
+      </Sheet>}
       <header className="sticky top-0 z-30">
         <div className="max-w-2xl mx-auto px-3.5 h-14 flex items-center justify-between gap-2">
-          <Link
-            href="/"
-            aria-label="Назад к поиску"
-            className="w-9 h-9 rounded-full bg-[#F1F3F6] hover:bg-[#E6E9EF] flex items-center justify-center text-tiyin-ink tiyin-press shrink-0"
-          >
-            <ArrowLeft className="w-4 h-4" />
-          </Link>
+          {bottomTab!=="shop" && <button aria-label="Назад" className="w-9 h-9 rounded-full bg-[#F1F3F6] flex items-center justify-center tiyin-press shrink-0" onClick={()=>switchTab(bottomTab==="orders"?"profile":"shop")}>
+            <ArrowLeft size={17} />
+          </button>}
 
           <button
             type="button"
@@ -1978,12 +1993,14 @@ function BusinessStorefront({ slug }: { slug: string }) {
         )}
 
         {/* ================= TAB 3: МОИ ЗАКАЗЫ ================= */}
+        {bottomTab==="profile" && <BuyerProfile key={buyer?.id||"guest"} buyer={buyer} name={buyerName} company={business.name}
+          orders={()=>switchTab("orders")} contact={()=>void openConnect()} auth={setAuthPanel}
+          balance={clientBonusBalance} enabled={cashbackEnabled} percent={cashbackPercent} limit={cashbackMaxRedeem}
+          transactions={clientBonusTx} loading={bonusLoading} error={balanceError} retry={()=>fetchClientCashback(business.id)}
+          address={deliveryAddress} setAddress={setDeliveryAddress} setName={n=>{setBuyerName(n);setClientName(n)}}/>}
         {bottomTab === "orders" && (
           <div className="px-3.5 pt-4 space-y-4">
-            <div className="flex flex-wrap justify-between gap-2 text-sm text-tiyin-blue">
-              <a href={(userId?"/auth/security":"/auth")+"?returnTo="+encodeURIComponent("/"+slug+"?tiyin=orders")}>{userId?"TIYIN ID и безопасность":"Войти в TIYIN ID"}</a>
-              <a href="https://app.tiyin.kz/consumer/home" rel="noreferrer">Все ваши бонусы в TIYIN App ↗</a>
-            </div>
+
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h1 className="font-bold text-lg text-neutral-950">Мои заказы</h1>
@@ -2004,116 +2021,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
               </button>
             </div>
 
-            {cashbackEnabled && (
-              <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                      <Gift className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-neutral-950">
-                        Бонусы и кэшбэк {cashbackPercent}%
-                      </div>
-                      <div className="text-sm font-extrabold text-emerald-700">
-                        {clientBonusBalance > 0
-                          ? `Баланс: ${formatKZT(clientBonusBalance)}`
-                          : bonusCheckedPhone
-                          ? `На номере ${bonusCheckedPhone}: 0 ₸`
-                          : cashbackWelcomeBonus > 0
-                          ? `+${formatKZT(cashbackWelcomeBonus)} за 1-й заказ`
-                          : "1 бонус = 1 ₸"}
-                      </div>
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setBonusLookupOpen((prev) => !prev)}
-                    className="px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800 hover:bg-emerald-50 shrink-0"
-                  >
-                    {bonusCheckedPhone ? "Другой номер" : "Проверить"}
-                  </button>
-                </div>
-
-                <div className="text-[11px] text-emerald-950/75 leading-relaxed">
-                  Оплата бонусами до <strong>{cashbackMaxRedeem}%</strong> от суммы заказа в корзине.
-                </div>
-
-                {(bonusLookupOpen || !bonusCheckedPhone) && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (bonusLookupPhone.replace(/\D/g, "").length >= 10) {
-                        fetchClientCashback(business.id, bonusLookupPhone);
-                        setBonusLookupOpen(false);
-                      }
-                    }}
-                    className="flex items-center gap-2"
-                  >
-                    <input
-                      type="tel"
-                      value={bonusLookupPhone}
-                      onChange={(e) => setBonusLookupPhone(e.target.value)}
-                      placeholder="+7 7XX XXX XX XX"
-                      className="flex-1 px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-semibold text-neutral-950 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={bonusLoading}
-                      style={{ backgroundColor: brandColor }}
-                      className="px-3.5 py-2 rounded-xl text-white text-xs font-bold shrink-0"
-                    >
-                      {bonusLoading ? "..." : "Показать"}
-                    </button>
-                  </form>
-                )}
-
-                {clientBonusTx.length > 0 && (
-                  <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setBonusHistoryOpen((prev) => !prev)}
-                      className="w-full flex items-center justify-between text-[11px] font-bold text-emerald-900"
-                    >
-                      <span>История начислений и списаний ({clientBonusTx.length})</span>
-                      {bonusHistoryOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-
-                    {bonusHistoryOpen && (
-                      <div className="space-y-1.5 pt-1">
-                        {clientBonusTx.slice(0, 8).map((tx) => {
-                          const pos = Number(tx.amount) >= 0;
-                          return (
-                            <div
-                              key={tx.id}
-                              className="flex items-center justify-between gap-2 text-[11px] bg-white/80 rounded-lg px-2.5 py-1.5"
-                            >
-                              <span className="text-neutral-700 truncate">
-                                {tx.note || (pos ? "Начисление" : "Списание")}
-                              </span>
-                              <span
-                                className={`font-extrabold shrink-0 ${
-                                  pos ? "text-emerald-700" : "text-rose-600"
-                                }`}
-                              >
-                                {pos
-                                  ? `+${formatKZT(tx.amount)}`
-                                  : `−${formatKZT(Math.abs(tx.amount))}`}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
 
             {payError && <p role="alert" className="bg-white rounded-2xl p-4 text-sm">Заказ создан. {payError}</p>}
             {loadingMyOrders && myOrders.length === 0 ? (
@@ -2267,7 +2175,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
         )}
       </div>
 
-      <Dock tab={bottomTab} count={cartCount} total={cartTotal} select={tab=>{
+      <Dock tab={bottomTab==="orders"?"profile":bottomTab} count={cartCount} total={cartTotal} select={tab=>{
         if(tab==="cart"){setOrderError("");setCheckoutOpen(true)}
         else switchTab(tab)
       }}/>
@@ -2409,116 +2317,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
             </div>
 
             <div className="flex-1 overflow-y-auto p-5 space-y-5">
-            {cashbackEnabled && (
-              <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/80 p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                      <Gift className="w-4 h-4" />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-neutral-950">
-                        Бонусы и кэшбэк {cashbackPercent}%
-                      </div>
-                      <div className="text-sm font-extrabold text-emerald-700">
-                        {clientBonusBalance > 0
-                          ? `Баланс: ${formatKZT(clientBonusBalance)}`
-                          : bonusCheckedPhone
-                          ? `На номере ${bonusCheckedPhone}: 0 ₸`
-                          : cashbackWelcomeBonus > 0
-                          ? `+${formatKZT(cashbackWelcomeBonus)} за 1-й заказ`
-                          : "1 бонус = 1 ₸"}
-                      </div>
-                    </div>
-                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setBonusLookupOpen((prev) => !prev)}
-                    className="px-2.5 py-1.5 rounded-xl bg-white border border-emerald-200 text-[11px] font-bold text-emerald-800 hover:bg-emerald-50 shrink-0"
-                  >
-                    {bonusCheckedPhone ? "Другой номер" : "Проверить"}
-                  </button>
-                </div>
-
-                <div className="text-[11px] text-emerald-950/75 leading-relaxed">
-                  Оплата бонусами до <strong>{cashbackMaxRedeem}%</strong> от суммы заказа в корзине.
-                </div>
-
-                {(bonusLookupOpen || !bonusCheckedPhone) && (
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (bonusLookupPhone.replace(/\D/g, "").length >= 10) {
-                        fetchClientCashback(business.id, bonusLookupPhone);
-                        setBonusLookupOpen(false);
-                      }
-                    }}
-                    className="flex items-center gap-2"
-                  >
-                    <input
-                      type="tel"
-                      value={bonusLookupPhone}
-                      onChange={(e) => setBonusLookupPhone(e.target.value)}
-                      placeholder="+7 7XX XXX XX XX"
-                      className="flex-1 px-3 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-semibold text-neutral-950 focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={bonusLoading}
-                      style={{ backgroundColor: brandColor }}
-                      className="px-3.5 py-2 rounded-xl text-white text-xs font-bold shrink-0"
-                    >
-                      {bonusLoading ? "..." : "Показать"}
-                    </button>
-                  </form>
-                )}
-
-                {clientBonusTx.length > 0 && (
-                  <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setBonusHistoryOpen((prev) => !prev)}
-                      className="w-full flex items-center justify-between text-[11px] font-bold text-emerald-900"
-                    >
-                      <span>История начислений и списаний ({clientBonusTx.length})</span>
-                      {bonusHistoryOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
-                    </button>
-
-                    {bonusHistoryOpen && (
-                      <div className="space-y-1.5 pt-1">
-                        {clientBonusTx.slice(0, 8).map((tx) => {
-                          const pos = Number(tx.amount) >= 0;
-                          return (
-                            <div
-                              key={tx.id}
-                              className="flex items-center justify-between gap-2 text-[11px] bg-white/80 rounded-lg px-2.5 py-1.5"
-                            >
-                              <span className="text-neutral-700 truncate">
-                                {tx.note || (pos ? "Начисление" : "Списание")}
-                              </span>
-                              <span
-                                className={`font-extrabold shrink-0 ${
-                                  pos ? "text-emerald-700" : "text-rose-600"
-                                }`}
-                              >
-                                {pos
-                                  ? `+${formatKZT(tx.amount)}`
-                                  : `−${formatKZT(Math.abs(tx.amount))}`}
-                              </span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
 
               {(business.tagline || business.services_description) && (
                 <div className="space-y-1.5">
@@ -2728,17 +2527,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
             </div>
 
             <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 space-y-2 shrink-0">
-              <div className="flex items-center justify-between">
-                <Link href="/" className="hover:opacity-80 transition">
-                  <BrandLogo size="sm" />
-                </Link>
-                <Link
-                  href="/"
-                  className="text-xs font-medium text-slate-500 hover:text-neutral-900"
-                >
-                  Все компании →
-                </Link>
-              </div>
+              <p className="text-xs text-slate-500">Работает на TIYIN OS</p>
               <div className="flex items-center gap-3 text-[10px] text-slate-400">
                 <Link href="/terms" target="_blank" className="hover:text-neutral-700 underline">
                   Соглашение
@@ -3284,9 +3073,10 @@ function BusinessStorefront({ slug }: { slug: string }) {
                           {formatKZT(checkoutGrandTotal)}
                         </span>
                       </div>
-                      {cashbackEnabled && expectedEarnedInCart > 0 && (
+                      {cashbackEnabled && !buyer && <button className="text-sm text-left py-2" onClick={()=>setAuthPanel("login")}><strong style={{color:"var(--accent)"}}>Войти</strong>, чтобы получать бонусы за покупки</button>}
+                      {buyer && cashbackEnabled && expectedEarnedInCart > 0 && (
                         <div className="text-[11px] font-semibold text-emerald-700 pt-1">
-                          ✨ После оплаты начислится +{formatKZT(expectedEarnedInCart)} кэшбэка ({cashbackPercent}%)
+                          ✨ Кэшбэк после оплаты до +{formatKZT(expectedEarnedInCart)} кэшбэка ({cashbackPercent}%)
                         </div>
                       )}
                     </div>

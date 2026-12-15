@@ -240,3 +240,8 @@
 .id-window .id-action:disabled {
   color: var(--tg-theme-hint-color, #757983);
 }
+.id-screen.shop-identity{min-height:0;overflow:auto;padding:12px 18px 26px;--id-blue:var(--accent,#087ae8)}
+.shop-identity .id-window h1{margin:12px 0;font-size:22px}
+.shop-identity .id-window .ui-primary{background:var(--brand,#087ae8);color:var(--on-brand,white)}
+.shop-identity .id-window .id-list{margin-top:12px}
+.shop-identity .id-window details{margin:10px auto}

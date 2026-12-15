@@ -3,7 +3,7 @@ import {
   Store,
   LayoutGrid,
   ShoppingCart,
-  ClipboardList,
+  UserRound,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -13,7 +13,7 @@ const tabs = [
   ["shop", "Магазин", Store],
   ["catalog", "Каталог", LayoutGrid],
   ["cart", "Корзина", ShoppingCart],
-  ["orders", "Заказы", ClipboardList],
+  ["profile", "Профиль", UserRound],
 ] as const;
 type Tab = (typeof tabs)[number][0];
 export function Dock({
