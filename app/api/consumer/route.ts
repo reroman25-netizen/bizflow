@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
     if (user) {
       const profile = await db
         .from("profiles")
-        .select("full_name")
+        .select("full_name,telegram_id")
         .eq("id", user.id)
         .maybeSingle();
       if (profile.error) throw profile.error;
@@ -86,8 +86,12 @@ export async function GET(req: NextRequest) {
           (typeof user.user_metadata?.full_name === "string" &&
             user.user_metadata.full_name) ||
           "Покупатель",
-        providers: [...new Set((user.identities ?? []).map(i => i.provider)
-          .filter(provider => provider !== "telegram" && !(provider === "email" && user.email?.toLowerCase().endsWith("@telegram.tiyin.kz"))))],
+        providers: [
+          ...new Set([
+            ...(user.identities?.map((i) => i.provider) ?? []),
+            ...(profile.data?.telegram_id ? ["telegram"] : []),
+          ]),
+        ],
       };
       const grants = rows(
         await db

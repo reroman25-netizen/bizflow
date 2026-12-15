@@ -97,7 +97,8 @@ test("Telegram only links to current UUID, never issues a TIYIN session", async 
     { action: "register" },
     { allowCreate: true, consent: true },
     { action: "link_by_code" },
-    { mode: "bot", action: "link" },
+    { mode: "bot", action: "login" },
+    { mode: "bot", action: "register" },
     { action: "link", allowCreate: true },
   ])
     assert.equal((await run(body)).status, 410);
@@ -146,42 +147,22 @@ test("Telegram only links to current UUID, never issues a TIYIN session", async 
   });
   assert.equal((await run({ ...mini, ...link })).status, 409);
 });
-test("Stale clients and queued bot updates cannot issue codes", async () => {
-  const start = compile("app/api/auth/telegram-link-code/route.ts").POST;
-  for (const intent of ["login", "register", "link"]) {
-    const response = await start(
-      new Request("https://example.test", {
-        method: "POST",
-        body: JSON.stringify({ intent }),
-      }),
-    );
-    assert.equal(response.status, 410);
-    assert.equal(response.headers.has("set-cookie"), false);
-  }
-  process.env.TIYIN_ID_WEBHOOK_SECRET =
-    "fixture_only_secret_12345678901234567890";
-  process.env.TELEGRAM_AUTH_BOT_TOKEN = "fixture";
-  const hook = compile("app/api/auth/telegram-bot/route.ts", {
-    "@/lib/courierTelegramAuth": compile("lib/courierTelegramAuth.ts"),
+test("Only link challenges can be started, delivered or consumed", async () => {
+  const store = compile("lib/telegramLinkStore.ts");
+  const start = compile("app/api/auth/telegram-link-code/route.ts", {
+    "@/lib/telegramLinkStore":store,
+    "@/lib/supabaseAdmin":{getSupabaseAdmin(){throw Error("unexpected admin")}},
   }).POST;
-  const req = (headers) =>
-    new Request("https://example.test", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        message: { text: "/start id_" + "a".repeat(48) },
-      }),
-    });
-  assert.equal((await hook(req({}))).status, 403);
-  assert.equal(
-    (
-      await hook(
-        req({
-          "x-telegram-bot-api-secret-token":
-            process.env.TIYIN_ID_WEBHOOK_SECRET,
-        }),
-      )
-    ).status,
-    204,
-  );
+  process.env.TIYIN_ID_OTP_SECRET="x".repeat(32);
+  process.env.TIYIN_ID_WEBHOOK_SECRET="fixture_webhook_secret_1234567890";
+  process.env.TELEGRAM_AUTH_BOT_TOKEN="fixture";
+  process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME="fixture_bot";
+  for(const intent of ["login","register"]){
+    const response=await start(new Request("https://example.test",{method:"POST",headers:{authorization:"Bearer test"},body:JSON.stringify({intent})}));
+    assert.equal(response.status,410);
+    assert.equal(response.headers.has("set-cookie"),false);
+    assert.equal(await store.start({},intent,"actor"),null);
+    assert.equal(await store.consume({},intent,"actor","a".repeat(48),"b".repeat(64),"123456"),null);
+    assert.equal(await store.issue({rpc:async()=>({data:intent})},"a".repeat(48),"1234"),null);
+  }
 });

@@ -149,14 +149,6 @@ const hex = () => crypto.randomBytes(32).toString("hex");
     },
     auth: {
       getUser: async () => ({ data: { user: { id: actor } } }),
-      admin: {
-        getUserById: async (uid) => ({
-          data: { user: { id: uid, email: "user@example.test" } },
-        }),
-        generateLink: async () => ({
-          data: { user: { id: actor }, properties: { hashed_token: "test" } },
-        }),
-      },
     },
     from(table) {
       assert.equal(table, "profiles");
@@ -206,12 +198,62 @@ const hex = () => crypto.randomBytes(32).toString("hex");
     start = route("telegram-link-code"),
     finish = route("telegram");
   assert.equal((await hook(request({}))).status, 403);
-  for (const intent of ["login", "register", "link"]) {
+  for (const intent of ["login", "register"]) {
     assert.equal((await start(request({ intent }))).status, 410);
     assert.equal(
       (await finish(request({ mode: "bot", action: intent }))).status,
       410,
     );
+  }
+  assert.equal((await start(request({intent:"link"}))).status,401);
+  assert.equal((await finish(request({mode:"bot",action:"link"}))).status,401);
+  let code,
+    deliveries = 0;
+  const orig = global.fetch;
+  try {
+    global.fetch = async (_, options) => {
+      deliveries++;
+      code = JSON.parse(options.body).text.match(/[0-9]{6}/)[0];
+      return Response.json({ ok: true });
+    };
+    for (const intent of ["link"]) {
+      const authorization = "Bearer test";
+      const result = await start(request({ intent }, { authorization }));
+      assert.equal(result.status, 200);
+      const { id } = await result.json();
+      const cookie = result.headers.get("set-cookie").split(";")[0];
+      const message = {
+        from: { id: 456 },
+        chat: { id: 456, type: "private" },
+        date: Math.floor(Date.now() / 1000),
+        text: "/start id_" + id,
+      };
+      const headers = {
+        "x-telegram-bot-api-secret-token": process.env.TIYIN_ID_WEBHOOK_SECRET,
+      };
+      for (let i = 0; i < 2; i++)
+        assert.equal((await hook(request({ message }, headers))).status, 200);
+      const body = { mode: "bot", action: intent, id, code };
+      assert.equal(
+        (await finish(request(body, { authorization }))).status,
+        401,
+      );
+      const response = await finish(request(body, { cookie, authorization }));
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), {ok:true, telegram_id:"456"});
+      assert.ok(attached);
+      attached=false;
+      assert.equal(
+        (await finish(request(body, { cookie, authorization }))).status,
+        401,
+      );
+    }
+    assert.equal(deliveries, 1);
+    console.log(
+      "PASS private bot webhook, same UUID link only, browser binding, duplicate delivery and replay",
+    );
+  } finally {
+    global.fetch = orig;
   }
   const auth_date = Math.floor(Date.now() / 1000);
   const cryptoTG = require("node:crypto");
@@ -237,7 +279,7 @@ const hex = () => crypto.randomBytes(32).toString("hex");
   assert.ok(attached);
   assert.equal((await connectTelegram()).status, 409);
   console.log(
-    "PASS authenticated link, replay protection and disabled code endpoints",
+    "PASS authenticated link, replay protection and disabled login and registration",
   );
   await db.query(
     fs.readFileSync("supabase/identity_auth_capabilities.sql", "utf8"),

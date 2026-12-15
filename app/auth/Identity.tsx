@@ -64,6 +64,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
   const [account, setAccount] = useState<User>();
   const [access, setAccess] = useState("");
   const [linked, setLinked] = useState(false);
+  const [operation, setOp] = useState<{ id: string; url: string }>();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [remaining, count] = useState(0);
@@ -80,6 +81,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
   const [initial, init] = useState(false);
   function go(next: Step) {
     setStep(next);
+    setOp(undefined);
     setCode("");
     message("");
     agree(false);
@@ -169,6 +171,21 @@ export default function Identity({ security = false }: { security?: boolean }) {
     if (!account || !session || session.user.id !== account.id) throw Error();
     return { Authorization: "Bearer " + session.access_token };
   }
+  async function startBot() {
+    if (!security || !access || linked) return;
+    const response = await fetch("/api/auth/telegram-link-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(await authHeader()) },
+      body: JSON.stringify({
+        intent: "link",
+      }),
+    });
+    if (!response.ok) {
+      message("Бот пока недоступен. Попробуйте позже.");
+      return;
+    }
+    setOp(await response.json());
+  }
   async function googleLogin() {
     if (
       mini ||
@@ -246,6 +263,28 @@ export default function Identity({ security = false }: { security?: boolean }) {
     void run(async () => {
       const db = getSupabaseClient(),
         auth = db.auth;
+      if (security && step === "telegram" && operation) {
+        const response = await fetch("/api/auth/telegram", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(await authHeader()),
+          },
+          body: JSON.stringify({
+            mode: "bot",
+            id: operation.id,
+            action: "link",
+            code: fields.get("code"),
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          message(result.error || problem);
+          return;
+        }
+        location.reload();
+        return;
+      }
       if (step === "password") {
         await authHeader();
         const current = String(fields.get("current") || "");
@@ -589,13 +628,52 @@ export default function Identity({ security = false }: { security?: boolean }) {
                   Подключите Telegram к текущему аккаунту для уведомлений о
                   заказах.
                 </p>
-                {!preview && access && !linked && (
-                  <TelegramAuthButton
-                    key={String(mini)}
-                    accessToken={access}
-                    onSuccess={() => location.reload()}
-                    onError={message}
-                  />
+                {!operation ? (
+                  <>
+                    <button className="ui-primary" disabled={busy || !access || linked} onClick={() => run(startBot)}>
+                      Получить код привязки у бота
+                    </button>
+                    {!preview && access && !linked && (
+                      <TelegramAuthButton
+                        key={String(mini)}
+                        action="link"
+                        accessToken={access}
+                        onSuccess={() => location.reload()}
+                        onError={message}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <a
+                      className="ui-primary"
+                      target="_blank"
+                      rel="noreferrer"
+                      href={operation.url}
+                    >
+                      Открыть бота
+                    </a>
+                    <form onSubmit={submit}>
+                      <input
+                        name="code"
+                        pattern="[0-9]{6}"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        placeholder="6 цифр из Telegram"
+                        required
+                      />
+                      <button className="ui-primary" disabled={busy}>
+                        Подтвердить
+                      </button>
+                    </form>
+                    <button
+                      className="id-action"
+                      disabled={busy}
+                      onClick={() => run(startBot)}
+                    >
+                      Запросить заново
+                    </button>
+                  </>
                 )}
               </div>
             )}

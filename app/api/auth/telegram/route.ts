@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
-import { acceptOnce } from "@/lib/telegramLinkStore";
+import { consume, acceptOnce } from "@/lib/telegramLinkStore";
 
 export const dynamic = "force-dynamic";
 
@@ -201,9 +201,9 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     if (
       body?.action !== "link" ||
-      !["widget", "webapp"].includes(body.mode) ||
+      !["widget", "webapp", "bot"].includes(body.mode) ||
       body.allowCreate ||
-      body.code != null
+      (body.mode !== "bot" && body.code != null)
     )
       return NextResponse.json(
         { error: "Используйте почту или Google." },
@@ -236,23 +236,42 @@ export async function POST(req: NextRequest) {
     }
     if (!subject)
       return NextResponse.json({ error: "Войдите повторно." }, { status: 401 });
-    const raw = String(body.initData || "");
-    const mini = body.mode === "webapp";
-    const verified = mini
-      ? verifyWebAppInitData(raw, botToken)
-      : verifyWidgetData(body.widgetData || {}, botToken);
-    if (!verified.ok)
-      return NextResponse.json({ error: verified.error }, { status: 401 });
-    const tgUser = verified.user;
-    const signature = mini
-      ? new URLSearchParams(raw).get("hash") || ""
-      : String(body.widgetData?.hash || "");
+    let tgUser: VerifiedTelegramUser;
+    let signature = "";
+    if (body.mode === "bot") {
+      const id = await consume(
+        admin,
+        "link",
+        subject,
+        String(body.id),
+        req.cookies.get("__Host-tiyin-id")?.value || "",
+        String(body.code),
+      );
+      if (!id)
+        return NextResponse.json(
+          { error: "Код не подходит или истёк. Повторите запрос." },
+          { status: 401 },
+        );
+      tgUser = { id, username: "", fullName: "Пользователь Telegram" };
+    } else {
+      const raw = String(body.initData || "");
+      const mini = body.mode === "webapp";
+      const verified = mini
+        ? verifyWebAppInitData(raw, botToken)
+        : verifyWidgetData(body.widgetData || {}, botToken);
+      if (!verified.ok)
+        return NextResponse.json({ error: verified.error }, { status: 401 });
+      tgUser = verified.user;
+      signature = mini
+        ? new URLSearchParams(raw).get("hash") || ""
+        : String(body.widgetData?.hash || "");
+    }
     if (!/^[1-9][0-9]{0,19}$/.test(tgUser.id))
       return NextResponse.json(
         { error: "Некорректный Telegram ID" },
         { status: 401 },
       );
-    if (!(await acceptOnce(admin, signature)))
+    if (body.mode !== "bot" && !(await acceptOnce(admin, signature)))
       return NextResponse.json(
         { error: "Повторите подключение с новым подтверждением Telegram." },
         { status: 409 },

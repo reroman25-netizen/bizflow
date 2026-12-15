@@ -648,7 +648,7 @@ export default function CourierCabinetPage() {
             <button type="button" disabled={loggingIn}
               onClick={() => syncCourierSession({ profileId: new URLSearchParams(window.location.search).get("profile") || "" })}
               className="w-full py-3.5 rounded-2xl bg-tiyin-blue hover:bg-[#0062C4] text-white text-sm font-bold">
-              {loggingIn ? "Входим..." : "Открыть кабинет курьера"}
+              {loggingIn ? "Входим..." : "Войти через Telegram"}
             </button>
           </div>
 
