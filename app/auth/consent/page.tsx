@@ -36,7 +36,7 @@ export default function Consent() {
           id,
           actor: user.id,
           email: user.email?.endsWith("@telegram.tiyin.kz")
-            ? "Telegram"
+            ? "TIYIN ID"
             : user.email || "TIYIN ID",
         });
     })().catch(() => fail(true));

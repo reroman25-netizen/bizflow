@@ -13,31 +13,9 @@ interface TelegramWebAppWindow {
   onTiyinTelegramAuth?: (user: Record<string, unknown>) => void;
 }
 
-export interface TelegramRawAuth {
-  mode: "webapp" | "widget";
-  initData?: string;
-  widgetData?: Record<string, unknown>;
-}
-
-export interface TelegramAuthResult {
-  ok: boolean;
-  token_hash?: string;
-  role?: string;
-  linked?: boolean;
-  needs_choice?: boolean;
-  telegram_id?: string;
-  telegram_username?: string;
-  full_name?: string;
-  rawAuth?: TelegramRawAuth;
-}
-
 interface TelegramAuthButtonProps {
-  roleMode?: "business" | "client";
-  action?: "login" | "link";
-  allowCreate?: boolean;
-  accessToken?: string;
-  label?: string;
-  onSuccess: (result: TelegramAuthResult) => void | Promise<void>;
+  accessToken: string;
+  onSuccess: () => void | Promise<void>;
   onError?: (message: string) => void;
 }
 
@@ -48,11 +26,7 @@ const DEFAULT_BOT_USERNAME = (
   .trim();
 
 export function TelegramAuthButton({
-  roleMode = "business",
-  action = "login",
-  allowCreate = false,
   accessToken,
-  label,
   onSuccess,
   onError,
 }: TelegramAuthButtonProps) {
@@ -61,21 +35,15 @@ export function TelegramAuthButton({
   const [miniAppInitData, setMiniAppInitData] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const roleModeRef = useRef(roleMode);
-  const actionRef = useRef(action);
-  const allowCreateRef = useRef(allowCreate);
   const accessTokenRef = useRef(accessToken);
   const onSuccessRef = useRef(onSuccess);
   const onErrorRef = useRef(onError);
 
   useEffect(() => {
-    roleModeRef.current = roleMode;
-    actionRef.current = action;
-    allowCreateRef.current = allowCreate;
     accessTokenRef.current = accessToken;
     onSuccessRef.current = onSuccess;
     onErrorRef.current = onError;
-  }, [roleMode, action, allowCreate, accessToken, onSuccess, onError]);
+  }, [accessToken, onSuccess, onError]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -97,7 +65,7 @@ export function TelegramAuthButton({
         const headers: Record<string, string> = {
           "Content-Type": "application/json",
         };
-        if (actionRef.current === "link" && accessTokenRef.current) {
+        if (accessTokenRef.current) {
           headers.Authorization = `Bearer ${accessTokenRef.current}`;
         }
 
@@ -106,26 +74,18 @@ export function TelegramAuthButton({
           headers,
           body: JSON.stringify({
             mode: "widget",
-            action: actionRef.current,
-            roleMode: roleModeRef.current,
-            allowCreate: allowCreateRef.current,
-            consent: allowCreateRef.current,
+            action: "link",
             widgetData: user,
           }),
         });
         const json = await res.json();
         if (!res.ok || !json.ok) {
-          onErrorRef.current?.(
-            json.error || "Не удалось войти через Telegram.",
-          );
+          onErrorRef.current?.(json.error || "Не удалось подключить Telegram.");
           return;
         }
-        await onSuccessRef.current({
-          ...json,
-          rawAuth: { mode: "widget", widgetData: user },
-        });
+        await onSuccessRef.current();
       } catch {
-        onErrorRef.current?.("Ошибка соединения при входе через Telegram.");
+        onErrorRef.current?.("Ошибка соединения при подключении Telegram.");
       } finally {
         setLoading(false);
       }
@@ -160,7 +120,7 @@ export function TelegramAuthButton({
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
       };
-      if (action === "link" && accessToken) {
+      if (accessToken) {
         headers.Authorization = `Bearer ${accessToken}`;
       }
 
@@ -169,22 +129,16 @@ export function TelegramAuthButton({
         headers,
         body: JSON.stringify({
           mode: "webapp",
-          action,
-          roleMode,
-          allowCreate,
-          consent: allowCreate,
+          action: "link",
           initData: miniAppInitData,
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
-        onError?.(json.error || "Не удалось войти через Telegram Mini App.");
+        onError?.(json.error || "Не удалось подключить Telegram.");
         return;
       }
-      await onSuccess({
-        ...json,
-        rawAuth: { mode: "webapp", initData: miniAppInitData },
-      });
+      await onSuccess();
     } catch {
       onError?.("Ошибка соединения с сервером.");
     } finally {
@@ -201,14 +155,7 @@ export function TelegramAuthButton({
         className="w-full py-3.5 px-4 rounded-xl bg-[#229ED9] hover:bg-[#1c8cc2] disabled:opacity-50 text-white font-semibold text-sm inline-flex items-center justify-center gap-2 transition shadow-sm"
       >
         <Send className="w-4 h-4" />
-        <span>
-          {loading
-            ? "Входим через Telegram..."
-            : label ||
-              (action === "link"
-                ? "Привязать этот Telegram"
-                : "Продолжить через Telegram")}
-        </span>
+        <span>{loading ? "Подключаем…" : "Подключить этот Telegram"}</span>
       </button>
     );
   }
@@ -220,9 +167,7 @@ export function TelegramAuthButton({
         className="min-h-[42px] flex items-center justify-center"
       />
       {loading && (
-        <div className="text-xs text-slate-500">
-          Выполняем вход через Telegram...
-        </div>
+        <div className="text-xs text-slate-500">Подключаем Telegram…</div>
       )}
     </div>
   );

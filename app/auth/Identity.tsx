@@ -12,10 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { LegalConsentCheckbox } from "@/components/LegalConsentCheckbox";
-import {
-  TelegramAuthButton,
-  type TelegramAuthResult,
-} from "@/components/TelegramAuthButton";
+import { TelegramAuthButton } from "@/components/TelegramAuthButton";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import {
   begin,
@@ -67,8 +64,6 @@ export default function Identity({ security = false }: { security?: boolean }) {
   const [account, setAccount] = useState<User>();
   const [access, setAccess] = useState("");
   const [linked, setLinked] = useState(false);
-  const [creating, create] = useState(false);
-  const [operation, setOp] = useState<{ id: string; url: string }>();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [remaining, count] = useState(0);
@@ -88,8 +83,6 @@ export default function Identity({ security = false }: { security?: boolean }) {
     setCode("");
     message("");
     agree(false);
-    create(false);
-    setOp(undefined);
   }
   useEffect(() => {
     const q = new URLSearchParams(location.search);
@@ -176,41 +169,6 @@ export default function Identity({ security = false }: { security?: boolean }) {
     if (!account || !session || session.user.id !== account.id) throw Error();
     return { Authorization: "Bearer " + session.access_token };
   }
-  async function finishTelegram(result: TelegramAuthResult) {
-    if (result.needs_choice) {
-      go("telegram");
-      create(true);
-      message(
-        "Telegram пока не подключён. Если у вас уже есть TIYIN ID, войдите привычным способом и подключите Telegram в настройках.",
-      );
-      return;
-    }
-    if (security) {
-      location.reload();
-      return;
-    }
-    if (!result.token_hash) throw Error();
-    const { data, error } = await getSupabaseClient().auth.verifyOtp({
-      type: "magiclink",
-      token_hash: result.token_hash,
-    });
-    if (error || !data.session) throw Error();
-    location.replace(target);
-  }
-  async function startBot() {
-    const response = await fetch("/api/auth/telegram-link-code", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(await authHeader()) },
-      body: JSON.stringify({
-        intent: security ? "link" : creating ? "register" : "login",
-      }),
-    });
-    if (!response.ok) {
-      message("Бот пока недоступен. Попробуйте позже.");
-      return;
-    }
-    setOp(await response.json());
-  }
   async function googleLogin() {
     if (
       mini ||
@@ -288,30 +246,6 @@ export default function Identity({ security = false }: { security?: boolean }) {
     void run(async () => {
       const db = getSupabaseClient(),
         auth = db.auth;
-      if (step === "telegram" && operation) {
-        const response = await fetch("/api/auth/telegram", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(await authHeader()),
-          },
-          body: JSON.stringify({
-            mode: "bot",
-            id: operation.id,
-            action: security ? "link" : "login",
-            allowCreate: creating,
-            consent,
-            code: fields.get("code"),
-          }),
-        });
-        const result = await response.json();
-        if (!response.ok) {
-          message(result.error || problem);
-          return;
-        }
-        await finishTelegram(result);
-        return;
-      }
       if (step === "password") {
         await authHeader();
         const current = String(fields.get("current") || "");
@@ -521,6 +455,13 @@ export default function Identity({ security = false }: { security?: boolean }) {
             {step === "home" && (
               <>
                 <p className="id-caption">Один аккаунт для покупок и бизнеса</p>
+                <details className="id-caption">
+                  <summary>Не удаётся войти в старый аккаунт?</summary>
+                  Если у вас нет подтверждённой почты или подключённого Google,
+                  не создавайте новый аккаунт. Напишите в{" "}
+                  <a href="mailto:support@tiyin.kz">поддержку TIYIN</a> для
+                  восстановления доступа.
+                </details>
                 {serviceClient() && !mini && (
                   <button
                     className="ui-primary w-full mb-3"
@@ -536,9 +477,6 @@ export default function Identity({ security = false }: { security?: boolean }) {
                 )}
                 <div className="id-list">
                   {row(<b>G</b>, "Продолжить через Google", () => go("google"))}
-                  {row(<Send />, "Продолжить через Telegram", () =>
-                    go("telegram"),
-                  )}
                   {row(<Mail />, "Продолжить по электронной почте", () =>
                     go(otpEnabled ? "email" : "login"),
                   )}
@@ -561,11 +499,11 @@ export default function Identity({ security = false }: { security?: boolean }) {
                         ?.toLowerCase()
                         .endsWith("@telegram.tiyin.kz")
                         ? message(
-                            "Вход через Telegram работает без личной почты. Подключение адреса для этого аккаунта пока недоступно.",
+                            "Не выходите из аккаунта. Обратитесь в поддержку TIYIN для подтверждения личной почты. Не создавайте новый аккаунт.",
                           )
                         : go("mail"),
                     account?.email?.toLowerCase().endsWith("@telegram.tiyin.kz")
-                      ? "Вход через Telegram"
+                      ? "Требуется подтверждение личной почты"
                       : account?.new_email
                         ? "Ожидает подтверждения"
                         : hasMail
@@ -574,7 +512,7 @@ export default function Identity({ security = false }: { security?: boolean }) {
                   )}
                   {row(
                     <Send />,
-                    "Telegram",
+                    "Telegram для уведомлений",
                     () => go("telegram"),
                     linked ? "Подключён" : "Подключить",
                     linked,
@@ -645,69 +583,19 @@ export default function Identity({ security = false }: { security?: boolean }) {
                 </button>
               </div>
             )}
-            {telegram && (
+            {security && telegram && (
               <div className="id-form">
                 <p>
-                  {security
-                    ? "Подтвердите подключение своего Telegram."
-                    : creating
-                      ? "Создавайте новый аккаунт, только если у вас ещё нет TIYIN ID."
-                      : "Получите код в личном чате с ботом и вернитесь в это окно."}
+                  Подключите Telegram к текущему аккаунту для уведомлений о
+                  заказах.
                 </p>
-                {creating && terms}
-                {!operation ? (
-                  <>
-                    <button
-                      className="ui-primary"
-                      disabled={busy || (creating && !consent)}
-                      onClick={() => run(startBot)}
-                    >
-                      Получить код у бота
-                    </button>
-                    {!preview &&
-                      (!security || access) &&
-                      (!creating || consent) && (
-                        <TelegramAuthButton
-                          key={String(mini) + String(creating)}
-                          action={security ? "link" : "login"}
-                          allowCreate={creating && consent}
-                          accessToken={access}
-                          onSuccess={finishTelegram}
-                          onError={message}
-                        />
-                      )}
-                  </>
-                ) : (
-                  <>
-                    <a
-                      className="ui-primary"
-                      target="_blank"
-                      rel="noreferrer"
-                      href={operation.url}
-                    >
-                      Открыть бота
-                    </a>
-                    <form onSubmit={submit}>
-                      <input
-                        name="code"
-                        pattern="[0-9]{6}"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        placeholder="6 цифр из Telegram"
-                        required
-                      />
-                      <button className="ui-primary" disabled={busy}>
-                        Подтвердить
-                      </button>
-                    </form>
-                    <button
-                      className="id-action"
-                      disabled={busy}
-                      onClick={() => run(startBot)}
-                    >
-                      Запросить заново
-                    </button>
-                  </>
+                {!preview && access && !linked && (
+                  <TelegramAuthButton
+                    key={String(mini)}
+                    accessToken={access}
+                    onSuccess={() => location.reload()}
+                    onError={message}
+                  />
                 )}
               </div>
             )}

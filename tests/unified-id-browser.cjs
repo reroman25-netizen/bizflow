@@ -120,6 +120,10 @@ const web = "https://app.tiyin.kz",
       });
       await page.goto(web + "/auth?mode=business");
       await page.getByRole("heading", { name: "TIYIN ID" }).waitFor();
+      assert.equal(
+        await page.getByRole("button", { name: /Telegram|код у бота/ }).count(),
+        0,
+      );
       assert.equal(await page.getByText(/^Я бизнес$|^Я клиент$/).count(), 0);
       await page.getByText("Войти по паролю", { exact: true }).click();
       await page.fill("[type=email]", user.email);
@@ -270,9 +274,7 @@ const web = "https://app.tiyin.kz",
         user.identities = [];
         await page.goto(web + "/auth/security");
         await page.getByText("Электронная почта").click();
-        await page
-          .getByText(/Подключение адреса для этого аккаунта пока недоступно/)
-          .waitFor();
+        await page.getByText(/Не выходите из аккаунта/).waitFor();
         user.email = "previous@example.test";
         await page.reload();
         await page.getByText("Электронная почта").click();

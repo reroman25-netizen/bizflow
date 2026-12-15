@@ -206,53 +206,39 @@ const hex = () => crypto.randomBytes(32).toString("hex");
     start = route("telegram-link-code"),
     finish = route("telegram");
   assert.equal((await hook(request({}))).status, 403);
-  let code,
-    deliveries = 0;
-  const orig = global.fetch;
-  try {
-    global.fetch = async (_, options) => {
-      deliveries++;
-      code = JSON.parse(options.body).text.match(/[0-9]{6}/)[0];
-      return Response.json({ ok: true });
-    };
-    for (const intent of ["link", "login"]) {
-      const authorization = "Bearer test";
-      const result = await start(request({ intent }, { authorization }));
-      assert.equal(result.status, 200);
-      const { id } = await result.json();
-      const cookie = result.headers.get("set-cookie").split(";")[0];
-      const message = {
-        from: { id: 456 },
-        chat: { id: 456, type: "private" },
-        date: Math.floor(Date.now() / 1000),
-        text: "/start id_" + id,
-      };
-      const headers = {
-        "x-telegram-bot-api-secret-token": process.env.TIYIN_ID_WEBHOOK_SECRET,
-      };
-      for (let i = 0; i < 2; i++)
-        assert.equal((await hook(request({ message }, headers))).status, 200);
-      const body = { mode: "bot", action: intent, id, code };
-      assert.equal(
-        (await finish(request(body, { authorization }))).status,
-        401,
-      );
-      const response = await finish(request(body, { cookie, authorization }));
-      assert.equal(response.status, 200);
-      if (intent === "login")
-        assert.equal((await response.json()).token_hash, "test");
-      assert.equal(
-        (await finish(request(body, { cookie, authorization }))).status,
-        401,
-      );
-    }
-    assert.equal(deliveries, 2);
-    console.log(
-      "PASS private bot webhook, same UUID link/login, browser binding, duplicate delivery and replay",
+  for (const intent of ["login", "register", "link"]) {
+    assert.equal((await start(request({ intent }))).status, 410);
+    assert.equal(
+      (await finish(request({ mode: "bot", action: intent }))).status,
+      410,
     );
-  } finally {
-    global.fetch = orig;
   }
+  const auth_date = Math.floor(Date.now() / 1000);
+  const cryptoTG = require("node:crypto");
+  const widgetData = {
+    id: 456,
+    auth_date,
+    hash: cryptoTG
+      .createHmac(
+        "sha256",
+        cryptoTG.createHash("sha256").update("fixture").digest(),
+      )
+      .update("auth_date=" + auth_date + "\nid=456")
+      .digest("hex"),
+  };
+  const connectTelegram = () =>
+    finish(
+      request(
+        { mode: "widget", action: "link", widgetData },
+        { authorization: "Bearer test" },
+      ),
+    );
+  assert.equal((await connectTelegram()).status, 200);
+  assert.ok(attached);
+  assert.equal((await connectTelegram()).status, 409);
+  console.log(
+    "PASS authenticated link, replay protection and disabled code endpoints",
+  );
   await db.query(
     fs.readFileSync("supabase/identity_auth_capabilities.sql", "utf8"),
   );
