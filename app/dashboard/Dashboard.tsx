@@ -2,6 +2,8 @@
 import { CatalogSettings } from "./CatalogSettings";
 import { Sheet } from "@/components/ui/Sheet";
 import { Loading } from "@/components/ui/Loading";
+import "@/components/business-ui/services.css";
+import { useTelegramBack } from "@/components/ui/interaction";
 import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
 
 import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
@@ -12,7 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import {
-  Home, MessageSquare, PlusCircle,
+  LayoutGrid, CircleUserRound, BriefcaseBusiness, Home, MessageSquare, PlusCircle,
   ShoppingBag,
   Sparkles,
   Package,
@@ -102,7 +104,7 @@ import {
   extractDominantColorFromUrl,
 } from "@/lib/brandColor";
 
-type MainTab = "home" | "orders" | "connect" | "ai" | "catalog" | "settings";
+type MainTab = "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products";
 type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share" | "account" | "billing" | "communications" | "ai";
 
 const SOURCE_LABELS: Record<string, { label: string; className: string }> = {
@@ -205,12 +207,38 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates">("menu");
   const [catalogPanel, setCatalogPanel] = useState<"editor" | "links">("editor");
   const [paymentPanel, setPaymentPanel] = useState<"menu" | "kaspi" | "halyk" | "freedom" | "invoice">("menu");
-  useScreenPosition(activeTab + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
+  const scrollTarget = useScreenPosition(activeTab + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
   const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
   const [ordersSubTab, setOrdersSubTab] = useState<"orders" | "clients">("orders");
   const [previewReceiptOrder, setPreviewReceiptOrder] = useState<Order | null>(null);
+
+  const screen = { activeTab, settingsSection, paymentPanel, deliveryPanel, catalogPanel, ordersSubTab };
+  const [trail, setTrail] = useState<Array<typeof screen & { offset: number }>>([]);
+  const remember = () => {
+    const entry = { ...screen, offset: window.scrollY };
+    setTrail(previous => [...previous, entry]);
+  };
+  const goBack = () => {
+    const parent = trail.at(-1);
+    setUploadError("");
+    if (!parent) {
+      setActiveTab("services");
+      return;
+    }
+    scrollTarget.current = parent.offset;
+    setActiveTab(parent.activeTab);
+    setSettingsSection(parent.settingsSection);
+    setPaymentPanel(parent.paymentPanel);
+    setDeliveryPanel(parent.deliveryPanel);
+    setCatalogPanel(parent.catalogPanel);
+    setOrdersSubTab(parent.ordersSubTab);
+    setTrail(trail.slice(0,-1));
+  };
+  const nested = trail.length > 0 || ["settings","catalog","products"].includes(activeTab);
+  useTelegramBack(nested ? goBack : undefined);
+  const selectedTab = nested ? trail[0]?.activeTab ?? "services" : activeTab;
 
   // Telegram order recipients (owner / managers without dashboard access)
   const [tgRecipients, setTgRecipients] = useState<TelegramOrderRecipient[]>([]);
@@ -508,7 +536,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     if (typeof window !== "undefined") {
       setOrigin(preview ? "https://example.com" : window.location.origin);
       const urlTab = new URLSearchParams(window.location.search).get("tab");
-      const allowedTabs: MainTab[] = ["home", "orders", "connect", "ai", "catalog", "settings"];
+      const allowedTabs: MainTab[] = ["home", "orders", "connect", "ai", "catalog", "settings", "services", "products"];
       if (urlTab && allowedTabs.includes(urlTab as MainTab)) {
         if (urlTab === "ai") {
           setActiveTab("settings");
@@ -941,6 +969,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   }, [accessToken, activeTab]);
 
   const openSettings = (sec: SettingsSection) => {
+    remember();
     if (sec === "share") {
       setActiveTab("catalog");
       setCatalogPanel("links");
@@ -2273,6 +2302,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   );
 
   const openOrders = (focus: typeof orderFocus = null, subTab: typeof ordersSubTab = "orders") => {
+    setTrail([]);
     setActiveTab("orders");
     setOrdersSubTab(subTab);
     setOrderFocus(focus);
@@ -2301,16 +2331,16 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     { id: "home", label: "Главная", icon: <Home className="w-5 h-5" /> },
     {
       id: "orders",
-      label: "Заказы",
-      icon: <ShoppingBag className="w-5 h-5" />,
+      label: "Работа",
+      icon: <BriefcaseBusiness className="w-5 h-5" />,
       badge: newOrdersCount > 0 ? newOrdersCount : undefined,
     },
     { id: "connect", label: "Связь", icon: <MessageSquare className="w-5 h-5" /> },
-    { id: "catalog", label: "Каталог", icon: <Package className="w-5 h-5" /> },
-    { id: "settings", label: "Настройки", icon: <Settings className="w-5 h-5" /> },
+    { id: "services", label: "Сервисы", icon: <LayoutGrid className="w-5 h-5" /> },
   ];
 
   const handleSelectMainTab = (tab: MainTab) => {
+    setTrail([]);
     if (tab === "orders") openOrders();
     else setActiveTab(tab);
     if (tab === "catalog") setCatalogPanel("editor");
@@ -2321,7 +2351,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   };
 
   return (
-    <div className="tiyin-business min-h-screen flex flex-col md:flex-row" onSubmitCapture={preview ? event => {
+    <div className="tiyin-business business-workspace min-h-screen flex flex-col md:flex-row" onSubmitCapture={preview ? event => {
       event.preventDefault();
       event.stopPropagation();
       showNotice("Демонстрационный режим · данные не отправлены");
@@ -2381,7 +2411,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
           <nav className="tb-sidebar-nav space-y-1.5" aria-label="Разделы кабинета">
             {navItems.map((item) => {
-              const active = activeTab === item.id;
+              const active = selectedTab === item.id;
               return (
                 <button
                   key={item.id}
@@ -2599,6 +2629,14 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           </div>
         )}
 
+        {nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
+        {activeTab === "services" && <div className="tb-stack">
+          <header className="tb-row workspace-header"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
+          <div className="tb-card tb-menu">
+            <MenuRow icon={<Package/>} title="Витрина" onClick={() => {remember();setActiveTab("catalog");setCatalogPanel("editor")}}/>
+            <MenuRow icon={<Settings/>} title="Настройки" onClick={() => openSettings("menu")}/>
+          </div>
+        </div>}
         {/* TAB 1: HOME */}
         {activeTab === "home" && (
           <div className="tb-stack">
@@ -2607,6 +2645,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               <div className="tb-grow"><h1 className="truncate">{business.name}</h1>
                 <p className="tb-muted truncate">{[business.city, business.category].filter(Boolean).join(" · ")}</p></div>
               <button type="button" className="tb-icon" aria-label="Уведомления" onClick={() => openSettings("account")}><Bell size={20} /></button>
+              <button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button>
             </header>
             {(billingInfo.status === "expiring_soon" ||
               billingInfo.status === "grace" ||
@@ -2662,8 +2701,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               </div>
             </section>
             <div className="workspace-actions">
-              <button type="button" onClick={() => { setCatalogPanel("editor"); setActiveTab("catalog"); setAddProductOpen(true); }}><PlusCircle/>Добавить</button>
-              <button type="button" onClick={() => { setCatalogPanel("links"); setActiveTab("catalog"); }}><QrCode/>Мой QR</button>
+              <button type="button" onClick={() => { remember(); setCatalogPanel("editor"); setActiveTab("catalog"); setAddProductOpen(true); }}><PlusCircle/>Добавить</button>
+              <button type="button" onClick={() => { remember(); setCatalogPanel("links"); setActiveTab("catalog"); }}><QrCode/>Мой QR</button>
               <button type="button" onClick={() => openSettings("cashback")}><Gift/>Бонусы</button>
               <button type="button" onClick={() => openSettings("payments")}><CreditCard/>Оплата</button>
             </div>
@@ -2697,6 +2736,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     <button
                       type="button"
                       onClick={() => {
+                        remember();
                         setActiveTab("catalog");
                         setCatalogPanel("editor");
                         setAddProductOpen(true);
@@ -3556,7 +3596,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {activeTab === "catalog" && <>
           <div className="tb-card tb-menu mb-4">
             <MenuRow icon={<QrCode />} title={catalogPanel === "editor" ? "Ссылки и QR" : "Вернуться к редактору витрины"}
-              onClick={() => setCatalogPanel(catalogPanel === "editor" ? "links" : "editor")} />
+              onClick={() => { if (trail.at(-1)?.activeTab === "catalog") goBack(); else { remember(); setCatalogPanel(catalogPanel === "editor" ? "links" : "editor"); } }} />
           </div>
           {catalogPanel === "editor" && <div className="tb-native-editor">
             {preview ? <p className="tb-muted">В рабочем кабинете здесь открывается существующий редактор витрины.</p> : (
@@ -3570,15 +3610,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {/* TAB 5: SETTINGS */}
         {activeTab === "settings" && (
           <div className="space-y-4">
-            {settingsSection !== "menu" && (
-              <button type="button" onClick={() => {
-                if (settingsSection === "payments" && paymentPanel !== "menu") setPaymentPanel("menu");
-                else if (settingsSection === "delivery" && deliveryPanel !== "menu") setDeliveryPanel("menu");
-                else setSettingsSection("menu");
-              }} className="tb-muted inline-flex items-center gap-1.5">
-                <ChevronLeft className="w-4 h-4" /> Назад
-              </button>
-            )}
             {settingsSection === "menu" && (
               <>
                 <div>
@@ -3607,7 +3638,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
             {settingsSection === "communications" && <section className="tb-card tb-menu">
               <h1 className="tb-title">Коммуникации</h1>
-              <MenuRow icon={<Bell />} title="TIYIN Connect" description="Диалоги, рассылки, аудитория и быстрые ответы" onClick={() => setActiveTab("connect")} />
+              <MenuRow icon={<Bell />} title="TIYIN Connect" description="Диалоги, рассылки, аудитория и быстрые ответы" onClick={() => handleSelectMainTab("connect")} />
               <MenuRow icon={<Sparkles />} title="TIYIN AI" description="Текущие диалоги, уведомления и подписка" onClick={() => openSettings("ai")} />
               <MenuRow icon={<Settings />} title="Уведомления" onClick={() => openSettings("account")} />
               <p className="tb-muted">WhatsApp Business и Instagram Direct · планируются</p>
@@ -4407,10 +4438,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             {settingsSection === "payments" && (
               <div className="tb-stack">
                 {paymentPanel === "menu" ? <><h1 className="tb-title">Оплата</h1><div className="tb-card tb-menu">
-                  <MenuRow icon={<CreditCard />} title="Kaspi Pay" description="Ссылка на оплату по QR" onClick={() => setPaymentPanel("kaspi")} />
-                  <MenuRow icon={<CreditCard />} title="Halyk ePay" description="Эквайринг Halyk Bank" onClick={() => setPaymentPanel("halyk")} />
-                  <MenuRow icon={<CreditCard />} title="Freedom Pay" description="Эквайринг Freedom Bank" onClick={() => setPaymentPanel("freedom")} />
-                  <MenuRow icon={<Receipt />} title="Страница счёта" description="Способы оплаты и поля счёта" onClick={() => setPaymentPanel("invoice")} />
+                  <MenuRow icon={<CreditCard />} title="Kaspi Pay" description="Ссылка на оплату по QR" onClick={() => {remember();setPaymentPanel("kaspi")}} />
+                  <MenuRow icon={<CreditCard />} title="Halyk ePay" description="Эквайринг Halyk Bank" onClick={() => {remember();setPaymentPanel("halyk")}} />
+                  <MenuRow icon={<CreditCard />} title="Freedom Pay" description="Эквайринг Freedom Bank" onClick={() => {remember();setPaymentPanel("freedom")}} />
+                  <MenuRow icon={<Receipt />} title="Страница счёта" description="Способы оплаты и поля счёта" onClick={() => {remember();setPaymentPanel("invoice")}} />
                 </div></> : null}
               <form hidden={paymentPanel === "menu"} onSubmit={event => {
                 if (business.kaspi_pay_link) {
@@ -5013,8 +5044,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 {deliveryPanel === "menu" ? <><h1 className="tb-title">Доставка</h1><div className="tb-card tb-menu">
                   <MenuRow icon={<Truck />} title="TIYIN Доставка" description="Диспетчерская, курьеры, зарплата и точка А"
                     href={preview ? "/design-system/business-preview/delivery" : "/delivery"} />
-                  <MenuRow icon={<Truck />} title="Яндекс Доставка" description="Подключение и точка забора" onClick={() => setDeliveryPanel("yandex")} />
-                  <MenuRow icon={<Receipt />} title="Тарифы для покупателей" description="Стоимость доставки и бесплатный порог" onClick={() => setDeliveryPanel("rates")} />
+                  <MenuRow icon={<Truck />} title="Яндекс Доставка" description="Подключение и точка забора" onClick={() => {remember();setDeliveryPanel("yandex")}} />
+                  <MenuRow icon={<Receipt />} title="Тарифы для покупателей" description="Стоимость доставки и бесплатный порог" onClick={() => {remember();setDeliveryPanel("rates")}} />
                 </div></> : null}
                 <div hidden={deliveryPanel === "menu"}>              <YandexDeliverySettings view={deliveryPanel === "rates" ? "rates" : "yandex"}
                 accessToken={accessToken}
@@ -5937,7 +5968,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         </Sheet>
       )}
 
-      <Navigation items={navItems} current={activeTab} label="Разделы кабинета"
+      <Navigation items={navItems} current={selectedTab} label="Разделы кабинета"
         className="tb-nav md:hidden" onSelect={handleSelectMainTab} />
     </div>
   );
