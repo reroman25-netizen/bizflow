@@ -48,7 +48,7 @@ export interface LiveConnect {
   onNotifications?: () => void;
 }
 
-export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
+export default function ConnectWorkspace({ live, embedded = false }: { live?: LiveConnect; embedded?: boolean }) {
   const [view, setView] = useState<View>(live?.mode === "buyer" ? "buyer" : live?.mode === "operator" ? "operator" : "dialogs");
   const [active, setActive] = useState(live ? "" : "aidana");
   const [threads, setThreads] = useState<typeof initial>(live ? [] : initial);
@@ -505,8 +505,8 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
     </form>
   </section>;
 
-  return <div className={"tiyin-business " + styles.root} data-embedded={Boolean(live)}>
-    {!live && <aside className={styles.sidebar}>
+  return <div className={"tiyin-business " + styles.root} data-embedded={Boolean(live || embedded)}>
+    {!live && !embedded && <aside className={styles.sidebar}>
       <div className={styles.brand}><span>T</span><strong>TIYIN OS</strong></div>
       <div className={styles.store}><span className="tb-icon"><Store size={18} /></span><div><strong>{businessName}</strong><span className={styles.caption}>Бизнес-кабинет</span></div></div>
       <nav aria-label="Кабинет" className={styles.rail}>
@@ -519,8 +519,8 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
     </aside>}
     <main className={styles.main}>
       <header className={styles.top}>
-        <div><span className="tb-muted">{businessName} <ChevronRight size={12} /> {isConnect ? "Связь" : "Предпросмотр"}</span><h1 className="tb-title">{isConnect ? "TIYIN Connect" : view === "buyer" ? "Связь с магазином" : view === "operator" ? "Поддержка TIYIN" : "Коммуникации"}</h1></div>
-        {!live && <label className={styles.roleSelect}><span className="sr-only">Режим просмотра</span><select value={view === "buyer" || view === "operator" ? view : "business"} onChange={event => navigate(event.target.value === "business" ? "dialogs" : event.target.value as View)}><option value="business">Бизнес</option><option value="buyer">Покупатель</option><option value="operator">Оператор</option></select><ChevronDown size={14} /></label>}
+        <div><span className="tb-muted">{businessName} <ChevronRight size={12} /> {isConnect ? (embedded || live?.mode === "business" ? "Входящие" : "Связь") : "Предпросмотр"}</span><h1 className="tb-title">{isConnect ? "TIYIN Connect" : view === "buyer" ? "Связь с магазином" : view === "operator" ? "Поддержка TIYIN" : "Коммуникации"}</h1></div>
+        {!live && !embedded && <label className={styles.roleSelect}><span className="sr-only">Режим просмотра</span><select value={view === "buyer" || view === "operator" ? view : "business"} onChange={event => navigate(event.target.value === "business" ? "dialogs" : event.target.value as View)}><option value="business">Бизнес</option><option value="buyer">Покупатель</option><option value="operator">Оператор</option></select><ChevronDown size={14} /></label>}
       </header>
       {isConnect && <nav className={styles.tabs} aria-label="Разделы Connect">{tabs.map(({ id, title, icon: Icon }) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => navigate(id)}><Icon size={18} />{title}</button>)}</nav>}
       {view === "dialogs" && <div className={styles.inbox} data-mobile-thread={mobileThread}>
@@ -608,7 +608,7 @@ export default function ConnectWorkspace({ live }: { live?: LiveConnect }) {
       </div>}
       {!live && <footer className={styles.footer}><span><Clock size={13} /> Демонстрационные данные</span></footer>}
     </main>
-    {!live && <nav className={"tb-nav " + styles.mobileNav} aria-label="Мобильное меню"><button disabled><Home />Главная</button><button disabled><ShoppingBag />Заказы</button><button aria-current={isConnect ? "page" : undefined} onClick={() => navigate("dialogs")}><MessageCircle />Связь</button><button disabled><Package />Каталог</button><button aria-current={view === "settings" ? "page" : undefined} onClick={() => navigate("settings")}><Settings />Настройки</button></nav>}
+    {!live && !embedded && <nav className={"tb-nav " + styles.mobileNav} aria-label="Мобильное меню"><button disabled><Home />Главная</button><button disabled><ShoppingBag />Заказы</button><button aria-current={isConnect ? "page" : undefined} onClick={() => navigate("dialogs")}><MessageCircle />Связь</button><button disabled><Package />Каталог</button><button aria-current={view === "settings" ? "page" : undefined} onClick={() => navigate("settings")}><Settings />Настройки</button></nav>}
     {toast && <div className={styles.toast} role="status"><Check size={17} />{toast}</div>}
   </div>;
 }

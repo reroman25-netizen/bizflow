@@ -166,6 +166,7 @@ const base = "http://localhost:3001";
       await nav.nth(2).click();
       await page.locator(".inbox-tabs button").nth(1).click();
       await page.getByTestId("demo-connect").waitFor();
+      assert.equal(await nav.count(), 4);
       await nav.first().click();
       await page.locator(".workspace-header").waitFor();
       await check();

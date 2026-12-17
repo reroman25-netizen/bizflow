@@ -239,7 +239,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [ordersSubTab, setOrdersSubTab] = useState<"orders" | "clients">("orders");
   const [previewReceiptOrder, setPreviewReceiptOrder] = useState<Order | null>(null);
 
-  const screen = { activeTab, settingsSection, paymentPanel, deliveryPanel, catalogPanel, ordersSubTab };
+  const screen = { activeTab, settingsSection, paymentPanel, deliveryPanel, catalogPanel, ordersSubTab, orderFocus, orderSourceFilter };
   // Keep parent screens and offsets only in this mounted workspace.
   const [trail, setTrail] = useState<Array<typeof screen & { offset: number }>>([]);
   const remember = () => {
@@ -260,6 +260,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     setDeliveryPanel(parent.deliveryPanel);
     setCatalogPanel(parent.catalogPanel);
     setOrdersSubTab(parent.ordersSubTab);
+    setOrderFocus(parent.orderFocus);
+    setOrderSourceFilter(parent.orderSourceFilter);
     setTrail(trail.slice(0,-1));
   };
   const nested = trail.length > 0 || ["settings","catalog","products","analytics"].includes(activeTab);
@@ -2414,7 +2416,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     setActiveTab("orders");
   };
   const handleSelectMainTab = (tab: MainTab) => {
-    if(tab==="orders" && (nested || activeTab!=="orders")){
+    if(tab==="orders" && nested){
       setOrdersSubTab("orders");
       setOrderFocus(null);
       setOrderSourceFilter("all");
@@ -3738,7 +3740,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {activeTab === "connect" && !preview && accessToken && (
           <ConnectWorkspace key={business.id} live={{mode:"business",businessId:business.id,accessToken,onAI:()=>openSettings("ai"),onNotifications:()=>openSettings("account")}} />
         )}
-        {activeTab === "connect" && preview && <div data-testid="demo-connect"><ConnectWorkspace /></div>}
+        {activeTab === "connect" && preview && <div data-testid="demo-connect"><ConnectWorkspace embedded /></div>}
 
         {activeTab === "catalog" && <>
           <div className="tb-stack mb-3 ui-screen">
