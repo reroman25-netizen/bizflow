@@ -1,4 +1,6 @@
 "use client";
+import { PayOverview, type PaymentPanel } from "./PayOverview";
+import type { PaymentSettingsPublic } from "@/lib/types";
 import { ServiceGrid, Summary } from "@/components/business-ui/Services";
 import { CatalogSettings } from "./CatalogSettings";
 import { Sheet } from "@/components/ui/Sheet";
@@ -166,6 +168,13 @@ export interface BusinessPreviewData {
 const revenuePeriods = [{ id: "today", label: "День" }, { id: "week", label: "Неделя" }, { id: "month", label: "Месяц" }, { id: "all", label: "Всё" }] as const;
 type RevenuePeriod = typeof revenuePeriods[number]["id"];
 
+function periodPicker(current: RevenuePeriod, select: (period: RevenuePeriod) => void) {
+  return <div className="ui-segments grid grid-cols-4" role="group" aria-label="Период">
+    {revenuePeriods.map(period => <button type="button" key={period.id} aria-pressed={period.id === current}
+      onClick={() => select(period.id)}>{period.label}</button>)}
+  </div>;
+}
+
 function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   if (period === "all") return orders;
   // Kazakhstan uses UTC+5 year-round. Use calendar days in that time zone.
@@ -205,10 +214,18 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [activeTab, setActiveTab] = useState<MainTab>("home");
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("menu");
   const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriod>("all");
-  const [orderFocus, setOrderFocus] = useState<"new" | "checks" | null>(null);
+  const [orderFocus, setOrderFocus] = useState<"new" | "checks" | "paid" | null>(null);
   const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates">("menu");
   const [catalogPanel, setCatalogPanel] = useState<"editor" | "links">("editor");
-  const [paymentPanel, setPaymentPanel] = useState<"menu" | "kaspi" | "halyk" | "freedom" | "invoice">("menu");
+  const [paymentPanel, setPaymentPanel] = useState<PaymentPanel>("menu");
+  const [savedPayment, setSavedPayment] = useState<PaymentSettingsPublic | "error" | "loading">(
+    preview ? {
+      kaspi_pay_link: preview.business?.kaspi_pay_link ?? "", halyk_enabled:false, halyk_api_enabled:false,
+      halyk_client_id:"", halyk_terminal_id:"", halyk_has_secret:false, halyk_test_mode:true,
+      freedom_api_enabled:false, freedom_merchant_id:"", freedom_has_secret:false, freedom_test_mode:true,
+    } : "loading"
+  );
+  const [payPeriod,setPayPeriod] = useState<RevenuePeriod>("month");
   const scrollTarget = useScreenPosition(activeTab + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
   const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
@@ -612,6 +629,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         if (payRes.ok) {
           const payJson = await payRes.json();
           const s = payJson.settings;
+          setSavedPayment(s || "error");
           if (s) {
             setHalykApiEnabled(Boolean(s.halyk_api_enabled));
             setHalykClientId(s.halyk_client_id || "");
@@ -623,9 +641,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             setFreedomHasSecret(Boolean(s.freedom_has_secret));
             setFreedomTestMode(s.freedom_test_mode ?? true);
           }
-        }
+        } else setSavedPayment("error");
       } catch {
-        // ignore
+        setSavedPayment("error");
       }
     };
 
@@ -1169,6 +1187,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
       const s = json.settings;
       if (s) {
+        setSavedPayment(s);
         setBusiness({
           ...business,
           kaspi_pay_link: s.kaspi_pay_link,
@@ -2302,7 +2321,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const checksCount = orders.filter(order => order.payment_status === "pending_review").length;
   const filteredOrders = orders.filter(order =>
     (orderSourceFilter === "all" || (order.source || "web") === orderSourceFilter) &&
-    (orderFocus === null || (orderFocus === "new" ? order.status === "new" : order.payment_status === "pending_review"))
+    (orderFocus === null || (orderFocus === "new" ? order.status === "new" : order.payment_status === (orderFocus === "paid" ? "paid" : "pending_review")))
   );
 
   const openOrders = (focus: typeof orderFocus = null, subTab: typeof ordersSubTab = "orders") => {
@@ -2662,10 +2681,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           <h1>Аналитика</h1>
           {dataErrors.orders ? <p role="alert">Не удалось загрузить заказы.</p> : <>
             <Summary kind="analytics" title={formatKZT(completedRevenue)}>Сумма заказов без отменённых</Summary>
-            <div className="ui-segments grid grid-cols-4">
-              {revenuePeriods.map(period => <button type="button" key={period.id} aria-pressed={period.id === revenuePeriod}
-                onClick={() => setRevenuePeriod(period.id)}>{period.label}</button>)}
-            </div>
+            {periodPicker(revenuePeriod,setRevenuePeriod)}
             <h2>Источники заказов</h2>
             <Card>
               {!periodOrders.length && <p className="tb-muted">За этот период заказов нет.</p>}
@@ -2966,7 +2982,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             </div>
 
             {ordersSubTab === "orders" && orderFocus && <div className="tb-card tb-row">
-              <strong className="tb-grow">{orderFocus === "new" ? "Новые заказы" : "Чеки на проверку"}</strong>
+              <strong className="tb-grow">{orderFocus === "new" ? "Новые заказы" : orderFocus === "paid" ? "История оплат" : "Чеки на проверку"}</strong>
               <button type="button" className="tb-muted" onClick={() => openOrders()}>Сбросить</button>
             </div>}
             {ordersSubTab === "orders" ? (() => {
@@ -4481,12 +4497,21 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             {/* SUB-SECTION: PAYMENTS & INVOICE SLIDE SETTINGS */}
             {settingsSection === "payments" && (
               <div className="tb-stack">
-                {paymentPanel === "menu" ? <><h1 className="tb-title">Оплата</h1><div className="tb-card tb-menu">
-                  <MenuRow icon={<CreditCard />} title="Kaspi Pay" description="Ссылка на оплату по QR" onClick={() => {remember();setPaymentPanel("kaspi")}} />
-                  <MenuRow icon={<CreditCard />} title="Halyk ePay" description="Эквайринг Halyk Bank" onClick={() => {remember();setPaymentPanel("halyk")}} />
-                  <MenuRow icon={<CreditCard />} title="Freedom Pay" description="Эквайринг Freedom Bank" onClick={() => {remember();setPaymentPanel("freedom")}} />
-                  <MenuRow icon={<Receipt />} title="Страница счёта" description="Способы оплаты и поля счёта" onClick={() => {remember();setPaymentPanel("invoice")}} />
-                </div></> : null}
+                {paymentPanel === "menu" && <PayOverview
+                  settings={savedPayment} error={dataErrors.orders} orders={ordersInPeriod(orders,payPeriod)}
+                  periodPicker={periodPicker(payPeriod,setPayPeriod)}
+                  configure={panel => {remember(); setPaymentPanel(panel);}}
+                  create={openCreateInvoiceModal}
+                  analytics={() => {remember();setRevenuePeriod(payPeriod);setActiveTab("analytics");}}
+                  showOrders={filter => {
+                    remember();
+                    setOrdersSubTab("orders");
+                    setOrderFocus(filter === "invoice" ? null : filter);
+                    setOrderSourceFilter(filter === "invoice" ? "invoice" : "all");
+                    setShowOrdersArchive(false);
+                    setActiveTab("orders");
+                  }}
+                />}
               <form hidden={paymentPanel === "menu"} onSubmit={event => {
                 if (business.kaspi_pay_link) {
                   const url = document.createElement("input");
