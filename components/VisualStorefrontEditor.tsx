@@ -697,7 +697,7 @@ export function VisualStorefrontEditor({
       {/* TOP EDITOR HEADER (CLASSIC APPLE) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="ui-title">Витрина и каталог</h1>
+          <h2 className="ui-title">Редактор витрины</h2>
           <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
             Для редактирования нажмите на <strong className="text-tiyin-ink">+</strong> или на любой элемент.
           </p>
@@ -754,7 +754,7 @@ export function VisualStorefrontEditor({
       </div>
 
       {/* LIVE VISUAL STOREFRONT CANVAS */}
-      <div className="bg-tiyin-bg rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <div className="store-canvas bg-tiyin-bg rounded-[20px] border border-[#E5E5EA] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
         {/* Mini App Header Preview */}
         <div className="bg-white px-4 py-3 border-b border-[#F1F3F6] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">

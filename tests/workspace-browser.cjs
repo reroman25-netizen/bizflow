@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { chromium } = require("playwright-core");
 (async () => {
-  const base = "http://127.0.0.1:3001";
+  const base = "http://localhost:3001";
   const browser = await chromium.launch({
     executablePath: process.env.TIYIN_CHROMIUM || "/usr/bin/chromium",
     args: ["--no-sandbox"],
@@ -60,7 +60,8 @@ const { chromium } = require("playwright-core");
         await dialog.waitFor({ state: "detached" });
       }
       await check();
-      await dock.getByText("Настройки").tap();
+      await dock.getByText("Сервисы").tap();
+      await page.getByRole("button", { name: "Профиль и настройки" }).tap();
       await page.locator(".tb-link").filter({ hasText: "Лояльность" }).tap();
       await page.getByText("Назад", { exact: true }).first().waitFor();
       await check();

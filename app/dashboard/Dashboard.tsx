@@ -214,7 +214,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
   const [activeTab, setActiveTab] = useState<MainTab>("home");
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("menu");
-  const [analyticsPeriod,setAnalyticsPeriod] = useState<RevenuePeriod>("all");
+  const [analyticsPeriod, setAnalyticsPeriod] = useState<RevenuePeriod>("all");
   const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriod>("all");
   const [orderFocus, setOrderFocus] = useState<"new" | "checks" | "paid" | null>(null);
   const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates">("menu");
@@ -236,6 +236,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [previewReceiptOrder, setPreviewReceiptOrder] = useState<Order | null>(null);
 
   const screen = { activeTab, settingsSection, paymentPanel, deliveryPanel, catalogPanel, ordersSubTab };
+  // Keep parent screens and offsets only in this mounted workspace.
   const [trail, setTrail] = useState<Array<typeof screen & { offset: number }>>([]);
   const remember = () => {
     const entry = { ...screen, offset: window.scrollY };
@@ -2374,11 +2375,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     setTrail([]);
     if (tab === "orders") openOrders();
     else setActiveTab(tab);
-    if (tab === "catalog") setCatalogPanel("editor");
     setUploadError("");
-    if (tab === "settings") {
-      setSettingsSection("menu");
-    }
   };
 
   return (
@@ -2457,8 +2454,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   } ${
                     active
                       ? "bg-[#1D1D1F] text-white"
-                      : item.id === "ai"
-                      ? "text-[#0071E3] bg-[#0071E3]/[0.08] hover:bg-[#0071E3]/[0.13]"
                       : "text-[#424245] hover:bg-[#E5E5EA]/60 hover:text-tiyin-ink"
                   }`}
                 >
@@ -3596,7 +3591,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               <div className="tb-stack">
                 {dataErrors.clients ? <p role="alert">Не удалось загрузить клиентов.</p> : <>
                 <Summary kind="crm" title={`Клиентов · ${clients.length}`}>
-                  Повторные заказы · {clients.filter(c=>c.orders_count>1).length} кл.
+                  С повторными заказами · {clients.filter(c=>c.orders_count>1).length}
                 </Summary>
               <div className="tb-table-panel crm-list">
                 <table className="tb-table w-full text-left text-sm">
@@ -3677,7 +3672,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {activeTab === "connect" && preview && <Link href="/design-system/connect-preview">Открыть предпросмотр TIYIN Connect</Link>}
 
         {activeTab === "catalog" && <>
-          <div className="tb-stack mb-3">
+          <div className="tb-stack mb-3 ui-screen">
             <h1>{catalogPanel === "editor" ? "Витрина" : "Ссылки и QR"}</h1>
             {catalogPanel === "editor" && <Summary kind="catalog" title={business.name}>
               {dataErrors.products ? "Каталог недоступен" : `Доступно позиций · ${products.filter(p=>p.is_available).length}`}
@@ -3701,12 +3696,12 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
         {/* TAB 5: SETTINGS */}
         {activeTab === "settings" && (
-          <div className="space-y-4">
+          <div key={settingsSection} className="space-y-4">
             {settingsSection === "menu" && (
               <>
                 <div>
                   <h1 className="text-2xl font-bold text-neutral-950">
-                    Настройки
+                    Профиль и настройки
                   </h1>
                   <p className="text-xs sm:text-sm text-slate-500">
                     {business.name} • {business.city}

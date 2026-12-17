@@ -1,9 +1,9 @@
 "use client";
+import { ServiceArt } from "./business-ui/ServiceArt";
 
 import { useState, useEffect, useCallback } from "react";
 import {
   Bot,
-  Sparkles,
   MessageSquare,
   Sliders,
   Layers,
@@ -103,6 +103,7 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
   const [sendingReq, setSendingReq] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
 
+  const [centerFailed, setCenterFailed] = useState(false);
   const loadCenter = useCallback(
     async (silent = false) => {
       if (preview) return;
@@ -115,6 +116,7 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
         });
         if (res.ok) {
           const json = await res.json();
+          setCenterFailed(false);
           setAiEnabled(Boolean(json.aiConfig?.ai_enabled));
           setStatusLabel(json.aiConfig?.status_label || "Настраивается администратором");
           setDailyNotes(json.aiConfig?.daily_notes || "");
@@ -125,7 +127,9 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
           if (convs.length > 0) {
             setSelectedConvId((prev) => prev || convs[0].id);
           }
-        }
+        } else setCenterFailed(true);
+      } catch {
+        setCenterFailed(true);
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -292,15 +296,21 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
     );
   }
 
+  if (centerFailed) {
+    return <section className="tb-card">
+      <h1>TIYIN AI</h1>
+      <p role="alert">Не удалось обновить данные ассистента.</p>
+      <button type="button" className="tb-primary" onClick={() => loadCenter()}>Повторить</button>
+    </section>;
+  }
+
   return (
     <div className="space-y-5">
       {/* Dark Hero Card */}
       <div className="tb-hero">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="w-11 h-11 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0">
-              <Sparkles className="w-5 h-5 text-white" />
-            </span>
+            <span className="w-16 shrink-0"><ServiceArt kind="ai"/></span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight">TIYIN AI</h1>
@@ -325,6 +335,7 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
 
           <button
             type="button"
+            aria-label="Обновить данные AI"
             onClick={() => loadCenter(true)}
             disabled={refreshing}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-medium text-white transition shrink-0"

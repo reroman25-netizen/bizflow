@@ -178,6 +178,7 @@
       .tb-panel,
       .tb-table-panel,
       .tb-dialog,
+      .native-panel,
       .ui-panel,
       .tb-period button[aria-pressed="true"],
       .bg-white,
@@ -185,7 +186,7 @@
       .bg-neutral-50,
       .bg-gray-50,
       [class*="bg-[#F"]
-    ):not(.tb-native-editor *) {
+    ):not(.store-canvas *) {
     background: var(--surface);
     border-color: var(--line);
   }
@@ -196,13 +197,15 @@
       .tb-period button[aria-pressed="true"],
       .text-neutral-950,
       .text-neutral-900,
+      .text-neutral-800,
+      .text-neutral-700,
       .text-slate-900,
       .text-slate-800,
       .text-slate-700,
       .text-gray-900,
       [class*="text-[#1"],
       [class*="text-[#4"]
-    ):not(.tb-native-editor *) {
+    ):not(.store-canvas *) {
     color: var(--ink);
   }
   .business-workspace
@@ -213,11 +216,15 @@
       input:not([type="checkbox"], [type="radio"]),
       textarea,
       select
-    ):not(.tb-native-editor *) {
+    ):not(.store-canvas *) {
     background: var(--tb-icon-bg);
     color: var(--ink);
   }
-  .business-workspace .tb-native-editor {
+  .business-workspace .native-panel .dismiss {
+    background: var(--tb-icon-bg);
+    color: var(--ink);
+  }
+  .business-workspace .store-canvas {
     color-scheme: light;
     color: #08090d;
     background: #fff;
@@ -290,14 +297,14 @@
   box-shadow: var(--service-shadow);
   color: var(--ink);
 }
-.business-workspace .service-heading h1:not(.tb-native-editor *) {
+.business-workspace .service-heading h1:not(.store-canvas *) {
   font-size: 26px;
 }
 .business-workspace .tb-content .tb-hero {
   background: #111928;
   color: white;
 }
-.business-workspace .tb-content .tb-hero h1:not(.tb-native-editor *) {
+.business-workspace .tb-content .tb-hero h1:not(.store-canvas *) {
   color: white;
 }
 .business-workspace .tb-grow {
@@ -307,7 +314,7 @@
   grid-template-columns: minmax(0, 1fr);
 }
 @media (prefers-color-scheme: dark) {
-  .business-workspace .ui-segments[aria-label="Период"] {
+  .business-workspace .tb-content .ui-segments[aria-label="Период"] {
     background: var(--tb-icon-bg);
   }
   .business-workspace .workspace-services,
@@ -327,7 +334,7 @@
       ),
       textarea,
       select
-    ):not(.tb-native-editor *) {
+    ):not(.store-canvas *) {
     background: var(--tb-icon-bg);
     color: var(--ink);
   }
@@ -336,7 +343,7 @@
     background: #0868de;
     color: white;
   }
-  .business-workspace .tb-content .tb-native-editor {
+  .business-workspace .tb-content .store-canvas {
     --tiyin-ink: #08090d;
     --tiyin-surface: white;
     --tiyin-bg: #f1f3f8;
