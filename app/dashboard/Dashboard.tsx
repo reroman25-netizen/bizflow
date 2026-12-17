@@ -1,4 +1,5 @@
 "use client";
+import { ServiceGrid, Summary } from "@/components/business-ui/Services";
 import { CatalogSettings } from "./CatalogSettings";
 import { Sheet } from "@/components/ui/Sheet";
 import { Loading } from "@/components/ui/Loading";
@@ -104,7 +105,7 @@ import {
   extractDominantColorFromUrl,
 } from "@/lib/brandColor";
 
-type MainTab = "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products";
+type MainTab = "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products" | "analytics";
 type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share" | "account" | "billing" | "communications" | "ai";
 
 const SOURCE_LABELS: Record<string, { label: string; className: string }> = {
@@ -195,6 +196,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [generatingTgCode, setGeneratingTgCode] = useState<boolean>(false);
 
   const [business, setBusiness] = useState<Business | null>(preview?.business ?? null);
+  const [dataErrors, setDataErrors] = useState({products:false, orders:false, clients:false, delivery:false});
   const [products, setProducts] = useState<Product[]>(preview?.products ?? []);
   const [orders, setOrders] = useState<Order[]>(preview?.orders ?? []);
   const [deliveriesByOrder, setDeliveriesByOrder] = useState<Record<string, DeliveryRecord>>({});
@@ -236,7 +238,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     setOrdersSubTab(parent.ordersSubTab);
     setTrail(trail.slice(0,-1));
   };
-  const nested = trail.length > 0 || ["settings","catalog","products"].includes(activeTab);
+  const nested = trail.length > 0 || ["settings","catalog","products","analytics"].includes(activeTab);
   useTelegramBack(nested ? goBack : undefined);
   const selectedTab = nested ? trail[0]?.activeTab ?? "services" : activeTab;
 
@@ -505,6 +507,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         .order("created_at", { ascending: false }),
     ]);
 
+    setDataErrors({products:!!prodRes.error, orders:!!ordRes.error, clients:!!cliRes.error, delivery:!!delivRes.error});
     setProducts((prodRes.data as Product[]) || []);
     const loadedOrders = (ordRes.data as Order[]) || [];
     setOrders(loadedOrders);
@@ -906,6 +909,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         .eq("business_id", business.id)
         .order("created_at", { ascending: false });
       if (Array.isArray(data)) {
+        setDataErrors(prev => prev.orders ? {...prev, orders:false} : prev);
         processIncomingOrders(data as Order[]);
       }
     }, 15000);
@@ -2632,10 +2636,50 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
         {activeTab === "services" && <div className="tb-stack">
           <header className="tb-row workspace-header"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
-          <div className="tb-card tb-menu">
-            <MenuRow icon={<Package/>} title="Витрина" onClick={() => {remember();setActiveTab("catalog");setCatalogPanel("editor")}}/>
-            <MenuRow icon={<Settings/>} title="Настройки" onClick={() => openSettings("menu")}/>
-          </div>
+          <ServiceGrid details={{
+            products: dataErrors.products ? undefined : `Товары и услуги · ${products.length}`,
+            crm: dataErrors.clients ? undefined : `База клиентов · ${clients.length}`,
+            payments: !dataErrors.orders && checksCount ? `Чеки на проверку · ${checksCount}` : undefined,
+            delivery: business.delivery_enabled ? "Доставка включена" : "Доставка выключена",
+            analytics: dataErrors.orders ? undefined : `Заказы · ${orders.length}`,
+            ai: homeServices.ai ? "AI включён" : undefined,
+          }} open={key => {
+            if (key === "crm") {
+              remember();
+              setOrdersSubTab("clients");
+              setActiveTab("orders");
+            } else if (key === "catalog" || key === "products" || key === "analytics") {
+              remember();
+              setCatalogPanel("editor");
+              setActiveTab(key);
+            } else openSettings(key);
+          }}/>
+        </div>}
+        {activeTab === "products" && <div className="tb-stack"><h1>Каталог</h1>
+          <MenuRow icon={<Package/>} title="Редактор товаров" onClick={() => {remember();setActiveTab("catalog")}}/>
+        </div>}
+        {activeTab === "analytics" && <div className="tb-stack">
+          <h1>Аналитика</h1>
+          {dataErrors.orders ? <p role="alert">Не удалось загрузить заказы.</p> : <>
+            <Summary kind="analytics" title={formatKZT(completedRevenue)}>Сумма заказов без отменённых</Summary>
+            <div className="ui-segments grid grid-cols-4">
+              {revenuePeriods.map(period => <button type="button" key={period.id} aria-pressed={period.id === revenuePeriod}
+                onClick={() => setRevenuePeriod(period.id)}>{period.label}</button>)}
+            </div>
+            <h2>Источники заказов</h2>
+            <Card>
+              {!periodOrders.length && <p className="tb-muted">За этот период заказов нет.</p>}
+              {Array.from(new Set(periodOrders.map(o => o.source || "web"))).map(source => {
+                const group = periodOrders.filter(o => (o.source || "web") === source);
+                return <div key={source} className="tb-row">
+                  <span className="tb-grow">{SOURCE_LABELS[source]?.label || source}</span>
+                  <span className="tb-muted">Заказов · {group.length}</span>
+                  <strong>{formatKZT(group.reduce((sum,o) => o.status === "cancelled" ? sum : sum + o.total_price,0))}</strong>
+                </div>;
+              })}
+            </Card>
+          </>}
+          <div className="tb-card tb-menu"><MenuRow icon={<BarChart3/>} title="Переходы на витрину" description="Статистика ссылок и QR" onClick={() => openSettings("share")} /></div>
         </div>}
         {/* TAB 1: HOME */}
         {activeTab === "home" && (
