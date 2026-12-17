@@ -1,0 +1,123 @@
+.business-workspace .finance {
+  max-width: 680px;
+  margin: auto;
+  gap: 10px;
+}
+.finance .tb-card {
+  padding: 15px;
+  gap: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.finance small,
+.fin-chart {
+  font-size: 12px;
+  color: var(--muted);
+}
+.finance .tb-amount {
+  font-size: 32px;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+.fin-chart {
+  position: relative;
+}
+.fin-chart svg {
+  width: 100%;
+  height: 125px;
+  color: var(--service-blue);
+}
+.fin-chart input {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  width: 100%;
+  height: 125px;
+  opacity: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.fin-chart:focus-within {
+  outline: 2px solid var(--accent);
+}
+.fin-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.business-workspace .finance .fin-filters select {
+  min-height: 35px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.finance .tb-card.fin-banks,
+.inbox-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  padding: 12px 4px;
+  font-size: 13px;
+}
+.finance .fin-banks button {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.bank {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 15px;
+  color: white;
+  font: bold 24px system-ui;
+  margin-bottom: 3px;
+}
+.kaspi.bank {
+  background: #ed382c;
+}
+.halyk.bank {
+  background: #007e69;
+  color: #ffdb52;
+}
+.freedom.bank {
+  background: #14854c;
+}
+.finance .tb-link[aria-pressed="true"] {
+  color: var(--accent);
+}
+.business-workspace .inbox-tabs {
+  padding: 4px;
+  margin-bottom: 16px;
+  font-size: clamp(11px, 3vw, 14px);
+}
+.business-workspace .inbox-tabs button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fin-chart {
+    animation: ui-appear 0.24s var(--ui-ease);
+  }
+}
+.finance .bank.kaspi {
+  border-radius: 50%;
+}
+.finance .bank.freedom {
+  background: #edf9f0;
+  color: #088849;
+}
+.finance .bank.halyk {
+  border-radius: 50%;
+}
+.finance .fin-chart:focus-within:not(:has(:focus-visible)) {
+  outline: none;
+}
+.finance .tb-card.tb-menu {
+  gap: 0;
+  padding-block: 0;
+}
+.finance .fin-banks small {
+  font-size: 11px;
+}

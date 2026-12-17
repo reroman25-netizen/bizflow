@@ -11,16 +11,16 @@ import { MenuRow, Card } from "@/components/business-ui";
 import { formatKZT } from "@/lib/format";
 import type { Order, PaymentSettingsPublic } from "@/lib/types";
 
-const providers = {
+export const providers = {
   kaspi: "Kaspi Pay",
   halyk: "Halyk ePay",
   freedom: "Freedom Pay",
 };
 type Provider = keyof typeof providers;
 export type PaymentPanel = "menu" | Provider | "invoice";
-type SettingsState = PaymentSettingsPublic | "loading" | "error";
+export type SettingsState = PaymentSettingsPublic | "loading" | "error";
 
-function status(key: Provider, s: SettingsState) {
+export function status(key: Provider, s: SettingsState) {
   if (s === "loading") return "Проверяем настройки…";
   if (s === "error") return "Статус недоступен";
   if (key === "kaspi")

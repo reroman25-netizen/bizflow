@@ -1,4 +1,6 @@
 "use client";
+import { Finance } from "./Finance";
+import { confirmed } from "./finance";
 import { ProductLibrary } from "./ProductLibrary";
 import { PayOverview, type PaymentPanel } from "./PayOverview";
 import type { PaymentSettingsPublic } from "@/lib/types";
@@ -12,12 +14,12 @@ import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
 import ConnectWorkspace from "@/app/design-system/connect-preview/ConnectWorkspace";
 
 import { OrderRecoveryControls } from "@/components/OrderRecoveryControls";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeSVG } from "qrcode.react";
 import {
-  LayoutGrid, CircleUserRound, BriefcaseBusiness, Home, MessageSquare, PlusCircle,
+  LayoutGrid, CircleUserRound, WalletCards, Inbox, Home, MessageSquare, PlusCircle,
   ShoppingBag,
   Sparkles,
   Package,
@@ -108,7 +110,7 @@ import {
   extractDominantColorFromUrl,
 } from "@/lib/brandColor";
 
-type MainTab = "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products" | "analytics";
+type MainTab = "finance" | "ledger" | "alerts" | "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products" | "analytics";
 type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share" | "account" | "billing" | "communications" | "ai";
 
 const SOURCE_LABELS: Record<string, { label: string; className: string }> = {
@@ -228,6 +230,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     } : "loading"
   );
   const [payPeriod,setPayPeriod] = useState<RevenuePeriod>("month");
+  const entries = useMemo(()=>confirmed(orders,business?.id || ""),[orders,business?.id]);
+  const offsets = useRef(new Map<MainTab,number>());
   const scrollTarget = useScreenPosition(activeTab + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
   const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
@@ -259,9 +263,32 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     setTrail(trail.slice(0,-1));
   };
   const nested = trail.length > 0 || ["settings","catalog","products","analytics"].includes(activeTab);
-  useTelegramBack(nested ? goBack : undefined);
+  function backAction(){
+    if(nested) goBack();
+    else handleSelectMainTab(activeTab==="alerts"||activeTab==="connect"?"orders":"home");
+  }
+  const canBack=nested||activeTab!=="home";
+  useTelegramBack(canBack ? backAction : undefined);
+  const latestBack=useRef(backAction);
+  latestBack.current=backAction;
+  useEffect(()=>{
+    if(!canBack){
+      if(history.state?.tiyinBack) history.back();
+      return;
+    }
+    const arm=()=>history.pushState({tiyinBack:true},"",location.href);
+    if(!history.state?.tiyinBack)arm();
+    const pop=()=>{
+      const dialog=document.querySelector<HTMLDialogElement>("dialog[open]");
+      if(dialog)dialog.dispatchEvent(new Event("cancel",{cancelable:true}));
+      else latestBack.current();
+      arm();
+    };
+    window.addEventListener("popstate",pop);
+    return ()=>window.removeEventListener("popstate",pop);
+  },[canBack]);
   const rootTab = trail[0]?.activeTab ?? activeTab;
-  const selectedTab = ["catalog","settings","products","analytics"].includes(rootTab) ? "services" : rootTab;
+  const selectedTab = ["orders","connect","alerts"].includes(activeTab)?"orders":["catalog","settings","products","analytics"].includes(rootTab) ? "services" : rootTab;
 
   // Telegram order recipients (owner / managers without dashboard access)
   const [tgRecipients, setTgRecipients] = useState<TelegramOrderRecipient[]>([]);
@@ -563,7 +590,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     if (typeof window !== "undefined") {
       setOrigin(preview ? "https://example.com" : window.location.origin);
       const urlTab = new URLSearchParams(window.location.search).get("tab");
-      const allowedTabs: MainTab[] = ["home", "orders", "connect", "ai", "catalog", "settings", "services", "products"];
+      const allowedTabs: MainTab[] = ["home", "finance", "alerts", "orders", "connect", "ai", "catalog", "settings", "services", "products"];
       if (urlTab && allowedTabs.includes(urlTab as MainTab)) {
         if (urlTab === "ai") {
           setActiveTab("settings");
@@ -2361,20 +2388,40 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     badge?: number;
   }[] = [
     { id: "home", label: "Главная", icon: <Home className="w-5 h-5" /> },
+    {id:"finance",label:"Финансы",icon:<WalletCards/>},
     {
       id: "orders",
-      label: "Работа",
-      icon: <BriefcaseBusiness className="w-5 h-5" />,
+      label: "Входящие",
+      icon: <Inbox className="w-5 h-5" />,
       badge: newOrdersCount > 0 ? newOrdersCount : undefined,
     },
-    { id: "connect", label: "Связь", icon: <MessageSquare className="w-5 h-5" /> },
+
     { id: "services", label: "Сервисы", icon: <LayoutGrid className="w-5 h-5" /> },
   ];
 
+  const switchScreen=(tab:MainTab)=>{
+    if(tab===activeTab)return;
+    offsets.current.set(activeTab,window.scrollY);
+    scrollTarget.current=offsets.current.get(tab)??0;
+    setActiveTab(tab);
+  };
+  const showAlertOrders = (focus: "checks" | "new") => {
+    remember();
+    setOrderFocus(focus);
+    setOrderSourceFilter("all");
+    setShowOrdersArchive(false);
+    setOrdersSubTab("orders");
+    setActiveTab("orders");
+  };
   const handleSelectMainTab = (tab: MainTab) => {
+    if(tab==="orders" && (nested || activeTab!=="orders")){
+      setOrdersSubTab("orders");
+      setOrderFocus(null);
+      setOrderSourceFilter("all");
+      setShowOrdersArchive(false);
+    }
     setTrail([]);
-    if (tab === "orders") openOrders();
-    else setActiveTab(tab);
+    switchScreen(tab);
     setUploadError("");
   };
 
@@ -2706,6 +2753,28 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             </Card>
           </>}
           <div className="tb-card tb-menu"><MenuRow icon={<BarChart3/>} title="Переходы на витрину" description="Статистика ссылок и QR" onClick={() => openSettings("share")} /></div>
+        </div>}
+        <Finance key={business.id} active={activeTab==="finance"||activeTab==="ledger"} history={activeTab==="ledger"}
+          entries={entries} settings={savedPayment} labels={SOURCE_LABELS} error={dataErrors.orders} create={openCreateInvoiceModal}
+          open={target=>{
+            remember();
+            if(target==="history")setActiveTab("ledger");
+            else if(target==="invoice"){
+              setOrdersSubTab("orders");setOrderSourceFilter("invoice");setOrderFocus(null);setShowOrdersArchive(false);setActiveTab("orders");
+            } else {setActiveTab("settings");setSettingsSection("payments");setPaymentPanel(target);}
+          }}/>
+        {["orders","connect","alerts"].includes(activeTab)&&<div className="ui-segments inbox-tabs" role="group" aria-label="Входящие">
+          {(["orders","connect","alerts"] as const).map((id,i)=><button key={id} aria-pressed={activeTab===id} onClick={()=>switchScreen(id)}>{["Заказы","Сообщения","Уведомления"][i]}</button>)}
+        </div>}
+        {activeTab==="alerts"&&<div className="tb-stack">
+          <h1>Уведомления</h1>
+          <div className="tb-card tb-menu">
+            {dataErrors.orders?<p role="alert">Не удалось загрузить события</p>:<>
+              <MenuRow icon={<ShoppingBag/>} title="Новые заказы" count={newOrdersCount} onClick={()=>showAlertOrders("new")}/>
+              <MenuRow icon={<Receipt/>} title="Чеки на проверку" count={checksCount} onClick={()=>showAlertOrders("checks")}/>
+            </>}
+            <MenuRow icon={<Bell/>} title="Настройки уведомлений" onClick={()=>openSettings("account")}/>
+          </div>
         </div>}
         {/* TAB 1: HOME */}
         {activeTab === "home" && (
@@ -3669,7 +3738,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {activeTab === "connect" && !preview && accessToken && (
           <ConnectWorkspace key={business.id} live={{mode:"business",businessId:business.id,accessToken,onAI:()=>openSettings("ai"),onNotifications:()=>openSettings("account")}} />
         )}
-        {activeTab === "connect" && preview && <Link href="/design-system/connect-preview">Открыть предпросмотр TIYIN Connect</Link>}
+        {activeTab === "connect" && preview && <div data-testid="demo-connect"><ConnectWorkspace /></div>}
 
         {activeTab === "catalog" && <>
           <div className="tb-stack mb-3 ui-screen">

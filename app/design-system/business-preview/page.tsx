@@ -32,7 +32,19 @@ export default async function BusinessPreview({ searchParams }: { searchParams: 
     links: [{ id: "demo-link", label: "Instagram", code: "demo-instagram", created_at: new Date().toISOString() }],
     totalVisits: 54, directCount: 13, qrCount: 9, customCounts: { "demo-instagram": 32 },
   };
-  const creating = (await searchParams).state === "create";
+  const state = (await searchParams).state;
+  const creating = state === "create";
+  if(state==="finance-empty") orders.length=0;
+  if(state==="finance"){
+    // Synthetic orders only on the opt-in development route.
+    const amounts=[7900,14300,4600,11200,6700,9500,21300,9200,6200,16700,4900,6200,13500,21700,7400,12400,18200,10300,15400,6200,9200,7300,8400,13400,4000,7900,17000,11200,9400,10800,7100,14900,5500,8900,13800];
+    amounts.forEach((total_price,i)=>{
+      const payment_provider=["kaspi","halyk","freedom"][i%3];
+      orders.push({...orders[2],id:"test-"+i,order_code:"TEST-"+i,total_price,
+        source:i%4===1?"invoice":"web",payment_method:payment_provider,payment_provider,
+        created_at:new Date(Date.now()-(i?i*86400000-60000:0)).toISOString()});
+    });
+  }
   return <Dashboard key={creating ? "create" : "business"} preview={{ business: creating ? null : business, orders, traffic, products: [product], clients: orders.map(order => ({
     id: order.id, business_id: business.id, name: order.client_name, phone: order.client_phone,
     orders_count: 1, total_spent: order.total_price, last_order_at: order.created_at,

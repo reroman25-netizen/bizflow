@@ -159,12 +159,13 @@ const base = "http://localhost:3001";
           label + " " + before + " -> " + after,
         );
       }
-      await nav.nth(1).click();
+      await nav.nth(2).click();
       await page
         .getByRole("heading", { name: "Заказы", exact: true })
         .waitFor();
       await nav.nth(2).click();
-      await page.getByText(/Открыть предпросмотр TIYIN Connect/).waitFor();
+      await page.locator(".inbox-tabs button").nth(1).click();
+      await page.getByTestId("demo-connect").waitFor();
       await nav.first().click();
       await page.locator(".workspace-header").waitFor();
       await check();
