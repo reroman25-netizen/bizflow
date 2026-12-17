@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { memo, useId } from "react";
 
 export type Service =
   | "products"
@@ -10,7 +10,11 @@ export type Service =
   | "cashback"
   | "ai";
 
-export function ServiceArt({ kind }: { kind: Service }) {
+export const ServiceArt = memo(function ServiceArt({
+  kind,
+}: {
+  kind: Service;
+}) {
   const id = useId();
   const paint = (name: string) => "url(#" + id + name + ")";
   const blue = paint("blue"),
@@ -25,7 +29,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
     </g>
   );
   const scenes = {
-    products: (
+    products: () => (
       <g transform="rotate(7 70 45)">
         <rect
           x="26"
@@ -70,7 +74,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         />
       </g>
     ),
-    catalog: (
+    catalog: () => (
       <g transform="rotate(4 70 50)">
         <rect x="26" y="25" width="88" height="56" rx="7" fill={edge} />
         <rect x="23" y="23" width="83" height="56" rx="7" fill={snow} />
@@ -94,7 +98,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         </g>
       </g>
     ),
-    payments: (
+    payments: () => (
       <g transform="rotate(-14 70 47)">
         <rect x="34" y="11" width="82" height="53" rx="9" fill={blue} />
         <path d="M35 25h80" stroke="#fff" strokeOpacity=".5" strokeWidth="6" />
@@ -112,7 +116,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         </g>
       </g>
     ),
-    delivery: (
+    delivery: () => (
       <g>
         <path
           d="M14 75h104"
@@ -140,7 +144,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         </g>
       </g>
     ),
-    crm: (
+    crm: () => (
       <g>
         <path
           d="M32 44Q68-12 108 44"
@@ -156,7 +160,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         </g>
       </g>
     ),
-    analytics: (
+    analytics: () => (
       <g>
         {[23, 43, 66].map((h, i) => (
           <g
@@ -183,7 +187,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         />
       </g>
     ),
-    cashback: (
+    cashback: () => (
       <g transform="rotate(-8 70 50)">
         <rect x="30" y="34" width="80" height="46" rx="6" fill={blue} />
         <path d="M60 36h17v44H60Z" fill={snow} />
@@ -199,7 +203,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         </g>
       </g>
     ),
-    ai: (
+    ai: () => (
       <g transform="rotate(12 70 45)">
         {[0, 90, 180, 270].map((a) => (
           <path
@@ -247,7 +251,7 @@ export function ServiceArt({ kind }: { kind: Service }) {
         </radialGradient>
       </defs>
       <ellipse cx="70" cy="81" rx="66" ry="12" fill={paint("shadow")} />
-      {scenes[kind]}
+      {scenes[kind]()}
     </svg>
   );
-}
+});
