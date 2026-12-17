@@ -1,4 +1,5 @@
 "use client";
+import { ProductLibrary } from "./ProductLibrary";
 import { PayOverview, type PaymentPanel } from "./PayOverview";
 import type { PaymentSettingsPublic } from "@/lib/types";
 import { ServiceGrid, Summary } from "@/components/business-ui/Services";
@@ -213,6 +214,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
   const [activeTab, setActiveTab] = useState<MainTab>("home");
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("menu");
+  const [analyticsPeriod,setAnalyticsPeriod] = useState<RevenuePeriod>("all");
   const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriod>("all");
   const [orderFocus, setOrderFocus] = useState<"new" | "checks" | "paid" | null>(null);
   const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates">("menu");
@@ -257,7 +259,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   };
   const nested = trail.length > 0 || ["settings","catalog","products","analytics"].includes(activeTab);
   useTelegramBack(nested ? goBack : undefined);
-  const selectedTab = nested ? trail[0]?.activeTab ?? "services" : activeTab;
+  const rootTab = trail[0]?.activeTab ?? activeTab;
+  const selectedTab = ["catalog","settings","products","analytics"].includes(rootTab) ? "services" : rootTab;
 
   // Telegram order recipients (owner / managers without dashboard access)
   const [tgRecipients, setTgRecipients] = useState<TelegramOrderRecipient[]>([]);
@@ -307,6 +310,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [bonusModalSaving, setBonusModalSaving] = useState(false);
   const [activatingPro, setActivatingPro] = useState(false);
   const [paymentSaveError, setPaymentSaveError] = useState("");
+  const [productQuery,setProductQuery] = useState("");
+  const [editProductId,setEditProductId] = useState<string>();
   const [addProductOpen, setAddProductOpen] = useState(false);
 
   const [origin, setOrigin] = useState("https://tiyin.kz");
@@ -324,6 +329,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     qrCount: number;
     customCounts: Record<string, number>;
   }>(preview?.traffic ?? { totalVisits: 0, directCount: 0, qrCount: 0, customCounts: {} });
+  const [trackingFailed,setTrackingFailed] = useState(false);
   const [trackingLoading, setTrackingLoading] = useState(false);
   const [newTrackLabel, setNewTrackLabel] = useState("");
   const [creatingTrackLink, setCreatingTrackLink] = useState(false);
@@ -953,6 +959,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           if (Array.isArray(json.links)) {
             setTrackingLinks(json.links);
           }
+          setTrackingFailed(!json.stats);
           if (json.stats) {
             setVisitStats({
               totalVisits: Number(json.stats.totalVisits || 0),
@@ -961,9 +968,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               customCounts: json.stats.customCounts || {},
             });
           }
-        }
+        } else setTrackingFailed(true);
       } catch {
-        // ignore
+        setTrackingFailed(true);
       } finally {
         setTrackingLoading(false);
       }
@@ -2313,6 +2320,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     (o) => o.status === "new" || o.status === "in_progress"
   );
   const newOrdersCount = orders.filter((o) => o.status === "new").length;
+  const analysisOrders = activeTab === "analytics" ? ordersInPeriod(orders,analyticsPeriod) : [];
   const periodOrders = ordersInPeriod(orders, revenuePeriod);
   const completedRevenue = periodOrders
     .filter((o) => o.status !== "cancelled")
@@ -2654,7 +2662,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
         {nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
         {activeTab === "services" && <div className="tb-stack">
-          <header className="tb-row workspace-header"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
+          <header className="tb-row workspace-header service-heading"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
           <ServiceGrid details={{
             products: dataErrors.products ? undefined : `Товары и услуги · ${products.length}`,
             crm: dataErrors.clients ? undefined : `База клиентов · ${clients.length}`,
@@ -2674,19 +2682,26 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             } else openSettings(key);
           }}/>
         </div>}
-        {activeTab === "products" && <div className="tb-stack"><h1>Каталог</h1>
-          <MenuRow icon={<Package/>} title="Редактор товаров" onClick={() => {remember();setActiveTab("catalog")}}/>
-        </div>}
+        {activeTab === "products" && <ProductLibrary products={products} query={productQuery}
+          preview={!!preview} search={setProductQuery} error={dataErrors.products}
+          storefront={() => {remember();setCatalogPanel("editor");setActiveTab("catalog");}}
+          edit={id => {
+            remember();
+            setEditProductId(id);
+            setAddProductOpen(!id);
+            setCatalogPanel("editor");
+            setActiveTab("catalog");
+          }}/>}
         {activeTab === "analytics" && <div className="tb-stack">
           <h1>Аналитика</h1>
           {dataErrors.orders ? <p role="alert">Не удалось загрузить заказы.</p> : <>
-            <Summary kind="analytics" title={formatKZT(completedRevenue)}>Сумма заказов без отменённых</Summary>
-            {periodPicker(revenuePeriod,setRevenuePeriod)}
+            <Summary kind="analytics" title={formatKZT(analysisOrders.reduce((sum,o) => o.status === "cancelled" ? sum : sum + o.total_price,0))}>Сумма заказов без отменённых</Summary>
+            {periodPicker(analyticsPeriod,setAnalyticsPeriod)}
             <h2>Источники заказов</h2>
             <Card>
-              {!periodOrders.length && <p className="tb-muted">За этот период заказов нет.</p>}
-              {Array.from(new Set(periodOrders.map(o => o.source || "web"))).map(source => {
-                const group = periodOrders.filter(o => (o.source || "web") === source);
+              {!analysisOrders.length && <p className="tb-muted">За этот период заказов нет.</p>}
+              {Array.from(new Set(analysisOrders.map(o => o.source || "web"))).map(source => {
+                const group = analysisOrders.filter(o => (o.source || "web") === source);
                 return <div key={source} className="tb-row">
                   <span className="tb-grow">{SOURCE_LABELS[source]?.label || source}</span>
                   <span className="tb-muted">Заказов · {group.length}</span>
@@ -2981,6 +2996,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               </div>
             </div>
 
+            {ordersSubTab === "orders" && dataErrors.orders && <p role="alert">Не удалось загрузить заказы.</p>}
             {ordersSubTab === "orders" && orderFocus && <div className="tb-card tb-row">
               <strong className="tb-grow">{orderFocus === "new" ? "Новые заказы" : orderFocus === "paid" ? "История оплат" : "Чеки на проверку"}</strong>
               <button type="button" className="tb-muted" onClick={() => openOrders()}>Сбросить</button>
@@ -3577,7 +3593,12 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               );
             })() : (
               /* SUB-TAB: CLIENTS DATABASE + BONUS BALANCES */
-              <div className="tb-table-panel">
+              <div className="tb-stack">
+                {dataErrors.clients ? <p role="alert">Не удалось загрузить клиентов.</p> : <>
+                <Summary kind="crm" title={`Клиентов · ${clients.length}`}>
+                  Повторные заказы · {clients.filter(c=>c.orders_count>1).length} кл.
+                </Summary>
+              <div className="tb-table-panel crm-list">
                 <table className="tb-table w-full text-left text-sm">
                   <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
                     <tr>
@@ -3644,6 +3665,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   </tbody>
                 </table>
               </div>
+                </>}
+              </div>
             )}
           </div>
         )}
@@ -3654,7 +3677,15 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         {activeTab === "connect" && preview && <Link href="/design-system/connect-preview">Открыть предпросмотр TIYIN Connect</Link>}
 
         {activeTab === "catalog" && <>
+          <div className="tb-stack mb-3">
+            <h1>{catalogPanel === "editor" ? "Витрина" : "Ссылки и QR"}</h1>
+            {catalogPanel === "editor" && <Summary kind="catalog" title={business.name}>
+              {dataErrors.products ? "Каталог недоступен" : `Доступно позиций · ${products.filter(p=>p.is_available).length}`}
+            </Summary>}
+          </div>
           <div className="tb-card tb-menu mb-4">
+            {catalogPanel === "editor" && <MenuRow icon={<Package/>} title="Каталог" description="Товары и услуги"
+              onClick={() => {if (trail.at(-1)?.activeTab === "products") goBack(); else {remember();setActiveTab("products");}}}/>}
             <MenuRow icon={<QrCode />} title={catalogPanel === "editor" ? "Ссылки и QR" : "Вернуться к редактору витрины"}
               onClick={() => { if (trail.at(-1)?.activeTab === "catalog") goBack(); else { remember(); setCatalogPanel(catalogPanel === "editor" ? "links" : "editor"); } }} />
           </div>
@@ -3662,7 +3693,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             {preview ? <p className="tb-muted">В рабочем кабинете здесь открывается существующий редактор витрины.</p> : (
               <VisualStorefrontEditor business={business} products={products}
                 onProductsChange={setProducts} onNotice={showNotice} onError={setUploadError}
-                initialOpenAddProduct={addProductOpen} onConsumedInitialAdd={() => setAddProductOpen(false)} />
+                initialEditId={editProductId} initialOpenAddProduct={addProductOpen}
+                onConsumedInitialAdd={() => {setAddProductOpen(false);setEditProductId(undefined);}} />
             )}
           </div>}
         </>}
@@ -4502,7 +4534,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   periodPicker={periodPicker(payPeriod,setPayPeriod)}
                   configure={panel => {remember(); setPaymentPanel(panel);}}
                   create={openCreateInvoiceModal}
-                  analytics={() => {remember();setRevenuePeriod(payPeriod);setActiveTab("analytics");}}
+                  analytics={() => {remember();setAnalyticsPeriod(payPeriod);setActiveTab("analytics");}}
                   showOrders={filter => {
                     remember();
                     setOrdersSubTab("orders");
@@ -5110,7 +5142,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             {/* SUB-SECTION: YANDEX DELIVERY (BYOK) */}
             {settingsSection === "delivery" && (
               <div className="tb-stack">
-                {deliveryPanel === "menu" ? <><h1 className="tb-title">Доставка</h1><div className="tb-card tb-menu">
+                {deliveryPanel === "menu" ? <><h1 className="tb-title">Доставка</h1>
+                  <Summary kind="delivery" title={business.delivery_enabled ? "Доставка включена" : "Доставка выключена"}>
+                    {dataErrors.delivery ? "Не удалось загрузить доставки" : `Заказов с доставкой · ${Object.keys(deliveriesByOrder).length}`}
+                  </Summary><div className="tb-card tb-menu">
                   <MenuRow icon={<Truck />} title="TIYIN Доставка" description="Диспетчерская, курьеры, зарплата и точка А"
                     href={preview ? "/design-system/business-preview/delivery" : "/delivery"} />
                   <MenuRow icon={<Truck />} title="Яндекс Доставка" description="Подключение и точка забора" onClick={() => {remember();setDeliveryPanel("yandex")}} />
@@ -5131,7 +5166,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             )}
 
             {/* SUB-SECTION: CASHBACK & LOYALTY PROGRAM */}
-            {settingsSection === "cashback" && (
+            {settingsSection === "cashback" && (<>
+              <Summary kind="cashback" title={cashbackEnabled ? "Кешбэк · " + cashbackPercent + "%" : "Кешбэк выключен"}>
+                {cashbackEnabled ? `Лимит списания · ${cashbackMaxRedeem}%` : "Настройки программы лояльности"}
+              </Summary>
               <form
                 onSubmit={handleSaveCashbackSettings}
                 className="tb-panel space-y-5"
@@ -5289,7 +5327,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   <Save className="w-4 h-4" />
                   {savingCashback ? "Сохраняем..." : "Сохранить настройки кэшбэка"}
                 </button>
-              </form>
+              </form></>
             )}
 
             {/* SUB-SECTION: CLIENTS */}
@@ -5587,7 +5625,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       <div className="py-6 text-center text-xs text-tiyin-muted">
                         Обновляем статистику переходов...
                       </div>
-                    ) : (
+                    ) : trackingFailed ? <p role="alert">Не удалось обновить статистику.</p> : (
                       <div className="space-y-3">
                         {allSources.map((src) => {
                           const pct =

@@ -42,6 +42,7 @@ interface VisualStorefrontEditorProps {
   onProductsChange: React.Dispatch<React.SetStateAction<Product[]>>;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
+  initialEditId?: string;
   initialOpenAddProduct?: boolean;
   onConsumedInitialAdd?: () => void;
 }
@@ -65,6 +66,7 @@ export function VisualStorefrontEditor({
   onProductsChange,
   onNotice,
   onError,
+  initialEditId,
   initialOpenAddProduct,
   onConsumedInitialAdd,
 }: VisualStorefrontEditorProps) {
@@ -512,7 +514,7 @@ export function VisualStorefrontEditor({
   };
 
   // ================= PRODUCT HANDLERS =================
-  const openEditProductModal = (prod: Product) => {
+  const openEditProductModal = useCallback((prod: Product) => {
     setEditingProd(prod);
     setProdType(prod.item_type === "service" ? "service" : "product");
     setProdName(prod.name);
@@ -527,7 +529,15 @@ export function VisualStorefrontEditor({
     setProdBadges(Array.isArray(prod.badges) ? (prod.badges as string[]) : []);
     setProdAvailable(Boolean(prod.is_available));
     setProdModalOpen(true);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!initialEditId) return;
+    const product = products.find(item => item.id === initialEditId && item.business_id === business.id);
+    if (product) openEditProductModal(product);
+    else onError("Позиция не найдена. Обновите каталог.");
+    onConsumedInitialAdd?.();
+  }, [initialEditId, products, business.id, openEditProductModal, onError, onConsumedInitialAdd]);
 
   const handleProdMainPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];

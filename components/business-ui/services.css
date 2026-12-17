@@ -290,3 +290,84 @@
   box-shadow: var(--service-shadow);
   color: var(--ink);
 }
+.business-workspace .service-heading h1:not(.tb-native-editor *) {
+  font-size: 26px;
+}
+.business-workspace .tb-content .tb-hero {
+  background: #111928;
+  color: white;
+}
+.business-workspace .tb-content .tb-hero h1:not(.tb-native-editor *) {
+  color: white;
+}
+.business-workspace .tb-grow {
+  overflow-wrap: anywhere;
+}
+.business-workspace .tb-stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (prefers-color-scheme: dark) {
+  .business-workspace .ui-segments[aria-label="Период"] {
+    background: var(--tb-icon-bg);
+  }
+  .business-workspace .workspace-services,
+  .business-workspace .tb-content .bg-slate-100,
+  .business-workspace .tb-content .bg-gray-100 {
+    background: var(--tb-icon-bg);
+  }
+  .business-workspace
+    .tb-content
+    :is(
+      input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="color"],
+        [type="file"],
+        [type="range"]
+      ),
+      textarea,
+      select
+    ):not(.tb-native-editor *) {
+    background: var(--tb-icon-bg);
+    color: var(--ink);
+  }
+  .business-workspace .tb-content .ui-primary,
+  .business-workspace .tb-primary {
+    background: #0868de;
+    color: white;
+  }
+  .business-workspace .tb-content .tb-native-editor {
+    --tiyin-ink: #08090d;
+    --tiyin-surface: white;
+    --tiyin-bg: #f1f3f8;
+    --tiyin-muted: #636b7b;
+    --tiyin-border: #e4e8ef;
+  }
+}
+@media (max-width: 700px) {
+  .business-workspace .crm-list :is(table, tbody) {
+    display: block;
+  }
+  .business-workspace .crm-list thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    overflow: hidden;
+  }
+  .business-workspace .crm-list tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 14px;
+    gap: 8px;
+    align-items: center;
+  }
+  .business-workspace .crm-list td {
+    padding: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .business-workspace .crm-list td:last-child {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+}
