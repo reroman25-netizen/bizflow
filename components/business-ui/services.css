@@ -15,7 +15,7 @@
   width: 22px;
   height: 22px;
 }
-.business-workspace .tb-sidebar-nav [aria-current] {
+.business-workspace .tb-sidebar-nav button[aria-current="page"] {
   background: var(--tiyin-blue-soft);
   color: var(--accent);
 }
@@ -88,7 +88,9 @@
 .service-summary {
   padding: 16px;
 }
-.service-summary .service-art {
+.business-workspace .service-summary .service-art {
+  height: auto;
+  stroke: none;
   width: 32%;
   max-width: 136px;
   flex: none;
@@ -155,7 +157,7 @@
   border-color: var(--service-blue);
 }
 @media (prefers-color-scheme: dark) {
-  .business-workspace {
+  .tiyin-business.business-workspace {
     color-scheme: dark;
     --tiyin-ink: #f7f9ff;
     --tiyin-bg: #08090d;

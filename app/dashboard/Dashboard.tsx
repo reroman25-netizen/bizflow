@@ -6,7 +6,6 @@ import { ServiceGrid, Summary } from "@/components/business-ui/Services";
 import { CatalogSettings } from "./CatalogSettings";
 import { Sheet } from "@/components/ui/Sheet";
 import { Loading } from "@/components/ui/Loading";
-import "@/components/business-ui/services.css";
 import { useTelegramBack } from "@/components/ui/interaction";
 import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
 
@@ -91,6 +90,7 @@ import {
 } from "@/lib/subscriptionPlans";
 import { Card, MenuRow, Metrics } from "@/components/business-ui";
 import "@/components/business-ui/design-tokens.css";
+import "@/components/business-ui/services.css";
 import { BrandLogo } from "@/components/BrandLogo";
 import { TiyinLogo } from "@/components/ui/TiyinLogo";
 import { TiyinAiCenter } from "@/components/TiyinAiCenter";

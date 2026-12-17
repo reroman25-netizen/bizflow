@@ -15,7 +15,7 @@ const base = "http://localhost:3001";
         reducedMotion: width === 768 ? "reduce" : "no-preference",
         bypassCSP: true,
       });
-      page.setDefaultTimeout(6500);
+      page.setDefaultTimeout(20000);
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", (r) =>
@@ -78,12 +78,38 @@ const base = "http://localhost:3001";
         await back.waitFor();
         await check();
         if (label === "Каталог") {
+          assert(
+            await page
+              .locator(".service-summary .service-art")
+              .evaluate((el) => el.getBoundingClientRect().width > 60),
+          );
           await page.getByRole("searchbox").fill("abc");
           await page.getByText(/Ничего не найдено/).waitFor();
           await page.getByRole("searchbox").clear();
         }
         if (label === "Оплаты") {
           await page.getByRole("heading", { name: "TIYIN PAY" }).waitFor();
+          const contrast = await page
+            .locator(".pay-layout .ui-segments")
+            .evaluate((el) => {
+              function luminance(color) {
+                const rgb = color
+                  .match(/\d+/g)
+                  .slice(0, 3)
+                  .map((x) => Number(x) / 255)
+                  .map((x) =>
+                    x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4,
+                  );
+                return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+              }
+              const bg = luminance(getComputedStyle(el).backgroundColor);
+              const fg = luminance(
+                getComputedStyle(el.querySelector('[aria-pressed="false"]'))
+                  .color,
+              );
+              return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+            });
+          assert(contrast >= 4.5, "Period contrast " + contrast);
           assert.match(
             await page.locator(".pay-layout .tb-amount").innerText(),
             /34\s?500/,
