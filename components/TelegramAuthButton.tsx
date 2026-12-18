@@ -109,12 +109,15 @@ export function TelegramAuthButton({
             action: actionRef.current,
             roleMode: roleModeRef.current,
             allowCreate: allowCreateRef.current,
+            consent: allowCreateRef.current,
             widgetData: user,
           }),
         });
         const json = await res.json();
         if (!res.ok || !json.ok) {
-          onErrorRef.current?.(json.error || "Не удалось войти через Telegram.");
+          onErrorRef.current?.(
+            json.error || "Не удалось войти через Telegram.",
+          );
           return;
         }
         await onSuccessRef.current({
@@ -143,6 +146,7 @@ export function TelegramAuthButton({
     container.appendChild(script);
 
     return () => {
+      delete win.onTiyinTelegramAuth;
       if (container) {
         container.innerHTML = "";
       }
@@ -168,6 +172,7 @@ export function TelegramAuthButton({
           action,
           roleMode,
           allowCreate,
+          consent: allowCreate,
           initData: miniAppInitData,
         }),
       });
@@ -215,7 +220,9 @@ export function TelegramAuthButton({
         className="min-h-[42px] flex items-center justify-center"
       />
       {loading && (
-        <div className="text-xs text-slate-500">Выполняем вход через Telegram...</div>
+        <div className="text-xs text-slate-500">
+          Выполняем вход через Telegram...
+        </div>
       )}
     </div>
   );

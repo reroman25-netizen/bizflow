@@ -19,33 +19,39 @@ function compile(path, imports = {}) {
   );
   return out;
 }
-test("TIYIN Telegram requires explicit identity and matching Auth subject", async () => {
+test("Telegram only links to current UUID, never issues a TIYIN session", async () => {
   const token = crypto.randomBytes(32).toString("hex");
   process.env.TELEGRAM_AUTH_BOT_TOKEN = token;
   process.env.SUPABASE_SERVICE_ROLE_KEY = "fixture";
   process.env.NEXT_PUBLIC_SUPABASE_URL = "http://127.0.0.1:3221";
   const store = compile("lib/telegramLinkStore.ts");
   const id = "ffffffff-ffff-4fff-8fff-ffffffffffff";
-  assert.equal(
-    store.verifySignedStartParam(store.createSignedStartParam(id)),
-    id,
-  );
-  let known = false,
-    subject = id;
+  process.env.TIYIN_ID_OTP_SECRET = token;
+  const seen = new Set();
+  let known = false;
   const db = {
+    async rpc(name, { key_id }) {
+      assert.equal(name, "tiyin_identity_challenge");
+      if (seen.has(key_id)) return { data: null };
+      seen.add(key_id);
+      return { data: "ok" };
+    },
     from(table) {
-      assert.ok(["profiles", "businesses"].includes(table));
+      assert.equal(table, "profiles");
       return {
         select() {
           return this;
         },
-        eq() {
+        eq(key, value) {
+          assert.equal(key, "id");
+          assert.equal(value, id);
           return this;
         },
         update() {
           return this;
         },
-        or() {
+        or(condition) {
+          assert.equal(condition, "telegram_id.is.null,telegram_id.eq.1234");
           return this;
         },
         maybeSingle() {
@@ -58,14 +64,6 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
     },
     auth: {
       getUser: async () => ({ data: { user: { id } } }),
-      admin: {
-        getUserById: async () => ({
-          data: { user: { id, email: "fixture@example.test" } },
-        }),
-        generateLink: async () => ({
-          data: { user: { id: subject }, properties: { hashed_token: "test" } },
-        }),
-      },
     },
   };
   const { POST } = compile("app/api/auth/telegram/route.ts", {
@@ -84,6 +82,7 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
         method: "POST",
         headers: { authorization: "Bearer fixture" },
         body: JSON.stringify({
+          mode: "widget",
           widgetData,
           allowCreate: false,
           roleMode: "client",
@@ -91,21 +90,43 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
         }),
       }),
     );
+  const link = { action: "link" };
+  for (const body of [
+    {},
+    { action: "login" },
+    { action: "register" },
+    { allowCreate: true, consent: true },
+    { action: "link_by_code" },
+    { mode: "bot", action: "login" },
+    { mode: "bot", action: "register" },
+    { action: "link", allowCreate: true },
+  ])
+    assert.equal((await run(body)).status, 410);
+  assert.equal(seen.size, 0);
   assert.equal(
-    (await run({ widgetData: { ...widgetData, hash: "invalid" } })).status,
+    (
+      await POST(
+        new Request("https://app.tiyin.kz/api/auth/telegram", {
+          method: "POST",
+          body: JSON.stringify({ ...link, mode: "widget", widgetData }),
+        }),
+      )
+    ).status,
     401,
   );
-  assert.equal((await (await run({})).json()).needs_choice, true);
   assert.equal(
-    (await (await run({ allowCreate: undefined })).json()).needs_choice,
-    true,
+    (await run({ ...link, widgetData: { ...widgetData, hash: "invalid" } }))
+      .status,
+    401,
   );
-  assert.equal((await run({ action: "link" })).status, 409);
+  assert.equal((await run(link)).status, 409);
   known = true;
-  assert.equal((await (await run({})).json()).role, "business");
-  assert.equal((await (await run({})).json()).token_hash, "test");
-  subject = "other";
-  assert.equal((await run({})).status, 500);
+  seen.clear();
+  assert.deepEqual(await (await run(link)).json(), {
+    ok: true,
+    telegram_id: "1234",
+  });
+  assert.equal((await run(link)).status, 409);
   const params = new URLSearchParams({
     auth_date,
     user: JSON.stringify({ id: 1234 }),
@@ -119,16 +140,29 @@ test("TIYIN Telegram requires explicit identity and matching Auth subject", asyn
       .digest("hex"),
   );
   const mini = { mode: "webapp", initData: params.toString() };
-  assert.equal(
-    (
-      await run({
-        ...mini,
-        action: "link_by_code",
-        startParam: store.createSignedStartParam(id),
-      })
-    ).status,
-    400,
-  );
-  subject = id;
-  assert.equal((await (await run(mini)).json()).token_hash, "test");
+  assert.equal((await run(mini)).status, 410);
+  assert.deepEqual(await (await run({ ...mini, ...link })).json(), {
+    ok: true,
+    telegram_id: "1234",
+  });
+  assert.equal((await run({ ...mini, ...link })).status, 409);
+});
+test("Only link challenges can be started, delivered or consumed", async () => {
+  const store = compile("lib/telegramLinkStore.ts");
+  const start = compile("app/api/auth/telegram-link-code/route.ts", {
+    "@/lib/telegramLinkStore":store,
+    "@/lib/supabaseAdmin":{getSupabaseAdmin(){throw Error("unexpected admin")}},
+  }).POST;
+  process.env.TIYIN_ID_OTP_SECRET="x".repeat(32);
+  process.env.TIYIN_ID_WEBHOOK_SECRET="fixture_webhook_secret_1234567890";
+  process.env.TELEGRAM_AUTH_BOT_TOKEN="fixture";
+  process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME="fixture_bot";
+  for(const intent of ["login","register"]){
+    const response=await start(new Request("https://example.test",{method:"POST",headers:{authorization:"Bearer test"},body:JSON.stringify({intent})}));
+    assert.equal(response.status,410);
+    assert.equal(response.headers.has("set-cookie"),false);
+    assert.equal(await store.start({},intent,"actor"),null);
+    assert.equal(await store.consume({},intent,"actor","a".repeat(48),"b".repeat(64),"123456"),null);
+    assert.equal(await store.issue({rpc:async()=>({data:intent})},"a".repeat(48),"1234"),null);
+  }
 });

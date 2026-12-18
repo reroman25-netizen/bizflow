@@ -88,13 +88,10 @@ export function resolveOrderRecipientChatIds(
         }
       }
     }
-    if (result.length > 0) {
-      return result;
-    }
   }
 
   const fallback = String(ownerChatId || "").trim();
-  if (fallback) {
+  if (fallback && !seen.has(fallback)) {
     result.push(fallback);
   }
   return result;

@@ -25,6 +25,7 @@ function initTelegramApp() {
 
   try {
     tg.ready?.();
+    window.dispatchEvent(new Event("tiyin-telegram-ready"));
     tg.expand?.();
     tg.disableVerticalSwipes?.();
     tg.setHeaderColor?.("#ffffff");
@@ -37,7 +38,8 @@ function initTelegramApp() {
 
 export function TelegramMiniAppInit() {
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || ["/auth/callback", "/auth/sso", "/auth/consent"].includes(location.pathname) ||
+      process.env.NEXT_PUBLIC_SUPABASE_URL === "https://identity.invalid") return;
 
     // 1. Блокируем случайный щипок (pinch-zoom) на iOS Safari / PWA / Telegram WebView
     const preventGesture = (e: Event) => {

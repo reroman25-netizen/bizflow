@@ -101,7 +101,7 @@ export default function AdminPage() {
       const supabase = getSupabaseClient();
       const { data } = await supabase.auth.getSession();
       if (!data.session) {
-        router.replace("/auth?mode=business&tab=login");
+        router.replace("/auth?returnTo=/admin");
         return;
       }
       setToken(data.session.access_token);

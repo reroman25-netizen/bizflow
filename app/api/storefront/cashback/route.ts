@@ -2,7 +2,7 @@ import { accessJson, verifiedOrderBuyer } from "@/lib/orderAccess";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
-  findClientByPhone,
+  buyerWallet,
   getEffectiveBonusBalance, ownsBonusAccount,
 } from "@/lib/cashback";
 
@@ -12,7 +12,6 @@ export async function GET(req: NextRequest) {
   try {
     const slug = String(req.nextUrl.searchParams.get("slug") || "").trim();
     const businessIdParam = String(req.nextUrl.searchParams.get("businessId") || "").trim();
-    const rawPhone = String(req.nextUrl.searchParams.get("phone") || "").trim();
 
     if (!slug && !businessIdParam) {
       return NextResponse.json({ error: "Укажите магазин" }, { status: 400 });
@@ -45,7 +44,7 @@ export async function GET(req: NextRequest) {
         ? Number(biz.cashback_expire_days)
         : null;
 
-    const buyer = rawPhone ? await verifiedOrderBuyer(req) : null;
+    const buyer = await verifiedOrderBuyer(req);
     if (!buyer) {
       return NextResponse.json({
         ok: true,
@@ -59,12 +58,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const client = await findClientByPhone({
-      buyer,
-      businessId: biz.id,
-      rawPhone,
-      createIfMissing: false,
-    });
+    const client = await buyerWallet(biz.id,buyer);
 
     if (!client || !await ownsBonusAccount(biz.id,client.id,buyer)) {
       return NextResponse.json({
@@ -85,13 +79,14 @@ export async function GET(req: NextRequest) {
       expireDays,
     });
 
-    const { data: txRows } = await admin
+    const { data: txRows,error:txError } = await admin
       .from("cashback_transactions")
       .select("id, type, amount, balance_after, order_code, note, created_at")
       .eq("business_id", biz.id)
       .eq("client_id", client.id)
       .order("created_at", { ascending: false })
       .limit(20);
+    if(txError)throw txError;
 
     return accessJson({
       ok: true,

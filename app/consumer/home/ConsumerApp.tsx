@@ -1,5 +1,5 @@
 "use client";
-import { consumerTelegram, consumerGoogleLink } from "@/lib/consumerProviders";
+
 import { BalanceLink } from "./BalanceLink";
 import { consumerAction } from "@/lib/consumerAction";
 import { useEffect, useState, useRef, type ReactNode } from "react";
@@ -41,7 +41,7 @@ import {
 import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
 import { Sheet } from "@/components/ui/Sheet";
 import { Loading } from "@/components/ui/Loading";
-import { TelegramAuthButton } from "@/components/TelegramAuthButton";
+
 import { flushSync } from "react-dom";
 import { TiyinLogo } from "@/components/ui/TiyinLogo";
 import { MenuRow } from "@/components/business-ui";
@@ -689,23 +689,6 @@ function Space({ id, token }: { id: string; token: string }) {
       setBusy(false);
     }
   }
-  async function google() {
-    setBusy(true);
-    try {
-      const { error } = await getSupabaseClient().auth.linkIdentity({
-        provider: "google",
-        options: {
-          redirectTo:
-            location.origin + "/auth/callback?role=client&from=consumer",
-        },
-      });
-      if (error) throw error;
-    } catch {
-      notice("Связывание Google недоступно. Текущий вход сохранён.");
-    } finally {
-      setBusy(false);
-    }
-  }
   return (
     <div className="tiyin-business ca-root">
       <main>
@@ -1132,43 +1115,7 @@ function Space({ id, token }: { id: string; token: string }) {
               <>
                 <strong>{account.name}</strong>
                 <p>{account.id}</p>
-                <p>
-                  Способы входа ·{" "}
-                  {account.providers
-                    .map(
-                      (provider) =>
-                        ({
-                          google: "Google",
-                          telegram: "Telegram",
-                          email: "Почта",
-                        })[provider] || provider,
-                    )
-                    .join(", ") || "TIYIN ID"}
-                </p>
-                {consumerTelegram &&
-                  !account.providers.includes("telegram") && (
-                    <TelegramAuthButton
-                      roleMode="client"
-                      action="link"
-                      accessToken={token}
-                      onSuccess={() => {
-                        notice("Telegram привязан");
-                        refresh((v) => v + 1);
-                      }}
-                      onError={notice}
-                    />
-                  )}
-                {consumerGoogleLink &&
-                  !account.providers.includes("google") && (
-                    <button
-                      className="ca-link"
-                      disabled={busy}
-                      onClick={google}
-                    >
-                      <KeyRound />
-                      Привязать Google
-                    </button>
-                  )}
+                <a className="ca-link" href="/auth/security?from=consumer"><KeyRound/>TIYIN ID и безопасность</a>
                 <a className="ca-link" href="/dashboard">Кабинет бизнеса</a>
                 <button className="ca-link" disabled={busy} onClick={signOut}>
                   <LogOut />

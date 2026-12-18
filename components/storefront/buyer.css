@@ -1,0 +1,118 @@
+.buyer {
+  padding: 12px 16px 126px;
+  display: grid;
+  gap: 15px;
+  overflow-wrap: anywhere;
+}
+.buyer-heading {
+  text-align: center;
+  padding: 10px 0 6px;
+}
+.buyer-avatar {
+  display: grid;
+  place-items: center;
+  margin: 0 auto 12px;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--brand) 12%, white);
+  font-size: 32px;
+  font-weight: 600;
+}
+.buyer h1,
+.buyer-detail h2 {
+  font-size: 23px;
+  letter-spacing: -0.6px;
+  font-weight: 700;
+}
+.buyer-heading p,
+.buyer-detail small,
+.buyer-balance small {
+  display: block;
+  font-size: 14px;
+  color: #626975;
+  line-height: 1.42;
+}
+.buyer-heading p {
+  margin: 5px auto 0;
+  max-width: 305px;
+}
+.buyer .buyer-cta,
+.buyer-detail .buyer-cta {
+  width: 100%;
+  padding: 14px 7px;
+  margin-top: 20px;
+  border-radius: 17px;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 600;
+}
+.buyer section,
+.buyer .buyer-balance {
+  background: white;
+  border-radius: 22px;
+  overflow: hidden;
+}
+.buyer section button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  padding: 0 15px;
+  text-align: left;
+}
+.buyer section button > svg:first-child {
+  color: var(--accent);
+  width: 21px;
+}
+.buyer section button > svg:last-child {
+  color: #9ca3af;
+}
+.buyer section span {
+  flex: 1;
+  padding: 15px 0;
+}
+.buyer section button + button span {
+  border-top: 1px solid #efeff4;
+}
+.buyer .buyer-balance {
+  padding: 16px 19px;
+  text-align: left;
+  background: linear-gradient(
+    115deg,
+    white,
+    color-mix(in srgb, var(--brand) 9%, white)
+  );
+}
+.buyer-balance span {
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+.buyer-balance strong,
+.buyer-detail strong {
+  display: block;
+  font-size: 29px;
+  letter-spacing: -0.8px;
+  margin: 4px 0;
+}
+.buyer button:active {
+  opacity: 0.68;
+  transform: scale(0.985);
+}
+.buyer-detail {
+  overflow: auto;
+  padding: 10px 20px 32px;
+}
+.buyer-detail h2 {
+  margin-bottom: 16px;
+}
+.buyer-detail input {
+  display: block;
+  width: 100%;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f3f4f6;
+  margin: 8px 0;
+}

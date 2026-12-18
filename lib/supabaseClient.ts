@@ -1,3 +1,4 @@
+import { identityFetch } from "./identityOAuth";
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
@@ -11,7 +12,11 @@ export function getSupabaseClient(): SupabaseClient {
   if (!client) {
     client = createClient(
       supabaseUrl || "https://placeholder.supabase.co",
-      supabaseAnonKey || "placeholder-anon-key"
+      supabaseAnonKey || "placeholder-anon-key",
+      {
+        global: { fetch: identityFetch },
+        auth: { flowType: "pkce", detectSessionInUrl: false },
+      },
     );
   }
   return client;

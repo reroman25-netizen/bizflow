@@ -128,7 +128,7 @@ export default function HomePage() {
 
   const handleSignOut = async () => {
     const supabase = getSupabaseClient();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({scope:"local"});
     setUserEmail(null);
     setIsAdmin(false);
   };
@@ -182,22 +182,7 @@ export default function HomePage() {
               </>
             ) : (
               <>
-                <Link
-                  href="/auth?mode=client"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-full bg-[#F1F3F6] text-tiyin-ink hover:bg-[#E6E9EF] text-xs sm:text-sm font-semibold tiyin-press"
-                >
-                  <User className="w-4 h-4 text-[#4E5564]" />
-                  <span className="hidden sm:inline">Вход клиента</span>
-                  <span className="sm:hidden">Вход</span>
-                </Link>
-                <Link
-                  href="/auth?mode=business"
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-tiyin-blue text-white text-xs sm:text-sm font-semibold hover:bg-[#0C79EB] tiyin-press shadow-tiyin-blue"
-                >
-                  <Building2 className="w-4 h-4" />
-                  <span className="hidden sm:inline">Для бизнеса</span>
-                  <span className="sm:hidden">Бизнесу</span>
-                </Link>
+                <Link href="/auth?returnTo=/" className="ui-primary px-4 py-2.5">Войти в TIYIN ID</Link>
               </>
             )}
           </div>

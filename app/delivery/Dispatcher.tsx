@@ -687,7 +687,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
             Войдите в кабинет бизнеса TIYIN OS, чтобы управлять курьерами и доставками.
           </p>
           <Link
-            href="/auth?mode=business"
+            href="/auth?returnTo=/delivery"
             className="inline-block w-full py-3 rounded-2xl bg-[#1D1D1F] text-white text-xs font-bold"
           >
             Войти в кабинет

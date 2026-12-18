@@ -1,0 +1,27 @@
+_format_version: "3.0"
+consumers:
+  - username: fixture
+    keyauth_credentials:
+      - key: local-public-fixture
+services:
+  - name: authorize
+    url: http://idauth:9999/oauth/authorize
+    routes:
+      - name: oauth-navigation
+        methods: [GET]
+        paths: ["~/auth/v1/oauth/authorize$"]
+        regex_priority: 100
+        strip_path: true
+  - name: auth
+    url: http://idauth:9999
+    routes:
+      - name: auth
+        paths: ["/auth/v1/"]
+        strip_path: true
+    plugins:
+      - name: cors
+        config:
+          origins: ["https://id.tiyin.invalid", "https://app.tiyin.invalid", "https://business.tiyin.invalid", "https://shop.tiyin.invalid"]
+      - name: key-auth
+        config:
+          hide_credentials: true
