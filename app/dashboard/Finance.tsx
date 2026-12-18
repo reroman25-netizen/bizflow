@@ -56,7 +56,7 @@ function Change({ value }: { value: number | null }) {
     </small>
   );
 }
-function Chart({
+export function Chart({
   bins,
   days,
 }: {

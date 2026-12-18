@@ -1,6 +1,7 @@
 import { memo, useId } from "react";
 
 export type Service =
+  | "apps"
   | "products"
   | "catalog"
   | "payments"
@@ -29,6 +30,51 @@ export const ServiceArt = memo(function ServiceArt({
     </g>
   );
   const scenes = {
+    apps: () => (<>
+      <g transform="rotate(13 75 50)">
+        <rect x="59" y="6" width="50" height="86" rx="12" fill="#6582ba" />
+        <rect
+          x="56"
+          y="3"
+          width="50"
+          height="86"
+          rx="12"
+          fill="#cce5ff"
+          stroke="white"
+          strokeWidth="3"
+        />
+        <rect x="71" y="8" width="19" height="4" rx="2" fill="#16375b" />
+        {[0, 1, 2, 3].map((i) => (
+          <rect
+            key={i}
+            x={61 + (i % 2) * 22}
+            y={20 + Math.floor(i / 2) * 23}
+            rx="6"
+            width="18"
+            height="18"
+            fill={i === 1 ? "white" : blue}
+          />
+        ))}
+      </g>
+      <g className={lift}>
+        <rect
+          x="24"
+          y="28"
+          width="43"
+          height="43"
+          rx="13"
+          transform="rotate(-12 46 50)"
+          fill={blue}
+          stroke="#b6e3ff"
+        />
+        <path
+          d="M35 52l21-5M43 39l5 21"
+          stroke="white"
+          strokeLinecap="round"
+          strokeWidth="5"
+        />
+      </g>
+    </>),
     products: () => (
       <g transform="rotate(7 70 45)">
         <rect

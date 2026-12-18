@@ -1,0 +1,211 @@
+.ta-space,
+.ta-sheet {
+  max-width: 680px;
+  width: 100%;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.ta-space .finance,
+.ta-space .tb-primary,
+.ta-sheet .tb-primary {
+  width: 100%;
+}
+.ta-space small,
+.ta-sheet small,
+.ta-action,
+.ta-tools button {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ta-space small,
+.ta-sheet small {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+.ta-name {
+  font-size: 21px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  text-align: left;
+}
+.ta-name svg {
+  flex: none;
+}
+.ta-banner,
+.ta-cover {
+  position: relative;
+  overflow: hidden;
+  border-radius: 17px;
+  display: block;
+}
+.ta-photo {
+  background-image: url(/apps-demo/studio.webp);
+  background-size: 200% 200%;
+  aspect-ratio: 1;
+  width: 100%;
+  border-radius: inherit;
+}
+.ta-banner .ta-photo,
+.ta-cover .ta-photo {
+  position: absolute;
+  inset: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.ta-banner {
+  height: clamp(100px, 29vw, 158px);
+}
+.ta-banner span {
+  position: absolute;
+  top: 11px;
+  left: 11px;
+  border-radius: 22px;
+  background: #101620a8;
+  color: white;
+  padding: 5px 11px;
+  backdrop-filter: blur(8px);
+  font-size: 12px;
+}
+.ta-client {
+  --brand: #844e31;
+  border-radius: 24px;
+  background: white;
+  color: #201d1a;
+  display: grid;
+  gap: 14px;
+  padding: 15px;
+  font-size: 17px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ta-client.forest {
+  --brand: #25564b;
+}
+.ta-client.ocean {
+  --brand: #1477dd;
+}
+.ta-client select {
+  max-width: 43%;
+  font-size: 14px;
+  color: var(--brand);
+}
+.ta-client .tb-row strong {
+  color: var(--brand);
+}
+.ta-cover {
+  height: clamp(175px, 54vw, 310px);
+}
+.ta-cover strong {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 52px 18px 18px;
+  color: white;
+  font:
+    27px/1.06 Georgia,
+    serif;
+  background: linear-gradient(transparent, #130f0cbb);
+}
+.ta-product {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-size: 15px;
+}
+.ta-product .ta-photo {
+  width: 68px;
+  border-radius: 14px;
+  flex: none;
+}
+.ta-menu {
+  display: flex;
+  overflow-x: auto;
+  gap: 12px;
+  background: var(--brand);
+  border-radius: 25px;
+  color: white;
+  justify-content: safe center;
+}
+.ta-menu button {
+  min-height: 44px;
+  flex: none;
+  padding: 0 12px;
+  opacity: 0.75;
+}
+.ta-menu button[aria-pressed="true"] {
+  opacity: 1;
+  font-weight: bold;
+}
+.ta-tools,
+.ta-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.ta-tools button {
+  background: var(--surface);
+  border-radius: 16px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-height: 78px;
+  gap: 5px;
+  font-size: 13px;
+  padding: 5px;
+}
+.ta-gallery {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.ta-gallery .ta-photo {
+  border-radius: 16px;
+  margin-bottom: 6px;
+}
+.ta-sheet button {
+  min-height: 44px;
+}
+.ta-sheet .ui-segments {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.ta-sheet button[aria-pressed="true"] {
+  background: var(--surface);
+  border-radius: 13px;
+  color: var(--accent);
+}
+.ta-sheet button:disabled {
+  opacity: 0.5;
+}
+.ta-input {
+  display: block;
+  width: 100%;
+  border-radius: 14px;
+  background: var(--bg);
+  padding: 12px;
+  margin-top: 6px;
+  font-size: 16px;
+}
+.business-workspace .ta-dock button {
+  font-size: clamp(10px, 2.73vw, 12px);
+  padding-inline: 0;
+}
+@media (max-width: 355px) {
+  .ta-tools button {
+    font-size: 11px;
+  }
+}
+.ta-sheet {
+  padding: 8px 18px 24px;
+}
+.ta-sheet h2 {
+  font-size: 20px;
+  font-weight: 700;
+  padding-right: 38px;
+}
+.ta-space + .space-y-5 .ta-input {
+  background: var(--surface);
+}
+.ta-sheet .tb-grow {
+  text-align: left;
+}
+.ta-space > .tb-row > button.tb-icon { background:var(--surface); color:var(--accent); }

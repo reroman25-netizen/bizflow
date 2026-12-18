@@ -48,7 +48,7 @@ const base = "http://localhost:3001";
       assert.equal(await nav.count(), 4);
       await nav.last().click();
       await grid.first().waitFor();
-      assert.equal(await grid.count(), 8);
+      assert.equal(await grid.count(), 9);
       const motion = await grid.evaluateAll((cards) =>
         cards.flatMap((c) =>
           c

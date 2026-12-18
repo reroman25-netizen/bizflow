@@ -1,4 +1,5 @@
 "use client";
+import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
 import { Finance } from "./Finance";
 import { confirmed } from "./finance";
 import { ProductLibrary } from "./ProductLibrary";
@@ -223,7 +224,11 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [payPeriod,setPayPeriod] = useState<RevenuePeriod>("month");
   const entries = useMemo(()=>confirmed(orders,business?.id || ""),[orders,business?.id]);
   const offsets = useRef(new Map<MainTab,number>());
-  const scrollTarget = useScreenPosition(activeTab + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
+  const apps = useAppsWorkspace(business?.id ?? "", preview?.orders);
+  const inApps = activeTab === "services" && apps.route !== "os";
+  const inApp = inApps && apps.route !== "list";
+  const appOrders = inApp && apps.route === "orders";
+  const scrollTarget = useScreenPosition(activeTab + (inApps ? apps.scope.app_id + apps.route : "") + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
   const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
@@ -257,6 +262,11 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   };
   const nested = trail.length > 0 || ["settings","catalog","products","analytics"].includes(activeTab);
   function backAction(){
+    if(inApps){
+      if(inApp) apps.back();
+      else { apps.go("os"); goBack(); }
+      return;
+    }
     if(nested) goBack();
     else handleSelectMainTab(activeTab==="alerts"||activeTab==="connect"?"orders":"home");
   }
@@ -2302,9 +2312,11 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     .reduce((sum, o) => sum + (o.total_price || 0), 0);
 
   const checksCount = orders.filter(order => order.payment_status === "pending_review").length;
-  const filteredOrders = orders.filter(order =>
-    (orderSourceFilter === "all" || (order.source || "web") === orderSourceFilter) &&
-    (orderFocus === null || (orderFocus === "new" ? order.status === "new" : order.payment_status === (orderFocus === "paid" ? "paid" : "pending_review")))
+  const sourceFilter = appOrders ? apps.source : orderSourceFilter;
+  const filteredOrders = (appOrders ? apps.orders : orders).filter(order =>
+    (!appOrders || [order.order_code,order.client_name,order.client_phone].join(" ").toLowerCase().includes(apps.query.trim().toLowerCase())) &&
+    (sourceFilter === "all" || (order.source || "web") === sourceFilter) &&
+    (appOrders || orderFocus === null || (orderFocus === "new" ? order.status === "new" : order.payment_status === (orderFocus === "paid" ? "paid" : "pending_review")))
   );
 
   const openOrders = (focus: typeof orderFocus = null, subTab: typeof ordersSubTab = "orders") => {
@@ -2361,6 +2373,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     setActiveTab("orders");
   };
   const handleSelectMainTab = (tab: MainTab) => {
+    if(inApps) apps.go("os");
     if(tab==="orders" && nested){
       setOrdersSubTab("orders");
       setOrderFocus(null);
@@ -2387,7 +2400,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     } : undefined}>
       {!preview && <TelegramMiniAppInit />}
       {/* DESKTOP COLLAPSIBLE ICON-RAIL SIDEBAR (APPLE CLASSIC) */}
-      <aside
+      {!inApp && <aside
         className={`hidden md:flex md:flex-col bg-[#FBFBFD] border-r border-[#E5E5EA] sticky top-0 h-screen justify-between shrink-0 transition-all duration-200 ${
           sidebarExpanded ? "w-64" : "w-20"
         }`}
@@ -2507,10 +2520,10 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             {sidebarExpanded && <span>Выйти</span>}
           </button>
         </div>
-      </aside>
+      </aside>}
 
       {/* MOBILE TOP APP BAR (APPLE FROSTED HEADER) */}
-      {activeTab !== "home" && <header className="tb-mobile-header md:hidden bg-white/85 backdrop-blur-xl border-b border-[#E5E5EA] px-4 h-14 flex items-center justify-between sticky top-0 z-30">
+      {!inApps && activeTab !== "home" && <header className="tb-mobile-header md:hidden bg-white/85 backdrop-blur-xl border-b border-[#E5E5EA] px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href="/"
@@ -2649,8 +2662,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           </div>
         )}
 
-        {nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
-        {activeTab === "services" && <div className="tb-stack">
+        {inApps && <AppsWorkspace key={apps.scope.app_id} model={apps} back={backAction}/>}
+        {!inApps && nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
+        {!inApps && activeTab === "services" && <div className="tb-stack">
           <header className="tb-row workspace-header service-heading"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
           <ServiceGrid details={{
             products: dataErrors.products ? undefined : `Товары и услуги · ${products.length}`,
@@ -2660,7 +2674,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             analytics: dataErrors.orders ? undefined : `Заказы · ${orders.length}`,
             ai: homeServices.ai ? "AI включён" : undefined,
           }} open={key => {
-            if (key === "crm") {
+            if(key==="apps"){remember();apps.go("list");}
+            else if (key === "crm") {
               remember();
               setOrdersSubTab("clients");
               setActiveTab("orders");
@@ -2956,7 +2971,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         )}
 
         {/* TAB 2: ORDERS + CLIENTS + TELEGRAM RECIPIENTS */}
-        {activeTab === "orders" && (
+        {(activeTab === "orders" || appOrders) && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -2970,7 +2985,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                 </p>
               </div>
 
-              {/* Classic Apple iOS Segmented Control */}
+              {!appOrders && <>
               <div className="ui-segments relative grid grid-cols-2 self-stretch">
                 <div
                   aria-hidden="true"
@@ -3005,15 +3020,19 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   <span>Клиенты ({clients.length})</span>
                 </button>
               </div>
+              </>}
             </div>
 
-            {ordersSubTab === "orders" && dataErrors.orders && <p role="alert">Не удалось загрузить заказы.</p>}
-            {ordersSubTab === "orders" && orderFocus && <div className="tb-card tb-row">
+            {appOrders && <input type="search" className="ta-input" aria-label="Поиск заказов" placeholder="Номер, имя или телефон" value={apps.query} onChange={e=>{apps.search(e.target.value);apps.setArchive(false)}}/>}
+            {!appOrders && ordersSubTab === "orders" && dataErrors.orders && <p role="alert">Не удалось загрузить заказы.</p>}
+            {!appOrders && ordersSubTab === "orders" && orderFocus && <div className="tb-card tb-row">
               <strong className="tb-grow">{orderFocus === "new" ? "Новые заказы" : orderFocus === "paid" ? "История оплат" : "Чеки на проверку"}</strong>
               <button type="button" className="tb-muted" onClick={() => openOrders()}>Сбросить</button>
             </div>}
-            {ordersSubTab === "orders" ? (() => {
-              const visibleOrdersList = showOrdersArchive
+            {(appOrders || ordersSubTab === "orders") ? (() => {
+              const archived = appOrders ? apps.archive : showOrdersArchive;
+              const toggleArchive = appOrders ? apps.setArchive : setShowOrdersArchive;
+              const visibleOrdersList = archived
                 ? filteredOrders.slice(10)
                 : filteredOrders.slice(0, 10);
               const archivedOrdersCount = Math.max(0, filteredOrders.length - 10);
@@ -3033,13 +3052,13 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       <button
                         key={f.id}
                         type="button"
-                        aria-pressed={orderSourceFilter === f.id}
+                        aria-pressed={sourceFilter === f.id}
                         onClick={() => {
-                          setOrderSourceFilter(f.id);
-                          setShowOrdersArchive(false);
+                          appOrders ? apps.setSource(f.id) : setOrderSourceFilter(f.id);
+                          toggleArchive(false);
                         }}
                         className={`px-3.5 py-1.5 rounded-full text-xs font-semibold tiyin-press ${
-                          orderSourceFilter === f.id
+                          sourceFilter === f.id
                             ? "bg-[#1D1D1F] text-white"
                             : "bg-white border border-[#E5E5EA] text-tiyin-ink hover:bg-tiyin-bg"
                         }`}
@@ -3051,30 +3070,30 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                   <button
                     type="button"
-                    onClick={() => setShowOrdersArchive((prev) => !prev)}
+                    onClick={() => toggleArchive((prev) => !prev)}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition tiyin-press ${
-                      showOrdersArchive
+                      archived
                         ? "bg-tiyin-blue text-white border-[#0071E3]"
                         : "bg-white text-tiyin-ink border-[#E5E5EA] hover:bg-tiyin-bg"
                     }`}
                   >
                     <Archive className="w-3.5 h-3.5" />
                     <span>
-                      {showOrdersArchive
+                      {archived
                         ? "Последние 10"
                         : `Архив (${archivedOrdersCount})`}
                     </span>
                   </button>
                 </div>
 
-                {showOrdersArchive && (
+                {archived && (
                   <div className="px-4 py-2.5 rounded-[14px] bg-white border border-[#E5E5EA] flex items-center justify-between gap-2 text-xs">
                     <span className="text-tiyin-muted">
                       Архив заказов (все заказы и счета старше последних 10)
                     </span>
                     <button
                       type="button"
-                      onClick={() => setShowOrdersArchive(false)}
+                      onClick={() => toggleArchive(false)}
                       className="font-semibold text-[#0071E3] hover:underline shrink-0"
                     >
                       ← К последним 10
@@ -3084,7 +3103,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
                 {visibleOrdersList.length === 0 ? (
                   <div className="ui-panel p-8  text-center text-sm text-tiyin-muted font-medium shadow-tiyin-card">
-                    {showOrdersArchive
+                    {archived
                       ? "В архиве пока пусто — сюда попадают заказы после первых 10."
                       : "Заказов в этом разделе пока нет."}
                   </div>
@@ -3310,6 +3329,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                   </div>
                 )}
 
+                {appOrders ? <p className="tb-muted">Уведомления бизнеса настраиваются во «Входящих».</p> : <>
                 {/* PWA WEB PUSH & LIVE SOUND NOTIFICATIONS CARD */}
                 <div className="tb-panel space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -3610,6 +3630,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                     </div>
                   </div>
                 </div>
+                </>}
               </>
               );
             })() : (
@@ -5921,8 +5942,8 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         </Sheet>
       )}
 
-      <Navigation items={navItems} current={selectedTab} label="Разделы кабинета"
-        className="tb-nav md:hidden" onSelect={handleSelectMainTab} />
+      {!inApp && <Navigation items={navItems} current={selectedTab} label="Разделы кабинета"
+        className="tb-nav md:hidden" onSelect={handleSelectMainTab} />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import { ServiceArt, type Service } from "./ServiceArt";
 
 const services: Record<Service, [string, string, string]> = {
+  apps: ["Мои приложения", "APPS", "Создание и управление"],
   products: ["Каталог", "CATALOG", "Товары, услуги и категории"],
   catalog: ["Витрина", "STOREFRONT", "Оформление, ссылки и QR"],
   payments: ["Оплаты", "PAY", "Способы оплаты и счета"],
