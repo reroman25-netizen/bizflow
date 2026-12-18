@@ -17,7 +17,7 @@ async function bundle(business) {
  React.useEffect(()=>{m.openList()},[])
  return <div className="tiyin-business business-workspace"><main className="tb-content">
  <p className="tb-muted">Тестовая база · изолированная сессия</p>
- {m.route==='os'?<button onClick={m.openList}>Мои приложения</button>:<AppsWorkspace key={m.scope.app_id} model={m} back={()=>m.route==='list'?m.go('os'):m.back()}/>}
+ {m.route==='os'?<button onClick={m.openList}>Мои приложения</button>:<AppsWorkspace library={{business:{id:"${business}",name:"Atelier"},products:[],onProductsChange:()=>{}}} key={m.scope.app_id} model={m} back={()=>m.route==='list'?m.go('os'):m.back()}/>}
  {m.route==="orders"&&<p>Заказы пока не подключены.</p>}
  </main></div>
  }
@@ -52,8 +52,7 @@ async function bundle(business) {
             namespace: "fixture",
           }));
           build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-            contents:
-              'export const getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:{access_token:"one"}}})}})',
+            contents:require("./apps-product-fixture.cjs").client,
           }));
         },
       },
@@ -68,7 +67,7 @@ async function bundle(business) {
 }
 const html =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui.css"><style>body{font:14px system-ui;margin:0;background:var(--tiyin-bg)}button,input,select,textarea{font:inherit;color:inherit;border:none;background:none;cursor:pointer}*{box-sizing:border-box}.block{display:block}.tiyin-business{--ui-font:system-ui;font-family:system-ui}.tb-link{text-align:left}h1,h2,p{margin:0}.tb-content{padding:16px;max-width:710px;margin:auto}main>p{margin-bottom:14px;text-align:center;font-size:12px}.tiyin-business{min-height:100vh}.ta-sheet{font:15px system-ui}</style><div id="root"></div><script src="/ui.js"></script></html>';
-module.exports = async function (api, business) {
+module.exports = async function (api, business,writeProduct) {
   const assets = await bundle(business);
   const browser = await chromium.launch({
     executablePath: "/usr/bin/chromium",
@@ -83,6 +82,7 @@ module.exports = async function (api, business) {
       await page.route("**/*", async (route) => {
         const r = route.request(),
           url = new URL(r.url());
+        if(url.pathname==="/fixture/products")return route.fulfill({json:await writeProduct(r.postDataJSON())})
         if (url.pathname === "/api/dashboard/apps") {
           const response = await api[r.method()](
             new Request(r.url(), {
@@ -158,6 +158,34 @@ module.exports = async function (api, business) {
     await tap(one, "Alma");
     await one.locator("nav").getByText("Приложение", { exact: true }).click();
     await one.getByText("Новый текст", { exact: true }).waitFor();
+    await one.locator(".ta-tools").getByText("Каталог").click()
+    const sheet=one.locator("dialog")
+    await sheet.getByRole("searchbox").fill("нет такой позиции")
+    await sheet.getByText(/Ничего не найдено/).waitFor()
+    await sheet.getByRole("searchbox").clear()
+    await sheet.getByText("Добавить позицию").click()
+    await sheet.getByPlaceholder(/Масло/).fill("Новая работа")
+    await sheet.getByPlaceholder("15000").fill("5000")
+    await sheet.getByText(/Скрыто \(клиенты/).click()
+    await sheet.getByRole("button",{name:"Добавить",exact:true}).click()
+    await sheet.getByText("Новая работа").waitFor()
+    assert.equal(await sheet.getByText("Скрыть",{exact:true}).count(),0)
+    await sheet.getByText("Новая работа").click()
+    await sheet.getByPlaceholder(/Масло/).fill("Ваза ручной работы")
+    await sheet.getByRole("button",{name:"Сохранить",exact:true}).click()
+    await sheet.getByText("Ваза ручной работы").waitFor()
+    await sheet.getByText("Показать",{exact:true}).first().click()
+    await sheet.getByText("Скрыть",{exact:true}).first().waitFor()
+    await sheet.getByText("Показать",{exact:true}).first().click()
+    await sheet.getByText("Скрыть",{exact:true}).nth(1).waitFor()
+    await sheet.getByRole("button",{name:"Ниже · Ваза ручной работы"}).click()
+    await sheet.getByRole("button",{name:"Выше · Ваза ручной работы"}).click()
+    await sheet.getByRole("button",{name:"Закрыть"}).click()
+    await sheet.waitFor({state:"detached"})
+    assert.equal(await one.locator(".ta-assortment strong").first().innerText(),"Ваза ручной работы")
+    await one.reload(); await tap(one,"Alma")
+    await one.locator("nav").getByText("Приложение",{exact:true}).click()
+    await one.locator(".ta-assortment").getByText("Ваза ручной работы").waitFor()
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

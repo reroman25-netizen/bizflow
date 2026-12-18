@@ -48,7 +48,8 @@ const base = "http://localhost:3001";
       assert.equal(await nav.count(), 4);
       await nav.last().click();
       await grid.first().waitFor();
-      assert.equal(await grid.count(), 9);
+      assert.equal(await grid.count(), 8);
+      assert.equal(await grid.filter({hasText:"TIYIN CATALOG"}).count(),0);
       const motion = await grid.evaluateAll((cards) =>
         cards.flatMap((c) =>
           c
@@ -60,7 +61,6 @@ const base = "http://localhost:3001";
       if (width === 768) assert.equal(motion.length, 0);
       console.log(width, "finite entrance animations", motion.length);
       for (const label of [
-        "Каталог",
         "Витрина",
         "Оплаты",
         "Доставка",
@@ -77,16 +77,6 @@ const base = "http://localhost:3001";
         await tile.click();
         await back.waitFor();
         await check();
-        if (label === "Каталог") {
-          assert(
-            await page
-              .locator(".service-summary .service-art")
-              .evaluate((el) => el.getBoundingClientRect().width > 60),
-          );
-          await page.getByRole("searchbox").fill("abc");
-          await page.getByText(/Ничего не найдено/).waitFor();
-          await page.getByRole("searchbox").clear();
-        }
         if (label === "Оплаты") {
           await page.getByRole("heading", { name: "TIYIN PAY" }).waitFor();
           const contrast = await page

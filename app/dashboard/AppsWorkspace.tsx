@@ -44,6 +44,13 @@ import { formatKZT } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import type { AppScope } from "@/lib/tiyinApps";
 import type { AppDesign, Block } from "@/lib/appDesign.server";
+import {
+  AppCatalog,
+  CatalogForm,
+  CatalogPreview,
+  useAppCatalog,
+  type LibraryContext,
+} from "./AppCatalog";
 import "./apps.css";
 
 const tabs = [
@@ -54,9 +61,6 @@ const tabs = [
 ] as const;
 type Route = "os" | "list" | (typeof tabs)[number]["id"];
 const photos = ["Чашка «Дюна»", "Ваза «Тень»", "Гостиная", "Студия"];
-const products: Block[] = photos
-  .slice(0, 2)
-  .map((text, i) => ({ kind: "product", text, media: String(i) }));
 function sample(id: string, name: string, shop: boolean, published = false) {
   const draft: AppDesign = {
     version: 1,
@@ -72,7 +76,7 @@ function sample(id: string, name: string, shop: boolean, published = false) {
             media: shop ? "0" : "2",
           },
           ...(shop
-            ? products
+            ? []
             : [{ kind: "text" as const, text: "Дизайн интерьера · Алматы" }]),
         ],
       },
@@ -361,8 +365,10 @@ function Photo({ id }: { id?: string }) {
 export function AppsWorkspace({
   model: m,
   back,
+  library,
 }: {
   model: ReturnType<typeof useAppsWorkspace>;
+  library: LibraryContext;
   back: () => void;
 }) {
   const { current: x, route, go, update } = m,
@@ -372,7 +378,19 @@ export function AppsWorkspace({
     [shop, kind] = useState(true),
     [page, select] = useState(0),
     [index, pick] = useState(0);
-  const close = () => open("");
+  const [form, edit] = useState<string | null>(null);
+  const [notice, notify] = useState("");
+  const catalog = useAppCatalog(
+    m.scope,
+    ["Предпросмотр", "Опубликованная версия", "Каталог"].includes(panel)
+      ? panel : route === "design" ? "design" : "",
+    m.demo,
+    library.products,
+  );
+  const close = () => {
+    open("");
+    notify("");
+  };
   const live = panel === "Опубликованная версия";
   const doc = live && x.live ? x.live : d;
   const at = doc.pages[page] ? page : 0;
@@ -442,6 +460,7 @@ export function AppsWorkspace({
           <strong>{b.text}</strong>
         </div>
       ))}
+      {at === 0 && <CatalogPreview catalog={catalog} />}
       {doc.menu && (
         <div className="ta-menu">
           {doc.pages.map((p, i) => (
@@ -686,9 +705,24 @@ export function AppsWorkspace({
           className="tb-nav ta-dock"
         />
       )}
-      {panel && (
-        <Sheet title={panel} close={close} busy={m.busy}>
-          <div className="ta-sheet tb-stack">
+      {form !== null && !m.demo && (
+        <CatalogForm
+          catalog={catalog}
+          library={library}
+          initial={form}
+          close={(message) => {
+            edit(null);
+            notify(message ?? "");
+          }}
+        />
+      )}
+      {panel && form === null && (
+        <Sheet
+          title={panel}
+          close={close}
+          busy={m.busy || (panel === "Каталог" && catalog.busy)}
+        >
+          <div className="ta-sheet tb-stack store-scroll">
             <h2>{panel}</h2>
             {m.warning && <p role="alert">{m.warning}</p>}
             <small>
@@ -875,35 +909,12 @@ export function AppsWorkspace({
             )}
             {panel === "Каталог" && (
               <>
-                <p>
-                  {m.demo
-                    ? "Товары на странице «" + active.title + "»"
-                    : "Публикация товаров из общего каталога пока недоступна."}
-                </p>
-                {m.demo &&
-                  products.map((p) => {
-                    const has = blocks.some(
-                      (b) => b.kind === "product" && b.media === p.media,
-                    );
-                    return (
-                      <MenuRow
-                        key={p.media}
-                        icon={has ? <Check /> : <Plus />}
-                        title={p.text}
-                        description={has ? "На странице" : "Добавить"}
-                        onClick={() =>
-                          changePage({
-                            blocks: has
-                              ? blocks.filter(
-                                  (b) =>
-                                    b.kind !== "product" || b.media !== p.media,
-                                )
-                              : [...blocks, p],
-                          })
-                        }
-                      />
-                    );
-                  })}
+                {notice && <p role="status">{notice}</p>}
+                <AppCatalog
+                  catalog={catalog}
+                  demo={m.demo}
+                  edit={(id) => edit(id ?? "")}
+                />
               </>
             )}
             {panel === "Дизайн" &&

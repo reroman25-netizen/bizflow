@@ -66,8 +66,8 @@ async function handle(req: Request) {
       typeof action !== "string" ||
       !(
         read
-          ? ["list", "get", "draft", "published"]
-          : ["create", "settings", "save", "publish"]
+          ? ["catalog", "list", "get", "draft", "published"]
+          : ["arrange", "create", "settings", "save", "publish"]
       ).includes(action)
     )
       return error(400);
@@ -77,6 +77,19 @@ async function handle(req: Request) {
     const business = req.headers.get("x-tiyin-business");
     if (!business || !uuid.test(business)) return error(400);
     const args: Record<string, unknown> = { business };
+    if (action === "arrange") {
+      for (const key of ["expected", "selected"]) {
+        fields.push(key);
+        const ids = input[key];
+        if (
+          !Array.isArray(ids) ||
+          !ids.every((id) => typeof id === "string" && uuid.test(id)) ||
+          new Set(ids).size !== ids.length
+        )
+          return error(400);
+        args[key] = ids;
+      }
+    }
     if (action === "create" || action === "settings") {
       fields.push("name", "shop");
       if (
@@ -118,21 +131,28 @@ async function handle(req: Request) {
     if (Object.keys(input).some((key) => !fields.includes(key)))
       return error(400);
     const call = (operation: string) =>
-      admin.rpc("tiyin_apps_workspace", {
-        p_actor: user.id,
-        p_action: operation,
-        p_id: single ? id : null,
-        p_args: args,
-      });
+      admin.rpc(
+        ["catalog", "arrange"].includes(operation)
+          ? "tiyin_apps_catalog"
+          : "tiyin_apps_workspace",
+        {
+          p_actor: user.id,
+          p_action: operation,
+          p_id: single ? id : null,
+          p_args: args,
+        },
+      );
     function failure(code: string) {
       return error(
-        code === "P4090" || code === "23505"
-          ? 409
-          : code === "42501"
-            ? 403
-            : code === "P0002"
-              ? 404
-              : 503,
+        code === "22023"
+          ? 400
+          : code === "P4090" || code === "23505" || code === "23503"
+            ? 409
+            : code === "42501"
+              ? 403
+              : code === "P0002"
+                ? 404
+                : 503,
       );
     }
     if (action === "publish") {

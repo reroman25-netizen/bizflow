@@ -227,3 +227,43 @@
     radial-gradient(ellipse at 70% 46%, #52bcaa, transparent 42%),
     linear-gradient(130deg, #142e25, #1d675a);
 }
+.ta-placement {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--line);
+}
+.ta-placement button {
+  display: grid;
+  place-items: center;
+  min-width: 42px;
+  color: var(--accent);
+  border-radius: 14px;
+  background: var(--tiyin-blue-soft);
+}
+.ta-placement button:first-child {
+  margin-right: auto;
+  padding-inline: 14px;
+  font-weight: 600;
+}
+.ta-placement button[aria-pressed="true"] {
+  background: var(--bg);
+  color: var(--ink);
+}
+.ta-placement span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.ta-assortment .tb-row {
+  padding-block: 14px;
+  border-bottom: 1px solid #eee;
+  font-size: 15px;
+}
+.ta-assortment .tb-grow div {
+  opacity: 0.65;
+  font-size: 13px;
+}
+.ta-sheet.store-scroll {
+  overflow-y: auto;
+}

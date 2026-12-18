@@ -34,10 +34,13 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
  create schema auth;create table auth.users(id uuid primary key);
  ${base.slice(0, base.indexOf("alter table public.profiles"))}
  alter table public.orders add constraint orders_business_order_key unique(business_id,id);
- grant select on public.businesses to service_role;
+ alter table public.products add column image_url text,add column item_type text default 'product',add column gallery_urls jsonb,add column badges text[],add column duration_label text,add column old_price integer,add column cashback_percent integer;
+ grant select on public.businesses,public.products to service_role;
  insert into auth.users values ('${u}'),('${v}');
  insert into public.businesses(id,owner_id,name,slug) values ('${a}','${u}','Atelier','atelier'),('${b}','${v}','Other','other');
- insert into public.products(business_id,name) values ('${a}','Example');
+ insert into public.products(business_id,name,price,category,item_type) values
+ ('${a}','Чашка «Лён»',7400,'Керамика','product'),('${a}','Ваза «Берег»',12800,'Керамика','product'),
+ ('${a}','Мастер-класс',16000,'Студия','service'),('${b}','Other product',50,'Private','product');
  insert into public.clients(business_id,name,phone) values ('${a}','Example','0');
  insert into public.orders(business_id,client_name,client_phone,order_code) values ('${a}','Example','0','old');
  `);
@@ -55,6 +58,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     "02_seed",
     "02_seed",
     "02_workspace",
+    "02_catalog",
   ])
     await exec(read("apps/" + file));
   assert.deepEqual(await query(read("apps/queries/check")), [
@@ -64,6 +68,10 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     await exec("set role " + role);
     await assert.rejects(
       query("select public.tiyin_apps_workspace($1,'list',null,'{}')", [u]),
+      { code: "42501" },
+    );
+    await assert.rejects(
+      query("select public.tiyin_apps_catalog($1,'catalog',null,'{}')", [u]),
       { code: "42501" },
     );
     await exec("reset role");
@@ -79,10 +87,10 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
       }),
     },
     rpc: async (fn, args) => {
-      assert.equal(fn, "tiyin_apps_workspace");
+      assert.ok(["tiyin_apps_workspace", "tiyin_apps_catalog"].includes(fn));
       try {
         const [{ data }] = await query(
-          "select public.tiyin_apps_workspace($1,$2,$3,$4) as data",
+          "select public." + fn + "($1,$2,$3,$4) as data",
           [args.p_actor, args.p_action, args.p_id, args.p_args],
         );
         return { data };
@@ -114,7 +122,9 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     token = "one",
     business = token === "two" ? b : a,
   ) {
-    const read = ["list", "get", "draft", "published"].includes(action);
+    const read = ["catalog", "list", "get", "draft", "published"].includes(
+      action,
+    );
     const input = { action, ...options },
       method = read ? "GET" : "POST";
     const req = new Request(
@@ -197,9 +207,61 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   assert.equal((await save(draft, 3)).data.revision, 4);
   assert.deepEqual((await call("draft", { id })).data.draft, draft);
   assert.deepEqual((await call("published", { id })).data.live, document);
-  if (process.env.APPS_UI) await require("./apps-server-browser.cjs")(api, a);
+  const original = list.data[0].id;
+  const catalog = async (app) => (await call("catalog", { id: app })).data;
+  const arrange = (expected, selected) =>
+    call("arrange", { id, expected, selected });
+  const shared = await catalog(original);
+  assert.equal(shared.products.length, 3);
+  const [first, second] = shared.selected;
+  const foreign = (
+    await call(
+      "catalog",
+      { id: (await call("list", {}, "two")).data[0].id },
+      "two",
+    )
+  ).data.products[0].id;
+  assert.equal((await call("catalog", { id }, "two")).status, 404);
+  assert.equal(
+    (await call("arrange", { id, expected: [], selected: [foreign] }, "two"))
+      .status,
+    404,
+  );
+  assert.equal((await arrange([], [foreign])).status, 404);
+  assert.equal((await arrange([], [first, first])).status, 400);
+  assert.deepEqual((await catalog(id)).selected, []);
+  assert.deepEqual((await arrange([], [first, second])).data.selected, [
+    first,
+    second,
+  ]);
+  assert.equal((await arrange([], [second])).status, 409);
+  assert.deepEqual(
+    (await arrange([first, second], [second, first])).data.selected,
+    [second, first],
+  );
+  assert.deepEqual((await arrange([second, first], [first])).data.selected, [
+    first,
+  ]);
+  assert.deepEqual((await catalog(original)).selected, shared.selected);
   await exec("reset role");
   assert.deepEqual(await snapshot(), before);
+  await exec(`update public.products set name='Кружка' where id='${first}';
+  insert into public.products(business_id,name) values ('${a}','Новинка');
+  set role service_role`);
+  for (const app of [id, original]) {
+    const after = await catalog(app);
+    assert.equal(after.products.find((p) => p.id === first).name, "Кружка");
+    assert(
+      !after.selected.includes(
+        after.products.find((p) => p.name === "Новинка").id,
+      ),
+    );
+  }
+  if(process.env.APPS_UI){
+    await exec("reset role; grant insert,update,delete on public.products to service_role;set role service_role")
+    await require("./apps-server-browser.cjs")(api,a,body=>require("./apps-product-fixture.cjs").write(query,a,body))
+  }
+  await exec("reset role");
   await exec(read("apps/03_disable"));
   await exec("set role service_role");
   assert.equal((await call("list")).status, 403);

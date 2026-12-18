@@ -42,6 +42,8 @@ interface VisualStorefrontEditorProps {
   onProductsChange: React.Dispatch<React.SetStateAction<Product[]>>;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
+  // Reuse only the product sheet when the caller owns catalog navigation.
+  productSheet?: { close: () => void; error: string };
   initialEditId?: string;
   initialOpenAddProduct?: boolean;
   onConsumedInitialAdd?: () => void;
@@ -66,6 +68,7 @@ export function VisualStorefrontEditor({
   onProductsChange,
   onNotice,
   onError,
+  productSheet,
   initialEditId,
   initialOpenAddProduct,
   onConsumedInitialAdd,
@@ -167,10 +170,10 @@ export function VisualStorefrontEditor({
       setProdImageUrl("");
       setProdGallery([]);
       setProdBadges(["in_stock"]);
-      setProdAvailable(true);
+      setProdAvailable(!productSheet);
       setProdModalOpen(true);
     },
-    [isServiceMode, selectedCat, categories]
+    [isServiceMode, selectedCat, categories, !!productSheet]
   );
 
   useEffect(() => {
@@ -625,6 +628,7 @@ export function VisualStorefrontEditor({
         .from("products")
         .update(payload)
         .eq("id", editingProd.id)
+        .eq("business_id", business.id)
         .select()
         .single();
 
@@ -639,7 +643,7 @@ export function VisualStorefrontEditor({
         );
       }
       setProdModalOpen(false);
-      onNotice("Товар обновлён на витрине!");
+      onNotice(productSheet ? "Общая позиция обновлена." : "Товар обновлён на витрине!");
     } else {
       const { data, error } = await supabase
         .from("products")
@@ -659,13 +663,15 @@ export function VisualStorefrontEditor({
         onProductsChange((prev) => [data as Product, ...prev]);
       }
       setProdModalOpen(false);
-      onNotice("Добавлено на витрину!");
+      onNotice(productSheet ? "Позиция добавлена. Выберите, где её показать." : "Добавлено на витрину!");
     }
   };
 
   const handleDeleteProduct = async (id: string) => {
     const supabase = getSupabaseClient();
-    const { error } = await supabase.from("products").delete().eq("id", id);
+    if (productSheet && !window.confirm("Удалить позицию из общего каталога и всех приложений?")) return;
+    const { error } = await supabase.from("products").delete().eq("id", id).eq("business_id", business.id);
+    if(error) onError(error.message);
     if (!error) {
       onProductsChange((prev) => prev.filter((p) => p.id !== id));
       setProdModalOpen(false);
@@ -694,6 +700,7 @@ export function VisualStorefrontEditor({
 
   return (
     <div className="space-y-4">
+      {!productSheet && <>
       {/* TOP EDITOR HEADER (CLASSIC APPLE) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -1651,15 +1658,18 @@ export function VisualStorefrontEditor({
         </Sheet>
       )}
 
+      </>}
       {/* ==================== MODAL 3: ADD / EDIT PRODUCT ==================== */}
       {prodModalOpen && (
-        <Sheet title={editingProd ? "Редактировать позицию" : "Новый товар или услуга"} close={() => setProdModalOpen(false)} busy={savingProd || uploadingProdImg}>
+        <Sheet title={editingProd ? "Редактировать позицию" : "Новый товар или услуга"} close={() => {setProdModalOpen(false);productSheet?.close()}} busy={savingProd || uploadingProdImg}>
           <h2 className="ui-sheet-title">{editingProd ? "Редактировать позицию" : "Новый товар или услуга"}</h2>
             <form
               id="prod-editor-form"
               onSubmit={handleSaveProduct}
               className="flex-1 overflow-y-auto p-5 space-y-4"
             >
+              {productSheet && <><p className="tb-muted">Общая позиция для всего бизнеса. Доступность влияет на действующую витрину. Показ в каждом приложении настраивается отдельно.</p>
+              {productSheet.error && <p role="alert">{productSheet.error}</p>}</>}
               {/* Type toggle */}
               <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-2xl">
                 <button
