@@ -8,6 +8,9 @@ revoke update(published,position) on tiyin_apps.placements from service_role;
 revoke update(enabled,settings) on tiyin_apps.services from service_role;
 revoke all on all functions in schema tiyin_apps from public,anon,authenticated,service_role;
 do $$ begin
+ if to_regprocedure('public.tiyin_apps_management(uuid,text,uuid,jsonb)') is not null then
+ revoke execute on function public.tiyin_apps_management(uuid,text,uuid,jsonb) from public,anon,authenticated,service_role;
+ end if;
  if to_regprocedure('public.tiyin_apps_orders(uuid,text,uuid,jsonb)') is not null then
  revoke execute on function public.tiyin_apps_orders(uuid,text,uuid,jsonb) from public,anon,authenticated,service_role;
  end if;

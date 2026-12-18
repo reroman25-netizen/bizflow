@@ -234,8 +234,14 @@ module.exports = async function (api, business, writeProduct, orders) {
     await tap(one, "Восстановить в черновик");
     await one.getByText("Сохранено · версия 5").waitFor();
     assert.equal(await one.locator(".ta-slides").count(), 0);
-    const dashboard = await open(390, await bundle(business, orders));
+    const sharedAssets = await bundle(business, orders);
+    const dashboard = await open(390, sharedAssets);
     await require("./apps-orders-browser.cjs")(dashboard, "New");
+    await require("./apps-management-browser.cjs")(dashboard, "New");
+    await require("./apps-management-browser.cjs").concurrent(
+      await open(390, sharedAssets),
+      await open(320, sharedAssets),
+    );
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

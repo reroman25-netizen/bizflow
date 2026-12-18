@@ -29,6 +29,7 @@ async function manifest(
     [];
   for (const [prefix, folder] of [
     ["s", "slides"],
+    ["l", "logos"],
     ["p", "products"],
     ["c", "covers"],
     ["v", "slides"],
@@ -88,6 +89,76 @@ function references(doc: unknown) {
   }
   return { media, products };
 }
+// Every section is a complete replacement, with no arbitrary service metadata.
+function validSettings(section: unknown, raw: unknown) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
+  const v = raw as Record<string, unknown>;
+  const allowed = (keys: string[]) =>
+    Object.keys(v).every((k) => keys.includes(k));
+  const flags = (keys: string[]) =>
+    keys.every((k) => typeof v[k] === "boolean");
+  const plain = (value: unknown, max: number) =>
+    typeof value === "string" &&
+    value.trim().length > 0 &&
+    value.length <= max &&
+    !/[<>\u0000-\u001f]|(?:javascript|data|vbscript|https?):|\/\//iu.test(
+      value.normalize("NFKC"),
+    );
+  if (section === "profile") {
+    const limits: Record<string, number> = {
+      name: 40,
+      description: 500,
+      address: 180,
+      hours: 120,
+      phone: 40,
+      telegram: 64,
+      instagram: 64,
+      whatsapp: 40,
+      logo: 64,
+    };
+    return (
+      allowed(["shop", ...Object.keys(limits)]) &&
+      flags(["shop"]) &&
+      plain(v.name, 40) &&
+      Object.entries(v).every(([k, val]) => {
+        if (k === "shop") return true;
+        if (!plain(val, limits[k])) return false;
+        if (k === "instagram" || k === "telegram")
+          return /^@?[a-z0-9_.]+$/i.test(String(val));
+        if (k === "phone" || k === "whatsapp")
+          return (
+            /^[+()0-9 .-]+$/.test(String(val)) &&
+            String(val).replace(/\D/g, "").length >= 5
+          );
+        return true;
+      })
+    );
+  }
+  if (section === "delivery") {
+    const modes = ["pickup", "courier", "yandex"],
+      costs = ["price", "free", "minimum"];
+    return (
+      allowed([...modes, ...costs, "mode", "address"]) &&
+      flags(modes) &&
+      (v.mode === undefined || v.mode === "fixed" || v.mode === "included") &&
+      (v.address === undefined || plain(v.address, 180)) &&
+      costs.every(
+        (k) =>
+          v[k] === undefined ||
+          (Number.isSafeInteger(v[k]) &&
+            Number(v[k]) >= 0 &&
+            Number(v[k]) <= 2147483647),
+      )
+    );
+  }
+  const keys =
+    section === "payments"
+      ? ["kaspi", "halyk", "manual", "freedom", "cash"]
+      : section === "bonuses"
+        ? ["bonuses"]
+        : [];
+  return keys.length > 0 && allowed(keys) && flags(keys);
+}
 async function handle(req: Request) {
   try {
     const token = req.headers
@@ -125,6 +196,7 @@ async function handle(req: Request) {
       !(
         read
           ? [
+              "management",
               "orders",
               "history",
               "media",
@@ -134,7 +206,15 @@ async function handle(req: Request) {
               "draft",
               "published",
             ]
-          : ["archive", "arrange", "create", "settings", "save", "publish"]
+          : [
+              "configure",
+              "archive",
+              "arrange",
+              "create",
+              "settings",
+              "save",
+              "publish",
+            ]
       ).includes(action)
     )
       return error(400);
@@ -144,6 +224,22 @@ async function handle(req: Request) {
     const business = req.headers.get("x-tiyin-business");
     if (!business || !uuid.test(business)) return error(400);
     const args: Record<string, unknown> = { business };
+    if (action === "configure" || action === "settings") {
+      fields.push("expected");
+      if (
+        !Number.isSafeInteger(input.expected) ||
+        input.expected < 0 ||
+        input.expected >= 2147483647
+      )
+        return error(400);
+      args.expected = input.expected;
+      if (action === "configure") {
+        fields.push("section", "value");
+        if (!validSettings(input.section, input.value)) return error(400);
+        args.section = input.section;
+        args.value = input.value;
+      }
+    }
     if (action === "archive") {
       fields.push("asset", "archived");
       if (
@@ -216,15 +312,17 @@ async function handle(req: Request) {
       return error(400);
     const call = (operation: string) =>
       admin.rpc(
-        operation === "orders"
-          ? "tiyin_apps_orders"
-          : ["archive", "media"].includes(operation)
-            ? "tiyin_apps_library"
-            : operation === "history"
-              ? "tiyin_apps_history"
-              : ["catalog", "arrange"].includes(operation)
-                ? "tiyin_apps_catalog"
-                : "tiyin_apps_workspace",
+        ["management", "configure", "settings"].includes(operation)
+          ? "tiyin_apps_management"
+          : operation === "orders"
+            ? "tiyin_apps_orders"
+            : ["archive", "media"].includes(operation)
+              ? "tiyin_apps_library"
+              : operation === "history"
+                ? "tiyin_apps_history"
+                : ["catalog", "arrange"].includes(operation)
+                  ? "tiyin_apps_catalog"
+                  : "tiyin_apps_workspace",
         {
           p_actor: user.id,
           p_action: operation,
@@ -233,6 +331,7 @@ async function handle(req: Request) {
         },
       );
     function failure(code: string) {
+      if (code === "P4220") return error(422);
       return error(
         code === "22023"
           ? 400
@@ -244,6 +343,17 @@ async function handle(req: Request) {
                 ? 404
                 : 503,
       );
+    }
+    if (
+      action === "configure" &&
+      input.section === "profile" &&
+      input.value.logo
+    ) {
+      const own = await call("management");
+      if (own.error) return failure(own.error.code);
+      const images = await manifest(admin, business);
+      if (!images.some((a) => a.kind === "image" && a.id === input.value.logo))
+        return error(422);
     }
     if (action === "media" || action === "archive") {
       const app = await call("media");

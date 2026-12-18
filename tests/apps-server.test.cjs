@@ -34,11 +34,13 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
  create schema auth;create table auth.users(id uuid primary key);
  ${base.slice(0, base.indexOf("alter table public.profiles"))}
  ${require("./apps-orders-fixture.cjs").schema}
+ ${require("./apps-management-fixture.cjs").schema}
  alter table public.orders add constraint orders_business_order_key unique(business_id,id);
  alter table public.products add column image_url text,add column item_type text default 'product',add column gallery_urls jsonb,add column badges text[],add column duration_label text,add column old_price integer,add column cashback_percent integer;
  grant select on public.businesses,public.products to service_role;
  insert into auth.users values ('${u}'),('${v}');
  insert into public.businesses(id,owner_id,name,slug) values ('${a}','${u}','Atelier','atelier'),('${b}','${v}','Other','other');
+ ${require("./apps-management-fixture.cjs").seed(a)}
  insert into public.products(business_id,name,price,category,item_type) values
  ('${a}','Чашка «Лён»',7400,'Керамика','product'),('${a}','Ваза «Берег»',12800,'Керамика','product'),
  ('${a}','Мастер-класс',16000,'Студия','service'),('${b}','Other product',50,'Private','product');
@@ -62,6 +64,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     "02_catalog",
     "02_history",
     "02_orders",
+    "02_management",
   ])
     await exec(read("apps/" + file));
   assert.deepEqual(await query(read("apps/queries/check")), [
@@ -69,6 +72,12 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   ]);
   for (const role of ["anon", "authenticated"]) {
     await exec("set role " + role);
+    await assert.rejects(
+      query("select public.tiyin_apps_management($1,'management',null,'{}')", [
+        u,
+      ]),
+      { code: "42501" },
+    );
     await assert.rejects(
       query("select public.tiyin_apps_orders($1,'orders',null,'{}')", [u]),
       { code: "42501" },
@@ -86,6 +95,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   await exec("set role service_role");
   const photo = uuid(),
     otherPhoto = uuid();
+  let inTransaction = false;
   const admin = {
     storage: {
       from: () => ({
@@ -121,16 +131,21 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
           "tiyin_apps_history",
           "tiyin_apps_library",
           "tiyin_apps_orders",
+          "tiyin_apps_management",
         ].includes(fn),
       );
+      if (inTransaction) await exec("savepoint request");
       try {
         const [{ data }] = await query(
           "select public." + fn + "($1,$2,$3,$4) as data",
           [args.p_actor, args.p_action, args.p_id, args.p_args],
         );
+        if (inTransaction) await exec("release savepoint request");
         return { data };
       } catch (error) {
-        if (!["42501", "P4090", "P0002"].includes(error.code))
+        if (inTransaction)
+          await exec("rollback to savepoint request;release savepoint request");
+        if (!["42501", "P4090", "P0002", "P4220"].includes(error.code))
           console.error(error.message);
         return { error };
       }
@@ -158,6 +173,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     business = token === "two" ? b : a,
   ) {
     const read = [
+      "management",
       "orders",
       "history",
       "media",
@@ -211,7 +227,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   ]) {
     const args =
       op === "settings"
-        ? { name: "Other", shop: false }
+        ? { name: "Other", shop: false, expected: 0 }
         : op === "save"
           ? { expected: 1, document: draft }
           : op === "publish"
@@ -220,12 +236,20 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     assert.equal((await call(op, { id, ...args }, "two")).status, 404, op);
   }
   assert.equal(
-    (await call("settings", { id, name: "New", shop: false, legacy: true }))
-      .status,
+    (
+      await call("settings", {
+        id,
+        name: "New",
+        shop: false,
+        expected: 0,
+        legacy: true,
+      })
+    ).status,
     400,
   );
   assert.equal(
-    (await call("settings", { id, name: "New", shop: false })).data.shop,
+    (await call("settings", { id, name: "New", shop: false, expected: 0 })).data
+      .shop,
     false,
   );
   assert.equal((await call("get", { id })).data.name, "New");
@@ -435,6 +459,26 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     ),
     beforeRead,
   );
+  await exec("reset role");
+  const baseline = await snapshot();
+  await exec("set role service_role");
+  inTransaction = true;
+  await require("./apps-management-api.cjs")({
+    call,
+    query,
+    exec,
+    a,
+    b,
+    original,
+    id,
+    other,
+    photo,
+    otherPhoto,
+  });
+  inTransaction = false;
+  await exec("reset role");
+  assert.deepEqual(await snapshot(), baseline);
+  await exec("set role service_role");
   if (process.env.APPS_UI) {
     await exec(
       "reset role; grant insert,update,delete on public.products to service_role;set role service_role",
@@ -451,4 +495,5 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   await exec("set role service_role");
   assert.equal((await call("list")).status, 403);
   assert.equal((await orders(original)).status, 403);
+  assert.equal((await call("management", { id: original })).status, 403);
 });

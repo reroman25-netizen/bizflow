@@ -1,4 +1,5 @@
 "use client";
+import { AppManagement, sections, pending } from "./AppManagement";
 import {
   Library,
   Visual,
@@ -193,7 +194,9 @@ export function useAppsWorkspace(
     setSource("all");
     go("home");
   }
-  function update(patch: Partial<Pick<Item, "draft" | "live" | "name">>) {
+  function update(
+    patch: Partial<Pick<Item, "draft" | "live" | "name" | "shop">>,
+  ) {
     setItems((old) =>
       old.map((x) =>
         x.id === id
@@ -269,8 +272,6 @@ export function useAppsWorkspace(
             ? [...old, row]
             : old.map((x) => {
                 if (x.id !== row.id) return x;
-                if (action === "settings")
-                  return { ...x, name: row.name, shop: row.shop };
                 if (
                   (action === "save" || action === "publish") &&
                   x.draft !== current.draft
@@ -350,9 +351,9 @@ const tools = [
 ] as const;
 const management = [
   ["Информация о приложении", Info, "Название и тип"],
-  ["Оплата", WalletCards, "Способы оплаты и проверка чеков"],
+  ["Оплата", WalletCards, "TIYIN PAY и оплата при получении"],
   ["Доставка", Truck, "Курьеры и тарифы"],
-  ["Бонусы", Gift, "Правила программы лояльности"],
+  ["Бонусы", Gift, "Участие в программе бизнеса"],
   ["Клиенты", Users, "Клиенты этого приложения"],
   ["Регистрация", UserCheck, "Отдельный вход в приложение"],
   ["Продвижение", Megaphone, "Каналы привлечения"],
@@ -582,7 +583,7 @@ export function AppsWorkspace({
       )}
     </div>
   );
-  const option = management.find(([title]) => title === panel);
+  const [configBusy, lockConfig] = useState(false);
   const publish = (
     <MenuRow
       icon={<Globe />}
@@ -857,14 +858,22 @@ export function AppsWorkspace({
       {route === "manage" && (
         <>
           <h2>Управление</h2>
+          {notice && (
+            <p role="status" className="am-scope">
+              {notice}
+            </p>
+          )}
           <Card>
             {management.map(([title, Icon, description]) => (
               <MenuRow
                 key={title}
                 title={title}
                 icon={<Icon />}
-                description={description}
+                description={
+                  pending[title] ? "Ожидает подключения" : description
+                }
                 onClick={() => {
+                  notify("");
                   kind(x.shop);
                   input(x.name);
                   open(title);
@@ -898,7 +907,7 @@ export function AppsWorkspace({
         <Sheet
           title={panel}
           close={close}
-          busy={m.busy || (panel === "Каталог" && catalog.busy)}
+          busy={configBusy || m.busy || (panel === "Каталог" && catalog.busy)}
         >
           <div className="ta-sheet tb-stack store-scroll">
             <h2>{panel}</h2>
@@ -1271,52 +1280,45 @@ export function AppsWorkspace({
                 </PrimaryButton>
               </>
             )}
-            {panel === "Информация о приложении" && (
+            {sections[panel] && !m.demo && (
+              <AppManagement
+                key={panel}
+                section={sections[panel]}
+                business={context.business}
+                id={x.id}
+                lock={lockConfig}
+                done={(name, shop) => {
+                  update({ name, shop });
+                  close();
+                  notify("Настройки сохранены для приложения «" + name + "»");
+                }}
+              />
+            )}
+            {m.demo && panel === "Информация о приложении" && (
               <>
                 {field("Название", name, input)}
-                {!m.demo && (
-                  <label>
-                    Тип приложения
-                    <select
-                      className="ta-input"
-                      value={shop ? "shop" : "company"}
-                      onChange={(e) => kind(e.target.value === "shop")}
-                    >
-                      <option value="shop">Магазин</option>
-                      <option value="company">Компания</option>
-                    </select>
-                  </label>
-                )}
                 <PrimaryButton
-                  disabled={m.busy || !name.trim()}
-                  onClick={async () => {
-                    if (m.demo) update({ name: name.trim() });
-                    else if (
-                      !(await m.request("settings", {
-                        id: x.id,
-                        name: name.trim(),
-                        shop,
-                      }))
-                    )
-                      return;
+                  disabled={!name.trim()}
+                  onClick={() => {
+                    update({ name: name.trim() });
                     close();
                   }}
                 >
-                  {m.demo ? "Сохранить в демо" : "Сохранить"}
+                  Сохранить в демо
                 </PrimaryButton>
               </>
             )}
-            {option &&
-              panel !== "Публикация" &&
+            {m.demo &&
+              sections[panel] &&
               panel !== "Информация о приложении" && (
-                <>
-                  <strong>{option[2]}</strong>
-                  <p>
-                    Подключение к сервису пока недоступно. Настройки бизнеса не
-                    изменяются.
-                  </p>
-                </>
+                <p>Настройки доступны в серверном кабинете приложения.</p>
               )}
+            {pending[panel] && (
+              <Card>
+                <strong>Ожидает подключения</strong>
+                <p>{pending[panel]}</p>
+              </Card>
+            )}
           </div>
         </Sheet>
       )}

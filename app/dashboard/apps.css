@@ -420,3 +420,148 @@
   border-radius: 12px;
   color: var(--accent);
 }
+.am-settings,
+.am-settings fieldset {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.am-settings h3 {
+  font-size: 17px;
+  font-weight: 650;
+}
+.am-scope {
+  font-size: 13px;
+  line-height: 1.4;
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  color: var(--accent);
+  padding: 11px 13px;
+  border-radius: 16px;
+}
+.am-caption {
+  display: block;
+  margin-top: 3px;
+}
+.am-toggle .tb-icon {
+  background: var(--bg);
+  color: var(--accent);
+}
+.am-toggle .am-kaspi {
+  background: #ff414114;
+  color: #ec3434;
+}
+.am-toggle .am-halyk,
+.am-toggle .am-freedom {
+  background: #22ad7314;
+  color: #13a56c;
+}
+.am-toggle .am-yandex {
+  background: #ffce26;
+  color: #201908;
+}
+.am-knob {
+  width: 46px;
+  flex: none;
+  border-radius: 18px;
+  background: #93969f66;
+  padding: 3px;
+  transition: background 0.18s;
+}
+.am-knob:before {
+  display: block;
+  content: "";
+  height: 22px;
+  width: 22px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0002;
+  transition: transform 0.18s;
+}
+.am-toggle[aria-checked="true"] .am-knob {
+  background: var(--accent);
+}
+.am-toggle[aria-checked="true"] .am-knob:before {
+  transform: translateX(18px);
+}
+.am-field {
+  display: block;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.am-field .ta-input {
+  font-weight: 400;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.am-prices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.am-footer {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  padding: 8px 0;
+  display: grid;
+  gap: 8px;
+  border-radius: 14px;
+}
+.am-alert {
+  color: #c55431;
+  font-size: 14px;
+}
+.am-reset {
+  color: var(--accent);
+  font-size: 14px;
+}
+.am-images {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+}
+.am-images button {
+  position: relative;
+  flex: none;
+}
+.am-logo,
+.am-images img {
+  width: 58px;
+  height: 58px;
+  object-fit: cover;
+  border-radius: 15px;
+}
+.am-images svg {
+  position: absolute;
+  bottom: 3px;
+  right: 3px;
+  background: var(--accent);
+  color: white;
+  border-radius: 100%;
+}
+.ta-sheet .am-toggle:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.am-toggle:disabled .tb-grow strong {
+  color: var(--muted);
+}
+.am-settings {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.am-settings fieldset {
+  padding-bottom: 6px;
+}
+.am-settings input,
+.am-settings textarea {
+  scroll-margin-bottom: 100px;
+}
+.am-settings .am-footer {
+  background: var(--surface);
+  box-shadow: 0 -6px 12px var(--surface);
+}
