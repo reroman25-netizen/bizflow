@@ -8,7 +8,15 @@ revoke all on schema tiyin_apps from public,anon,authenticated,service_role;
 
 -- A single-column FK would allow cross-business links. Keep legacy PKs unchanged.
 create unique index apps_product_scope on public.products(business_id,id);
-create unique index apps_order_scope on public.orders(business_id,id);
+-- secure_order_access already supplies orders_business_order_key.
+do $$ begin
+ if not exists(select from pg_constraint where conrelid='public.orders'::regclass
+   and contype in ('u','p') and not condeferrable and conkey = array[
+   (select attnum from pg_attribute where attrelid='public.orders'::regclass and attname='business_id'),
+   (select attnum from pg_attribute where attrelid='public.orders'::regclass and attname='id')]) then
+   create unique index apps_order_scope on public.orders(business_id,id);
+ end if;
+end $$;
 create unique index apps_client_scope on public.clients(business_id,id);
 
 create table tiyin_apps.apps (
@@ -89,7 +97,8 @@ begin
 end $$;
 revoke all on all tables in schema tiyin_apps from public,anon,authenticated,service_role;
 grant usage on schema tiyin_apps to service_role;
-grant select,insert on all tables in schema tiyin_apps to service_role;
+grant select on all tables in schema tiyin_apps to service_role;
+grant insert on tiyin_apps.apps,tiyin_apps.services,tiyin_apps.placements to service_role;
 grant update(name,settings) on tiyin_apps.apps to service_role;
 grant update(published,position) on tiyin_apps.placements to service_role;
 grant update(enabled,settings) on tiyin_apps.services to service_role;

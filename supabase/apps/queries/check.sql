@@ -4,7 +4,8 @@ with expected as (
  row_number() over(partition by b.id order by p.created_at desc,p.id)-1 as position
  from public.businesses b join public.products p on p.business_id=b.id
 ), actual as (
- select a.business_id,p.product_id,p.published,p.position
+ select a.business_id,p.product_id,p.published,
+ row_number() over(partition by a.id order by p.position,p.product_id)-1 as position
  from tiyin_apps.apps a join tiyin_apps.placements p on p.app_id=a.id where a.legacy
 )
 select

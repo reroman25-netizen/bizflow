@@ -54,6 +54,9 @@ test("Apps: isolated PostgreSQL migration, tenancy, permissions, replay and disa
  create schema auth; create table auth.users(id uuid primary key);
  ${base.slice(0, base.indexOf("alter table public.profiles"))}
  alter table public.orders add column source text default 'web';
+ create table public.order_guest_sessions(business_id uuid,token_hash text,primary key(business_id,token_hash));
+ create function public.create_order_with_access(uuid,text,uuid,text,jsonb,uuid)
+ returns table(id uuid,created boolean,client_id uuid) language sql as $$select null::uuid,false,null::uuid$$;
  grant select on public.clients,public.orders to service_role;
  insert into auth.users values ('${u}'),('${v}');
  insert into businesses(id,owner_id,slug,name) values ('${b}','${u}','shop','Shop'),('${c}','${v}','studio','Studio');
@@ -68,6 +71,7 @@ test("Apps: isolated PostgreSQL migration, tenancy, permissions, replay and disa
     );
   const before = await snapshot();
   await sql(read("apps/01_foundation"));
+  await sql(read("apps/02_guard"));
   const seed = read("apps/02_seed");
   await sql(seed);
   const check = read("apps/queries/check");
@@ -110,9 +114,9 @@ test("Apps: isolated PostgreSQL migration, tenancy, permissions, replay and disa
   await sql(`insert into tiyin_apps.apps(id,business_id,name) values ('${x}','${b}','Two');
  update tiyin_apps.placements set published=false where app_id='${a}';
  insert into tiyin_apps.placements values ('${b}','${x}','${p}',true,0);
- insert into tiyin_apps.order_origins values ('${o}','${b}','${a}','pwa');
+ reset role; insert into tiyin_apps.order_origins values ('${o}','${b}','${a}','pwa');
  insert into tiyin_apps.designs values ('${b}','${a}',1,'draft','{}');
- insert into tiyin_apps.services values ('${b}','${a}','delivery',true,'{}')`);
+ set role service_role; insert into tiyin_apps.services values ('${b}','${a}','delivery',true,'{}')`);
   const orders = read("apps/queries/orders");
   assert.deepEqual(await rows(orders, [b, a, 10, 0]), [{ id: o }]);
   for (const params of [
@@ -125,6 +129,7 @@ test("Apps: isolated PostgreSQL migration, tenancy, permissions, replay and disa
   assert.equal((await rows(register, [b, a, k, v])).length, 0);
   for (const id of [a, x])
     assert.equal((await rows(register, [b, id, k, u])).length, 1);
+  await sql("reset role");
   for (const query of [
     `insert into tiyin_apps.placements values ('${b}','${a}','${q}',true,1)`,
     `insert into tiyin_apps.order_origins values ('${r}','${b}','${a}','web')`,
@@ -132,9 +137,11 @@ test("Apps: isolated PostgreSQL migration, tenancy, permissions, replay and disa
     `insert into tiyin_apps.services values ('${c}','${a}','clients',true,'{}')`,
   ])
     await assert.rejects(sql(query), { code: "23503" });
+  await sql("set role service_role");
   await assert.rejects(sql("update tiyin_apps.designs set state='published'"), {
     code: "42501",
   });
+  await sql("reset role");
   await assert.rejects(
     sql(
       `insert into tiyin_apps.order_origins values ('${o}','${b}','${x}','web')`,
