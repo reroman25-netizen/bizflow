@@ -1,11 +1,20 @@
-// Mount the production component without preview props. Replace only session
-// transport. The Request goes through the actual route and the test database.
+// Run the editor alone and the full Dashboard with synthetic orders.
+// Session and product transport are fixtures, app requests use the route and isolated database.
 const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
-async function bundle(business) {
+async function bundle(business, orders) {
   const result = await require("esbuild").build({
     stdin: {
-      contents: `
+      contents: orders
+        ? `
+ import React from 'react'
+ import {createRoot} from 'react-dom/client'
+ import './components/ui/system.css'
+ import Dashboard from './app/dashboard/Dashboard'
+ const preview={business:{id:"${business}",owner_id:"demo",name:"Atelier",slug:"atelier",city:"Алматы",is_active:true,plan_tier:"pro",paid_until:"2099-01-01",category:"Керамика"},traffic:{links:[],totalVisits:0,directCount:0,qrCount:0,customCounts:{}},orders:${JSON.stringify(orders)},products:[],clients:[]}
+ createRoot(document.getElementById('root')).render(<Dashboard preview={preview}/>)
+ `
+        : `
  import React from 'react'
  import {createRoot} from 'react-dom/client'
  import './components/ui/system.css'
@@ -18,7 +27,7 @@ async function bundle(business) {
  return <div className="tiyin-business business-workspace"><main className="tb-content">
  <p className="tb-muted">Тестовая база · изолированная сессия</p>
  {m.route==='os'?<button onClick={m.openList}>Мои приложения</button>:<AppsWorkspace library={{business:{id:"${business}",name:"Atelier"},products:[],onProductsChange:()=>{}}} key={m.scope.app_id} model={m} back={()=>m.route==='list'?m.go('os'):m.back()}/>}
- {m.route==="orders"&&<p>Заказы пока не подключены.</p>}
+
  </main></div>
  }
  createRoot(document.getElementById('root')).render(<Harness/>)
@@ -26,9 +35,9 @@ async function bundle(business) {
       resolveDir: process.cwd(),
       loader: "jsx",
     },
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env": "{}", "process.env.NODE_ENV": '"production"' },
     outfile: "ui.js",
-    external: ["/apps-demo/*"],
+    external: ["/apps-demo/*", "/media/*"],
     bundle: true,
     write: false,
     minify: true,
@@ -37,6 +46,14 @@ async function bundle(business) {
       {
         name: "fixture",
         setup(build) {
+          build.onResolve({ filter: /^next\/navigation$/ }, () => ({
+            path: "navigation",
+            namespace: "nav",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "nav" }, () => ({
+            contents:
+              "export const useRouter=()=>({});export const usePathname=()=>'/dashboard';export const useSearchParams=()=>new URLSearchParams()",
+          }));
           build.onResolve({ filter: /^next\/link$/ }, () => ({
             path: "link",
             namespace: "stub",
@@ -52,7 +69,7 @@ async function bundle(business) {
             namespace: "fixture",
           }));
           build.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-            contents:require("./apps-product-fixture.cjs").client,
+            contents: require("./apps-product-fixture.cjs").client,
           }));
         },
       },
@@ -67,7 +84,7 @@ async function bundle(business) {
 }
 const html =
   '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/ui.css"><style>body{font:14px system-ui;margin:0;background:var(--tiyin-bg)}button,input,select,textarea{font:inherit;color:inherit;border:none;background:none;cursor:pointer}*{box-sizing:border-box}.block{display:block}.tiyin-business{--ui-font:system-ui;font-family:system-ui}.tb-link{text-align:left}h1,h2,p{margin:0}.tb-content{padding:16px;max-width:710px;margin:auto}main>p{margin-bottom:14px;text-align:center;font-size:12px}.tiyin-business{min-height:100vh}.ta-sheet{font:15px system-ui}</style><div id="root"></div><script src="/ui.js"></script></html>';
-module.exports = async function (api, business,writeProduct) {
+module.exports = async function (api, business, writeProduct, orders) {
   const assets = await bundle(business);
   const browser = await chromium.launch({
     executablePath: "/usr/bin/chromium",
@@ -75,14 +92,15 @@ module.exports = async function (api, business,writeProduct) {
   });
   try {
     const errors = [];
-    async function open(width) {
+    async function open(width, assetsToServe = assets) {
       const page = await browser.newPage({ viewport: { width, height: 844 } });
       page.setDefaultTimeout(4500);
       page.on("pageerror", (e) => errors.push(e.message));
       await page.route("**/*", async (route) => {
         const r = route.request(),
           url = new URL(r.url());
-        if(url.pathname==="/fixture/products")return route.fulfill({json:await writeProduct(r.postDataJSON())})
+        if (url.pathname === "/fixture/products")
+          return route.fulfill({ json: await writeProduct(r.postDataJSON()) });
         if (url.pathname === "/api/dashboard/apps") {
           const response = await api[r.method()](
             new Request(r.url(), {
@@ -99,9 +117,9 @@ module.exports = async function (api, business,writeProduct) {
         }
         if (url.pathname === "/")
           return route.fulfill({ body: html, contentType: "text/html" });
-        if (assets[url.pathname])
+        if (assetsToServe[url.pathname])
           return route.fulfill({
-            body: assets[url.pathname],
+            body: assetsToServe[url.pathname],
             contentType: url.pathname.endsWith("css")
               ? "text/css"
               : "application/javascript",
@@ -158,53 +176,66 @@ module.exports = async function (api, business,writeProduct) {
     await tap(one, "Alma");
     await one.locator("nav").getByText("Приложение", { exact: true }).click();
     await one.getByText("Новый текст", { exact: true }).waitFor();
-    await one.locator(".ta-tools").getByText("Каталог").click()
-    const sheet=one.locator("dialog")
-    await sheet.getByRole("searchbox").fill("нет такой позиции")
-    await sheet.getByText(/Ничего не найдено/).waitFor()
-    await sheet.getByRole("searchbox").clear()
-    await sheet.getByText("Добавить позицию").click()
-    await sheet.getByPlaceholder(/Масло/).fill("Новая работа")
-    await sheet.getByPlaceholder("15000").fill("5000")
-    await sheet.getByText(/Скрыто \(клиенты/).click()
-    await sheet.getByRole("button",{name:"Добавить",exact:true}).click()
-    await sheet.getByText("Новая работа").waitFor()
-    assert.equal(await sheet.getByText("Скрыть",{exact:true}).count(),0)
-    await sheet.getByText("Новая работа").click()
-    await sheet.getByPlaceholder(/Масло/).fill("Ваза ручной работы")
-    await sheet.getByRole("button",{name:"Сохранить",exact:true}).click()
-    await sheet.getByText("Ваза ручной работы").waitFor()
-    await sheet.getByText("Показать",{exact:true}).first().click()
-    await sheet.getByText("Скрыть",{exact:true}).first().waitFor()
-    await sheet.getByText("Показать",{exact:true}).first().click()
-    await sheet.getByText("Скрыть",{exact:true}).nth(1).waitFor()
-    await sheet.getByRole("button",{name:"Ниже · Ваза ручной работы"}).click()
-    await sheet.getByRole("button",{name:"Выше · Ваза ручной работы"}).click()
-    await sheet.getByRole("button",{name:"Закрыть"}).click()
-    await sheet.waitFor({state:"detached"})
-    assert.equal(await one.locator(".ta-assortment strong").first().innerText(),"Ваза ручной работы")
-    await one.reload(); await tap(one,"Alma")
-    await one.locator("nav").getByText("Приложение",{exact:true}).click()
-    await one.locator(".ta-assortment").getByText("Ваза ручной работы").waitFor()
-    await tap(one,"Медиатека")
-    await sheet.getByText("В архив",{exact:true}).click()
-    await tap(one,"Вернуть")
-    await tap(one,"Слайд")
-    await sheet.locator(".ta-gallery img").first().click()
-    await one.locator(".ta-slides img").waitFor()
-    await tap(one,"Редактировать")
-    const grips=sheet.locator(".ta-grip")
-    await grips.first().dragTo(grips.nth(1))
-    await sheet.locator(".ta-block").first().getByText("Слайд").waitFor()
-    await sheet.getByRole("button",{name:"Закрыть"}).click()
-    await sheet.waitFor({state:"detached"})
-    await tap(one,"Сохранить черновик")
-    await one.getByText("Сохранено · версия 4").waitFor()
-    await tap(one,"Публикация")
-    await tap(one,"История версий")
-    await tap(one,"Восстановить в черновик")
-    await one.getByText("Сохранено · версия 5").waitFor()
-    assert.equal(await one.locator(".ta-slides").count(),0)
+    await one.locator(".ta-tools").getByText("Каталог").click();
+    const sheet = one.locator("dialog");
+    await sheet.getByRole("searchbox").fill("нет такой позиции");
+    await sheet.getByText(/Ничего не найдено/).waitFor();
+    await sheet.getByRole("searchbox").clear();
+    await sheet.getByText("Добавить позицию").click();
+    await sheet.getByPlaceholder(/Масло/).fill("Новая работа");
+    await sheet.getByPlaceholder("15000").fill("5000");
+    await sheet.getByText(/Скрыто \(клиенты/).click();
+    await sheet.getByRole("button", { name: "Добавить", exact: true }).click();
+    await sheet.getByText("Новая работа").waitFor();
+    assert.equal(await sheet.getByText("Скрыть", { exact: true }).count(), 0);
+    await sheet.getByText("Новая работа").click();
+    await sheet.getByPlaceholder(/Масло/).fill("Ваза ручной работы");
+    await sheet.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await sheet.getByText("Ваза ручной работы").waitFor();
+    await sheet.getByText("Показать", { exact: true }).first().click();
+    await sheet.getByText("Скрыть", { exact: true }).first().waitFor();
+    await sheet.getByText("Показать", { exact: true }).first().click();
+    await sheet.getByText("Скрыть", { exact: true }).nth(1).waitFor();
+    await sheet
+      .getByRole("button", { name: "Ниже · Ваза ручной работы" })
+      .click();
+    await sheet
+      .getByRole("button", { name: "Выше · Ваза ручной работы" })
+      .click();
+    await sheet.getByRole("button", { name: "Закрыть" }).click();
+    await sheet.waitFor({ state: "detached" });
+    assert.equal(
+      await one.locator(".ta-assortment strong").first().innerText(),
+      "Ваза ручной работы",
+    );
+    await one.reload();
+    await tap(one, "Alma");
+    await one.locator("nav").getByText("Приложение", { exact: true }).click();
+    await one
+      .locator(".ta-assortment")
+      .getByText("Ваза ручной работы")
+      .waitFor();
+    await tap(one, "Медиатека");
+    await sheet.getByText("В архив", { exact: true }).click();
+    await tap(one, "Вернуть");
+    await tap(one, "Слайд");
+    await sheet.locator(".ta-gallery img").first().click();
+    await one.locator(".ta-slides img").waitFor();
+    await tap(one, "Редактировать");
+    const grips = sheet.locator(".ta-grip");
+    await grips.first().dragTo(grips.nth(1));
+    await sheet.locator(".ta-block").first().getByText("Слайд").waitFor();
+    await sheet.getByRole("button", { name: "Закрыть" }).click();
+    await sheet.waitFor({ state: "detached" });
+    await tap(one, "Сохранить черновик");
+    await one.getByText("Сохранено · версия 4").waitFor();
+    await tap(one, "Публикация");
+    await tap(one, "История версий");
+    await tap(one, "Восстановить в черновик");
+    await one.getByText("Сохранено · версия 5").waitFor();
+    assert.equal(await one.locator(".ta-slides").count(), 0);
+    const dashboard = await open(390, await bundle(business, orders));
+    await require("./apps-orders-browser.cjs")(dashboard, "New");
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

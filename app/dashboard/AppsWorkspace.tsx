@@ -46,7 +46,8 @@ import {
 } from "@/components/business-ui";
 import { Navigation } from "@/components/ui/Navigation";
 import { Sheet } from "@/components/ui/Sheet";
-import { Chart } from "./Finance";
+import { useAppOrders } from "./useAppOrders";
+import { Change, Chart } from "./Finance";
 import { confirmed, summarize } from "./finance";
 import { formatKZT } from "@/lib/format";
 import type { Order } from "@/lib/types";
@@ -125,7 +126,11 @@ function fromServer(row: Remote): Item {
     live: row.published && row.published === row.revision ? draft : row.live,
   };
 }
-export function useAppsWorkspace(business: string, fixtures?: Order[]) {
+export function useAppsWorkspace(
+  business: string,
+  fixtures?: Order[],
+  changes?: Order[],
+) {
   const demo = process.env.NODE_ENV === "development" && fixtures !== undefined;
   const [stored, setItems] = useState<Item[]>(() =>
     demo
@@ -147,8 +152,14 @@ export function useAppsWorkspace(business: string, fixtures?: Order[]) {
     [source, setSource] = useState("all");
   const current = items.find((x) => x.id === id) ?? emptyItem;
   const scope: AppScope = { business_id: business, app_id: id };
-  const orders =
-    id === "demo-shop"
+  const feed = useAppOrders(
+    scope,
+    !demo && !!current.id && (route === "home" || route === "orders"),
+    changes,
+  );
+  const orders = !demo
+    ? feed.rows
+    : id === "demo-shop"
       ? (fixtures ?? []).filter(
           (o) => o.business_id === business && o.id.startsWith("demo-order-"),
         )
@@ -313,6 +324,7 @@ export function useAppsWorkspace(business: string, fixtures?: Order[]) {
     choose,
     update,
     create,
+    feed,
     orders,
     query,
     search,
@@ -423,11 +435,13 @@ export function AppsWorkspace({
   const at = doc.pages[page] ? page : 0;
   const active = doc.pages[at],
     blocks = active.blocks;
-  const data = summarize(
-    confirmed(m.orders, m.scope.business_id),
-    7,
-    Date.now(),
-  );
+  const [days, period] = useState(7);
+  const now = Date.now();
+  const data = summarize(confirmed(m.orders, m.scope.business_id), days, now);
+  const recent = m.orders.filter((o) => {
+    const time = Date.parse(o.created_at);
+    return time >= data.bins[0].time && time <= now;
+  });
   function change(patch: Partial<AppDesign>) {
     update({ draft: { ...d, ...patch } });
   }
@@ -700,28 +714,96 @@ export function AppsWorkspace({
           </PrimaryButton>
         </>
       )}
+      {(route === "orders" || route === "home") && m.feed.loading && (
+        <p role="status">Загрузка заказов…</p>
+      )}
+      {(route === "orders" || route === "home") && m.feed.failed && (
+        <Card>
+          <p role="alert">Не удалось загрузить заказы приложения.</p>
+          <button className="tb-link" onClick={m.feed.retry}>
+            Повторить
+          </button>
+        </Card>
+      )}
       {route === "home" && (
         <div className="finance tb-stack">
-          <Card>
-            <small>Оплачено за 7 дней{m.demo ? " · демо" : ""}</small>
-            <strong className="tb-amount">
-              {data.rows.length ? formatKZT(data.total) : "Нет данных"}
-            </strong>
-            {data.rows.length > 0 && (
-              <Chart key={x.id} bins={data.bins} days={7} />
-            )}
-            <Metrics
-              items={[
-                { label: "Заказы", value: m.orders.length },
-                { label: "Оплачено", value: data.rows.length },
-              ]}
-            />
-          </Card>
+          {!m.feed.loading && !m.feed.failed && (
+            <>
+              <Card>
+                <div className="ui-segments grid grid-cols-3">
+                  {[1, 7, 30].map((n, i) => (
+                    <button
+                      key={n}
+                      aria-pressed={days === n}
+                      onClick={() => period(n)}
+                    >
+                      {["Сегодня", "7 дней", "30 дней"][i]}
+                    </button>
+                  ))}
+                </div>
+                <span className="tb-muted">
+                  Подтверждённые продажи{m.demo ? " · демо" : ""}
+                </span>
+                <strong className="tb-amount">{formatKZT(data.total)}</strong>
+                <div>
+                  <Change value={data.change} />
+                  {data.change !== null && (
+                    <small> · к предыдущему периоду</small>
+                  )}
+                </div>
+                {data.rows.length ? (
+                  <Chart
+                    key={x.id + ":" + days + ":" + data.bins[0].time}
+                    bins={data.bins}
+                    days={days}
+                  />
+                ) : (
+                  <p className="tb-muted">
+                    {recent.length
+                      ? "За период нет подтверждённых оплат"
+                      : "За период нет заказов"}
+                  </p>
+                )}
+                <Metrics
+                  items={[
+                    { label: "Заказы", value: recent.length },
+                    { label: "Оплачено", value: data.rows.length },
+                    {
+                      label: "Средний чек",
+                      value: data.rows.length
+                        ? formatKZT(Math.round(data.total / data.rows.length))
+                        : "—",
+                    },
+                  ]}
+                />
+              </Card>
+              <Card>
+                <strong>Статусы заказов</strong>
+                <div className="ta-statuses">
+                  {[
+                    ["new", "Новые"],
+                    ["in_progress", "В работе"],
+                    ["done", "Выполнены"],
+                    ["cancelled", "Отменены"],
+                  ].map(([key, title]) => (
+                    <div className="tb-row" key={key}>
+                      <span className="tb-grow">{title}</span>
+                      <strong>
+                        {recent.filter((o) => o.status === key).length}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            </>
+          )}
           <Card>
             <MenuRow
               icon={<ShoppingBag />}
-              title="Заказы"
-              count={m.orders.length}
+              title="Все заказы"
+              count={
+                m.feed.loading || m.feed.failed ? undefined : m.orders.length
+              }
               onClick={() => go("orders")}
             />
             <MenuRow

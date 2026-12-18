@@ -33,6 +33,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   await exec(`create role anon; create role authenticated; create role service_role bypassrls;
  create schema auth;create table auth.users(id uuid primary key);
  ${base.slice(0, base.indexOf("alter table public.profiles"))}
+ ${require("./apps-orders-fixture.cjs").schema}
  alter table public.orders add constraint orders_business_order_key unique(business_id,id);
  alter table public.products add column image_url text,add column item_type text default 'product',add column gallery_urls jsonb,add column badges text[],add column duration_label text,add column old_price integer,add column cashback_percent integer;
  grant select on public.businesses,public.products to service_role;
@@ -60,6 +61,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     "02_workspace",
     "02_catalog",
     "02_history",
+    "02_orders",
   ])
     await exec(read("apps/" + file));
   assert.deepEqual(await query(read("apps/queries/check")), [
@@ -67,6 +69,10 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   ]);
   for (const role of ["anon", "authenticated"]) {
     await exec("set role " + role);
+    await assert.rejects(
+      query("select public.tiyin_apps_orders($1,'orders',null,'{}')", [u]),
+      { code: "42501" },
+    );
     await assert.rejects(
       query("select public.tiyin_apps_workspace($1,'list',null,'{}')", [u]),
       { code: "42501" },
@@ -114,6 +120,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
           "tiyin_apps_catalog",
           "tiyin_apps_history",
           "tiyin_apps_library",
+          "tiyin_apps_orders",
         ].includes(fn),
       );
       try {
@@ -151,6 +158,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     business = token === "two" ? b : a,
   ) {
     const read = [
+      "orders",
       "history",
       "media",
       "catalog",
@@ -344,16 +352,103 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   assert.equal((await save(old.document, 6)).data.revision, 7);
   assert.deepEqual((await call("published", { id })).data.live, layout);
   assert.equal((await save(old.document, 6)).status, 409);
+  const orders = (app, token, tenant) =>
+    call("orders", { id: app }, token, tenant);
+  const other = (await call("list", {}, "two")).data[0].id;
+  assert.deepEqual((await orders(id)).data.orders, []);
+  await exec("reset role");
+  const allOrders = await require("./apps-orders-fixture.cjs").seed(
+    query,
+    a,
+    original,
+    id,
+    b,
+    other,
+  );
+  await exec("set role service_role");
+  assert.equal((await orders(other)).status, 404);
+  assert.equal((await orders(original, "one", b)).status, 404);
+  await exec("reset role");
+  const duplicate = allOrders.find((o) => o.order_code === "A-1047");
+  const legacy = allOrders.find((o) => o.order_code === "LEGACY-1");
+  const link = (orderId, app) =>
+    query(
+      "insert into tiyin_apps.order_origins(order_id,business_id,app_id,channel) values($1,$2,$3,'web')",
+      [orderId, a, app],
+    );
+  await assert.rejects(link(duplicate.id, id), { code: "23505" });
+  await assert.rejects(link(legacy.id, other), { code: "23503" });
+  await exec(
+    `update public.businesses set is_active=false where id='${a}'; set role service_role`,
+  );
+  assert.equal((await orders(original)).status, 404);
+  await exec(
+    `reset role; update public.businesses set is_active=true where id='${a}'; set role service_role`,
+  );
+  const beforeRead = await query(
+    "select * from public.orders where business_id=$1 order by id",
+    [a],
+  );
+
+  assert.equal((await orders(original, "two")).status, 404);
+  assert.equal((await orders(original, "two", a)).status, 404);
+  assert.equal((await orders(original, "bad")).status, 401);
+  assert.equal(
+    (await call("orders", { id: original, business_id: b })).status,
+    400,
+  );
+  assert.equal((await orders("bad")).status, 400);
+  const home = (await orders(original)).data.orders,
+    secondApp = (await orders(id)).data.orders;
+  assert.deepEqual(
+    home.map((o) => o.order_code),
+    Array.from({ length: 8 }, (_, i) => "A-" + (1048 - i)),
+  );
+  assert.deepEqual(
+    secondApp.map((o) => o.order_code),
+    ["S-2030", "S-2029"],
+  );
+  assert.deepEqual(
+    (await orders(other, "two")).data.orders.map((o) => o.order_code),
+    ["B-9000"],
+  );
+  assert.equal(home[0].payment_external_id, undefined);
+  assert.equal(new Set([...home, ...secondApp].map((o) => o.id)).size, 10);
+  const { confirmed, summarize } = require("../app/dashboard/finance.ts");
+  const total = (rows) => summarize(confirmed(rows, a), 7, Date.now());
+  const report = total(home);
+  assert.equal(report.total, 77000);
+  assert.equal(report.total / report.rows.length, 15400);
+  assert.equal(report.previous, 40000);
+  assert.equal(
+    report.bins.reduce((n, x) => n + x.amount, 0),
+    77000,
+  );
+  assert.equal(total(secondApp).total, 85000);
+  assert.equal(total(allOrders).total, 191000);
+  assert.equal(total([...allOrders, ...home, ...secondApp]).total, 191000);
+  assert.deepEqual((await orders(original)).data.orders, home);
+  assert.deepEqual(
+    await query(
+      "select * from public.orders where business_id=$1 order by id",
+      [a],
+    ),
+    beforeRead,
+  );
   if (process.env.APPS_UI) {
     await exec(
       "reset role; grant insert,update,delete on public.products to service_role;set role service_role",
     );
-    await require("./apps-server-browser.cjs")(api, a, (body) =>
-      require("./apps-product-fixture.cjs").write(query, a, body),
+    await require("./apps-server-browser.cjs")(
+      api,
+      a,
+      (body) => require("./apps-product-fixture.cjs").write(query, a, body),
+      allOrders,
     );
   }
   await exec("reset role");
   await exec(read("apps/03_disable"));
   await exec("set role service_role");
   assert.equal((await call("list")).status, 403);
+  assert.equal((await orders(original)).status, 403);
 });

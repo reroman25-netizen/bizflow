@@ -46,7 +46,7 @@ const date = (t: number, clock = false) =>
     month: "short",
     ...(clock ? { hour: "2-digit", minute: "2-digit" } : { year: "numeric" }),
   });
-function Change({ value }: { value: number | null }) {
+export function Change({ value }: { value: number | null }) {
   return value === null ? (
     <small>Нет данных для сравнения</small>
   ) : (

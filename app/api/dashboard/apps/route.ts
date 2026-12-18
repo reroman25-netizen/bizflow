@@ -124,7 +124,16 @@ async function handle(req: Request) {
       typeof action !== "string" ||
       !(
         read
-          ? ["history", "media", "catalog", "list", "get", "draft", "published"]
+          ? [
+              "orders",
+              "history",
+              "media",
+              "catalog",
+              "list",
+              "get",
+              "draft",
+              "published",
+            ]
           : ["archive", "arrange", "create", "settings", "save", "publish"]
       ).includes(action)
     )
@@ -207,13 +216,15 @@ async function handle(req: Request) {
       return error(400);
     const call = (operation: string) =>
       admin.rpc(
-        ["archive", "media"].includes(operation)
-          ? "tiyin_apps_library"
-          : operation === "history"
-            ? "tiyin_apps_history"
-            : ["catalog", "arrange"].includes(operation)
-              ? "tiyin_apps_catalog"
-              : "tiyin_apps_workspace",
+        operation === "orders"
+          ? "tiyin_apps_orders"
+          : ["archive", "media"].includes(operation)
+            ? "tiyin_apps_library"
+            : operation === "history"
+              ? "tiyin_apps_history"
+              : ["catalog", "arrange"].includes(operation)
+                ? "tiyin_apps_catalog"
+                : "tiyin_apps_workspace",
         {
           p_actor: user.id,
           p_action: operation,

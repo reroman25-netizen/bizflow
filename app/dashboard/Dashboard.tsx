@@ -224,7 +224,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [payPeriod,setPayPeriod] = useState<RevenuePeriod>("month");
   const entries = useMemo(()=>confirmed(orders,business?.id || ""),[orders,business?.id]);
   const offsets = useRef(new Map<MainTab,number>());
-  const apps = useAppsWorkspace(business?.id ?? "", preview?.orders);
+  const apps = useAppsWorkspace(business?.id ?? "", preview?.orders, orders);
   const inApps = activeTab === "services" && apps.route !== "os";
   const inApp = inApps && apps.route !== "list";
   const appOrders = inApp && apps.route === "orders";
@@ -2662,7 +2662,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
           </div>
         )}
 
-        {inApps && <AppsWorkspace library={{business,products,onProductsChange:setProducts}} key={business.id+apps.scope.app_id} model={apps} back={backAction}/>}
+        {inApps && <AppsWorkspace library={{business,products,onProductsChange:setProducts}} key={"apps:"+business.id+":"+apps.scope.app_id} model={apps} back={backAction}/>}
         {!inApps && nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
         {!inApps && activeTab === "services" && <div className="tb-stack">
           <header className="tb-row workspace-header service-heading"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
@@ -2971,15 +2971,15 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         )}
 
         {/* TAB 2: ORDERS + CLIENTS + TELEGRAM RECIPIENTS */}
-        {(activeTab === "orders" || appOrders) && (
+        {(activeTab === "orders" || (appOrders && !apps.feed.failed && !apps.feed.loading)) && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h1 className="text-[24px] font-bold tracking-[-0.025em] text-tiyin-ink">
-                  {ordersSubTab === "orders" ? "Заказы" : "База клиентов"}
+                  {appOrders || ordersSubTab === "orders" ? "Заказы" : "База клиентов"}
                 </h1>
                 <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
-                  {ordersSubTab === "orders"
+                  {appOrders || ordersSubTab === "orders"
                     ? "Заявки и оплата"
                     : "История заказов и записей"}
                 </p>
