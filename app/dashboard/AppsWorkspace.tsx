@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { getSupabaseClient } from "@/lib/supabaseClient";
+import { useState, useEffect, useRef } from "react";
 import {
   Home,
   ShoppingBag,
@@ -79,44 +80,211 @@ function sample(id: string, name: string, shop: boolean, published = false) {
   };
   return { id, name, shop, draft, live: published ? draft : null };
 }
+type Item = ReturnType<typeof sample> & {
+  revision?: number;
+  published?: number | null;
+  dirty?: boolean;
+  conflict?: boolean;
+  legacy?: boolean;
+};
+type Remote = Omit<Item, "draft"> & {
+  business: string;
+  draft: AppDesign | null;
+};
+const blank: AppDesign = {
+  version: 1,
+  menu: false,
+  theme: "ocean",
+  pages: [{ title: "Главная", blocks: [] }],
+};
+const emptyItem: Item = {
+  id: "",
+  name: "",
+  shop: false,
+  draft: blank,
+  live: null,
+};
+const covers = ["sky", "sand", "pine"];
+function fromServer(row: Remote): Item {
+  const draft = row.draft ?? blank;
+  return {
+    ...row,
+    draft,
+    live: row.published && row.published === row.revision ? draft : row.live,
+  };
+}
 export function useAppsWorkspace(business: string, fixtures?: Order[]) {
-  const [items, setItems] = useState(() => [
-    sample("demo-shop", "Tamyr", true, true),
-    sample("demo-studio", "Forma Studio", false, true),
-  ]);
-  const [id, select] = useState("demo-shop");
+  const demo = process.env.NODE_ENV === "development" && fixtures !== undefined;
+  const [stored, setItems] = useState<Item[]>(() =>
+    demo
+      ? [
+          sample("demo-shop", "Tamyr", true, true),
+          sample("demo-studio", "Forma Studio", false, true),
+        ]
+      : [],
+  );
+  const items = stored.filter(
+    (row) => demo || ("business" in row && row.business === business),
+  );
+  const [id, select] = useState(demo ? "demo-shop" : "");
   const [route, go] = useState<Route>("os");
+  const [busy, setBusy] = useState(false),
+    [warning, warn] = useState("");
   const [query, search] = useState("");
   const [archive, setArchive] = useState(false),
     [source, setSource] = useState("all");
-  const current = items.find((x) => x.id === id)!;
+  const current = items.find((x) => x.id === id) ?? emptyItem;
   const scope: AppScope = { business_id: business, app_id: id };
-  // Never fall back to the business feed. Only the existing development preview provides fixtures.
   const orders =
     id === "demo-shop"
       ? (fixtures ?? []).filter(
           (o) => o.business_id === business && o.id.startsWith("demo-order-"),
         )
       : [];
-  function choose(key: string) {
+  const epoch = useRef(0),
+    running = useRef(false);
+  useEffect(() => {
+    if (!demo) {
+      epoch.current++;
+      running.current = false;
+      setBusy(false);
+      warn("");
+      go("os");
+      select("");
+      setItems([]);
+    }
+  }, [business, demo]);
+  useEffect(() => {
+    if (!items.some((i) => i.dirty || i.conflict)) return;
+    const prevent = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener("beforeunload", prevent);
+    return () => window.removeEventListener("beforeunload", prevent);
+  }, [items]);
+  function enter(key: string) {
     select(key);
     search("");
     setArchive(false);
     setSource("all");
     go("home");
   }
-  function create(name: string, shop: boolean) {
+  function update(patch: Partial<Pick<Item, "draft" | "live" | "name">>) {
+    setItems((old) =>
+      old.map((x) =>
+        x.id === id
+          ? { ...x, ...patch, ...(!demo && patch.draft ? { dirty: true } : {}) }
+          : x,
+      ),
+    );
+  }
+  async function request(action: string, args: Record<string, unknown> = {}) {
+    if (demo || running.current) return false;
+    const stamp = epoch.current;
+    running.current = true;
+    setBusy(true);
+    warn("");
+    try {
+      const {
+        data: { session },
+      } = await getSupabaseClient().auth.getSession();
+      if (!session) throw Error();
+      const read = action === "list" || action === "get";
+      const resp = await fetch(
+        "/api/dashboard/apps" +
+          (read
+            ? "?" +
+              new URLSearchParams({ action, ...args } as Record<string, string>)
+            : ""),
+        {
+          method: read ? "GET" : "POST",
+          cache: "no-store",
+          headers: {
+            Authorization: "Bearer " + session.access_token,
+            "Content-Type": "application/json",
+            "X-Tiyin-Business": business,
+          },
+          body: read ? undefined : JSON.stringify({ action, ...args }),
+        },
+      );
+      const body = await resp.json();
+      if (stamp !== epoch.current) return false;
+      if (resp.status === 409) {
+        setItems((old) =>
+          old.map((x) => (x.id === args.id ? { ...x, conflict: true } : x)),
+        );
+        return false;
+      }
+      if (!resp.ok) throw Error();
+      if (action === "list") {
+        if (!Array.isArray(body) || body.some((x) => x.business !== business))
+          throw Error();
+        setItems((old) =>
+          body.map(
+            (row) =>
+              old.find((i) => i.id === row.id && (i.dirty || i.conflict)) ??
+              fromServer(row),
+          ),
+        );
+      } else {
+        if (
+          body.business !== business ||
+          !body.id ||
+          (action !== "create" && body.id !== args.id)
+        )
+          throw Error();
+        const row = fromServer(body);
+        setItems((old) =>
+          action === "create"
+            ? [...old, row]
+            : old.map((x) => {
+                if (x.id !== row.id) return x;
+                if (action === "settings")
+                  return { ...x, name: row.name, shop: row.shop };
+                if (
+                  (action === "save" || action === "publish") &&
+                  x.draft !== current.draft
+                )
+                  return { ...row, draft: x.draft, dirty: true };
+                return row;
+              }),
+        );
+        if (action === "create" || action === "get") enter(row.id);
+      }
+      return true;
+    } catch {
+      if (stamp === epoch.current)
+        warn(
+          "Не удалось выполнить запрос. Проверьте подключение и доступ к сервису.",
+        );
+      return false;
+    } finally {
+      if (stamp === epoch.current) {
+        running.current = false;
+        setBusy(false);
+      }
+    }
+  }
+  function choose(key: string) {
+    warn("");
+    if (demo || items.find((x) => x.id === key && (x.dirty || x.conflict)))
+      enter(key);
+    else void request("get", { id: key });
+  }
+  async function create(name: string, shop: boolean) {
+    if (!demo) return request("create", { name, shop });
     const item = sample("demo-" + crypto.randomUUID(), name, shop);
     setItems([...items, item]);
-    choose(item.id);
-  }
-  function update(
-    patch: Partial<Pick<typeof current, "draft" | "live" | "name">>,
-  ) {
-    setItems(items.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+    enter(item.id);
+    return true;
   }
   function back() {
     go(route === "home" ? "list" : "home");
+  }
+  function openList() {
+    go("list");
+    if (!demo) void request("list");
   }
   return {
     scope,
@@ -135,6 +303,11 @@ export function useAppsWorkspace(business: string, fixtures?: Order[]) {
     source,
     setSource,
     back,
+    openList,
+    request,
+    demo,
+    busy,
+    warning,
   };
 }
 const tools = [
@@ -156,7 +329,15 @@ const management = [
   ["Ссылки и QR", QrCode, "Адрес клиентского приложения"],
   ["Публикация", Globe, "Черновик и опубликованная версия"],
 ] as const;
-function status(x: ReturnType<typeof sample>) {
+function status(x: Item) {
+  if (x.conflict) return "Конфликт версий";
+  if (x.dirty) return "Не сохранено";
+  if (x.revision !== undefined)
+    return !x.published
+      ? "Черновик"
+      : x.revision === x.published
+        ? "Опубликовано"
+        : "Есть изменения";
   return !x.live
     ? "Черновик"
     : x.live === x.draft
@@ -164,6 +345,7 @@ function status(x: ReturnType<typeof sample>) {
       : "Есть изменения";
 }
 function Photo({ id }: { id?: string }) {
+  if (id && covers.includes(id)) return <div className={"ta-photo ta-" + id} />;
   return (
     <div
       className="ta-photo"
@@ -287,7 +469,7 @@ export function AppsWorkspace({
           <ChevronLeft />
         </button>
         <div className="tb-grow">
-          <small>TIYIN APPS · ДЕМО</small>
+          <small>TIYIN APPS{m.demo ? " · ДЕМО" : ""}</small>
           {route === "list" ? (
             <h1>Мои приложения</h1>
           ) : (
@@ -315,10 +497,52 @@ export function AppsWorkspace({
           </button>
         )}
       </div>
+      {m.busy && <p role="status">Загрузка…</p>}
+      {m.warning && (
+        <p role="alert">
+          {m.warning}{" "}
+          {route === "list" && <button onClick={m.openList}>Повторить</button>}
+        </p>
+      )}
+      {route !== "list" && x.conflict && (
+        <Card>
+          <strong role="alert">
+            На другом устройстве сохранена новая версия
+          </strong>
+          <p>
+            Ваши изменения остались на этом устройстве. Скопируйте их перед
+            загрузкой серверной версии.
+          </p>
+          <textarea
+            className="ta-input"
+            aria-label="Локальные изменения"
+            readOnly
+            value={JSON.stringify(d, null, 2)}
+          />
+          <button
+            onClick={() => {
+              if (
+                window.confirm(
+                  "Заменить локальные изменения серверной версией?",
+                )
+              )
+                void m.request("get", { id: x.id });
+            }}
+          >
+            Загрузить серверную версию
+          </button>
+        </Card>
+      )}
       {route === "list" && (
         <>
           <p className="tb-muted">
-            Демо-приложения и изменения доступны до перезагрузки страницы.
+            {m.demo
+              ? "Демо-приложения и изменения доступны до перезагрузки страницы."
+              : m.items.length
+                ? "Выберите приложение для управления."
+                : m.busy || m.warning
+                  ? ""
+                  : "Создайте первое приложение для вашего бизнеса."}
           </p>
           {m.items.map((item) => (
             <Card key={item.id}>
@@ -330,7 +554,14 @@ export function AppsWorkspace({
                 <Photo
                   id={
                     item.draft.pages[0].blocks.find((b) => b.kind === "cover")
-                      ?.media ?? (item.shop ? "0" : "2")
+                      ?.media ??
+                    (m.demo
+                      ? item.shop
+                        ? "0"
+                        : "2"
+                      : item.shop
+                        ? "sky"
+                        : "pine")
                   }
                 />
                 <span>{status(item)}</span>
@@ -338,7 +569,13 @@ export function AppsWorkspace({
               <MenuRow
                 icon={item.shop ? <ShoppingBag /> : <Store />}
                 title={item.name}
-                description={item.shop ? "Интернет-магазин" : "Компания"}
+                description={
+                  item.legacy
+                    ? "Существующая витрина"
+                    : item.shop
+                      ? "Интернет-магазин"
+                      : "Компания"
+                }
                 onClick={() => m.choose(item.id)}
               />
             </Card>
@@ -351,7 +588,7 @@ export function AppsWorkspace({
       {route === "home" && (
         <div className="finance tb-stack">
           <Card>
-            <small>Оплачено за 7 дней · демо</small>
+            <small>Оплачено за 7 дней{m.demo ? " · демо" : ""}</small>
             <strong className="tb-amount">
               {data.rows.length ? formatKZT(data.total) : "Нет данных"}
             </strong>
@@ -400,6 +637,22 @@ export function AppsWorkspace({
           <PrimaryButton onClick={() => tool("Блоки")}>
             Редактировать
           </PrimaryButton>
+          {!m.demo && (
+            <PrimaryButton
+              disabled={m.busy || x.conflict || (!x.dirty && !!x.revision)}
+              onClick={() =>
+                m.request("save", {
+                  id: x.id,
+                  expected: x.revision,
+                  document: d,
+                })
+              }
+            >
+              {x.dirty || !x.revision
+                ? "Сохранить черновик"
+                : "Сохранено · версия " + x.revision}
+            </PrimaryButton>
+          )}
           <Card>{publish}</Card>
           {preview}
         </>
@@ -415,6 +668,7 @@ export function AppsWorkspace({
                 icon={<Icon />}
                 description={description}
                 onClick={() => {
+                  kind(x.shop);
                   input(x.name);
                   open(title);
                 }}
@@ -433,10 +687,14 @@ export function AppsWorkspace({
         />
       )}
       {panel && (
-        <Sheet title={panel} close={close}>
+        <Sheet title={panel} close={close} busy={m.busy}>
           <div className="ta-sheet tb-stack">
             <h2>{panel}</h2>
-            <small>Демо · {route === "list" ? "TIYIN APPS" : x.name}</small>
+            {m.warning && <p role="alert">{m.warning}</p>}
+            <small>
+              {m.demo ? "Демо · " : ""}
+              {route === "list" ? "TIYIN APPS" : x.name}
+            </small>
             {panel === "Мои приложения" && (
               <>
                 {m.items.map((item) => (
@@ -476,10 +734,9 @@ export function AppsWorkspace({
                   ))}
                 </div>
                 <PrimaryButton
-                  disabled={!name.trim()}
-                  onClick={() => {
-                    m.create(name.trim(), shop);
-                    close();
+                  disabled={m.busy || !name.trim()}
+                  onClick={async () => {
+                    if (await m.create(name.trim(), shop)) close();
                   }}
                 >
                   Создать черновик
@@ -541,7 +798,7 @@ export function AppsWorkspace({
               <>
                 {field("Текст", name, input, 160)}
                 <PrimaryButton
-                  disabled={!name.trim()}
+                  disabled={m.busy || !name.trim()}
                   onClick={() => {
                     if (blocks[index]) patchBlock({ text: name.trim() });
                     else
@@ -591,7 +848,7 @@ export function AppsWorkspace({
               <>
                 <p>Выберите обложку для страницы</p>
                 <div className="ta-gallery">
-                  {photos.map((t, i) => (
+                  {(m.demo ? photos : ["Небо", "Песок", "Хвоя"]).map((t, i) => (
                     <button
                       key={t}
                       onClick={() => {
@@ -601,7 +858,7 @@ export function AppsWorkspace({
                             {
                               kind: "cover",
                               text: cover?.text || t,
-                              media: String(i),
+                              media: m.demo ? String(i) : covers[i],
                             },
                             ...blocks.filter((b) => b.kind !== "cover"),
                           ],
@@ -609,7 +866,7 @@ export function AppsWorkspace({
                         close();
                       }}
                     >
-                      <Photo id={String(i)} />
+                      <Photo id={m.demo ? String(i) : covers[i]} />
                       {t}
                     </button>
                   ))}
@@ -618,30 +875,35 @@ export function AppsWorkspace({
             )}
             {panel === "Каталог" && (
               <>
-                <p>Товары на странице «{active.title}»</p>
-                {products.map((p) => {
-                  const has = blocks.some(
-                    (b) => b.kind === "product" && b.media === p.media,
-                  );
-                  return (
-                    <MenuRow
-                      key={p.media}
-                      icon={has ? <Check /> : <Plus />}
-                      title={p.text}
-                      description={has ? "На странице" : "Добавить"}
-                      onClick={() =>
-                        changePage({
-                          blocks: has
-                            ? blocks.filter(
-                                (b) =>
-                                  b.kind !== "product" || b.media !== p.media,
-                              )
-                            : [...blocks, p],
-                        })
-                      }
-                    />
-                  );
-                })}
+                <p>
+                  {m.demo
+                    ? "Товары на странице «" + active.title + "»"
+                    : "Публикация товаров из общего каталога пока недоступна."}
+                </p>
+                {m.demo &&
+                  products.map((p) => {
+                    const has = blocks.some(
+                      (b) => b.kind === "product" && b.media === p.media,
+                    );
+                    return (
+                      <MenuRow
+                        key={p.media}
+                        icon={has ? <Check /> : <Plus />}
+                        title={p.text}
+                        description={has ? "На странице" : "Добавить"}
+                        onClick={() =>
+                          changePage({
+                            blocks: has
+                              ? blocks.filter(
+                                  (b) =>
+                                    b.kind !== "product" || b.media !== p.media,
+                                )
+                              : [...blocks, p],
+                          })
+                        }
+                      />
+                    );
+                  })}
               </>
             )}
             {panel === "Дизайн" &&
@@ -668,6 +930,27 @@ export function AppsWorkspace({
             {panel === "Публикация" && (
               <>
                 <strong>{status(x)}</strong>
+                {!m.demo && (
+                  <p>
+                    Публикация сохраняет версию в TIYIN APPS. Действующая
+                    витрина не изменится.
+                  </p>
+                )}
+                {!m.demo && (!x.revision || x.dirty) && (
+                  <button
+                    disabled={m.busy || x.conflict}
+                    onClick={async () => {
+                      await m.request("save", {
+                        id: x.id,
+                        expected: x.revision,
+                        document: d,
+                      });
+                      close();
+                    }}
+                  >
+                    Сохранить черновик
+                  </button>
+                )}
                 <button onClick={() => open("Предпросмотр")}>
                   Посмотреть черновик
                 </button>
@@ -677,27 +960,59 @@ export function AppsWorkspace({
                   </button>
                 )}
                 <PrimaryButton
-                  disabled={x.live === d}
-                  onClick={() => {
-                    update({ live: d });
+                  disabled={
+                    x.live === d ||
+                    m.busy ||
+                    !!x.dirty ||
+                    !!x.conflict ||
+                    (!m.demo && !x.revision)
+                  }
+                  onClick={async () => {
+                    if (m.demo) update({ live: d });
+                    else
+                      await m.request("publish", {
+                        id: x.id,
+                        expected: x.revision,
+                      });
                     close();
                   }}
                 >
-                  Опубликовать в демо
+                  {m.demo ? "Опубликовать в демо" : "Опубликовать версию"}
                 </PrimaryButton>
               </>
             )}
             {panel === "Информация о приложении" && (
               <>
                 {field("Название", name, input)}
+                {!m.demo && (
+                  <label>
+                    Тип приложения
+                    <select
+                      className="ta-input"
+                      value={shop ? "shop" : "company"}
+                      onChange={(e) => kind(e.target.value === "shop")}
+                    >
+                      <option value="shop">Магазин</option>
+                      <option value="company">Компания</option>
+                    </select>
+                  </label>
+                )}
                 <PrimaryButton
-                  disabled={!name.trim()}
-                  onClick={() => {
-                    update({ name: name.trim() });
+                  disabled={m.busy || !name.trim()}
+                  onClick={async () => {
+                    if (m.demo) update({ name: name.trim() });
+                    else if (
+                      !(await m.request("settings", {
+                        id: x.id,
+                        name: name.trim(),
+                        shop,
+                      }))
+                    )
+                      return;
                     close();
                   }}
                 >
-                  Сохранить в демо
+                  {m.demo ? "Сохранить в демо" : "Сохранить"}
                 </PrimaryButton>
               </>
             )}

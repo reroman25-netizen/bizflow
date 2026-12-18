@@ -208,4 +208,22 @@
 .ta-sheet .tb-grow {
   text-align: left;
 }
-.ta-space > .tb-row > button.tb-icon { background:var(--surface); color:var(--accent); }
+.ta-space > .tb-row > button.tb-icon {
+  background: var(--surface);
+  color: var(--accent);
+}
+.ta-photo.ta-sky {
+  background:
+    radial-gradient(ellipse at 80% 63%, #8cd8ff, transparent 42%),
+    linear-gradient(135deg, #132fac, #528aff);
+}
+.ta-photo.ta-sand {
+  background:
+    radial-gradient(ellipse at 22% 38%, #ffc794, transparent 42%),
+    linear-gradient(140deg, #64342b, #d98957);
+}
+.ta-photo.ta-pine {
+  background:
+    radial-gradient(ellipse at 70% 46%, #52bcaa, transparent 42%),
+    linear-gradient(130deg, #142e25, #1d675a);
+}

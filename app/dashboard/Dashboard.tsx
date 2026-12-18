@@ -2674,7 +2674,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             analytics: dataErrors.orders ? undefined : `Заказы · ${orders.length}`,
             ai: homeServices.ai ? "AI включён" : undefined,
           }} open={key => {
-            if(key==="apps"){remember();apps.go("list");}
+            if(key==="apps"){remember();apps.openList();}
             else if (key === "crm") {
               remember();
               setOrdersSubTab("clients");
