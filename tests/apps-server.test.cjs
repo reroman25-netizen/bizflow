@@ -59,6 +59,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     "02_seed",
     "02_workspace",
     "02_catalog",
+    "02_history",
   ])
     await exec(read("apps/" + file));
   assert.deepEqual(await query(read("apps/queries/check")), [
@@ -77,7 +78,27 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     await exec("reset role");
   }
   await exec("set role service_role");
+  const photo = uuid(),
+    otherPhoto = uuid();
   const admin = {
+    storage: {
+      from: () => ({
+        list: async (path) => ({
+          data: path.endsWith("/products")
+            ? [
+                {
+                  name:
+                    (path.startsWith(a + "/") ? photo : otherPhoto) + ".webp",
+                },
+                { name: "../bad.svg" },
+              ]
+            : [],
+        }),
+        getPublicUrl: (path) => ({
+          data: { publicUrl: "https://fixture.invalid/" + path },
+        }),
+      }),
+    },
     auth: {
       getUser: async (token) => ({
         data: {
@@ -87,7 +108,14 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
       }),
     },
     rpc: async (fn, args) => {
-      assert.ok(["tiyin_apps_workspace", "tiyin_apps_catalog"].includes(fn));
+      assert.ok(
+        [
+          "tiyin_apps_workspace",
+          "tiyin_apps_catalog",
+          "tiyin_apps_history",
+          "tiyin_apps_library",
+        ].includes(fn),
+      );
       try {
         const [{ data }] = await query(
           "select public." + fn + "($1,$2,$3,$4) as data",
@@ -122,9 +150,15 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     token = "one",
     business = token === "two" ? b : a,
   ) {
-    const read = ["catalog", "list", "get", "draft", "published"].includes(
-      action,
-    );
+    const read = [
+      "history",
+      "media",
+      "catalog",
+      "list",
+      "get",
+      "draft",
+      "published",
+    ].includes(action);
     const input = { action, ...options },
       method = read ? "GET" : "POST";
     const req = new Request(
@@ -257,9 +291,66 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
       ),
     );
   }
-  if(process.env.APPS_UI){
-    await exec("reset role; grant insert,update,delete on public.products to service_role;set role service_role")
-    await require("./apps-server-browser.cjs")(api,a,body=>require("./apps-product-fixture.cjs").write(query,a,body))
+  const assets = await call("media", { id });
+  assert.deepEqual(
+    assets.data.assets.map((x) => x.id),
+    ["p_" + photo + "_webp"],
+  );
+  assert.equal((await call("media", { id }, "two")).status, 403);
+  const archive = (asset, archived) => call("archive", { id, asset, archived });
+  assert.equal((await archive("p_" + otherPhoto + "_webp", true)).status, 404);
+  const key = assets.data.assets[0].id;
+  assert.equal((await archive(key, true)).data.assets[0].archived, true);
+  assert.equal(
+    (await call("media", { id: original })).data.assets[0].archived,
+    true,
+  );
+  assert.equal((await archive(key, false)).data.assets[0].archived, false);
+  const revision = (n, token) => call("history", { id, revision: n }, token);
+  assert.equal((await revision(3, "two")).status, 404);
+  assert.equal((await revision(0)).status, 400);
+  const layout = {
+    ...draft,
+    accent: "#214622",
+    catalog: false,
+    pages: [
+      {
+        title: "Меню",
+        label: "Домой",
+        blocks: [
+          { kind: "image", text: "Фото", media: "p_" + photo + "_webp" },
+          { kind: "section", text: "Подборка" },
+          { kind: "slide", text: "Весна", media: "p_" + photo + "_webp" },
+          { kind: "product", text: "Выбор", product: first },
+        ],
+      },
+    ],
+  };
+  for (const block of [
+    { kind: "product", text: "x", product: foreign },
+    { kind: "cover", text: "x", media: "p_" + otherPhoto + "_webp" },
+  ]) {
+    assert.equal(
+      (await save({ ...layout, pages: [{ title: "x", blocks: [block] }] }, 4))
+        .status,
+      422,
+    );
+  }
+  assert.equal((await save(layout, 4)).data.revision, 5);
+  assert.deepEqual((await call("published", { id })).data.live, document);
+  assert.equal((await call("publish", { id, expected: 5 })).data.revision, 6);
+  const old = (await revision(3)).data;
+  assert.deepEqual(old.document, document);
+  assert.equal((await save(old.document, 6)).data.revision, 7);
+  assert.deepEqual((await call("published", { id })).data.live, layout);
+  assert.equal((await save(old.document, 6)).status, 409);
+  if (process.env.APPS_UI) {
+    await exec(
+      "reset role; grant insert,update,delete on public.products to service_role;set role service_role",
+    );
+    await require("./apps-server-browser.cjs")(api, a, (body) =>
+      require("./apps-product-fixture.cjs").write(query, a, body),
+    );
   }
   await exec("reset role");
   await exec(read("apps/03_disable"));

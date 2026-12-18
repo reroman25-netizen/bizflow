@@ -267,3 +267,136 @@
 .ta-sheet.store-scroll {
   overflow-y: auto;
 }
+.ta-asset {
+  width: 100%;
+  aspect-ratio: 16/10;
+  object-fit: cover;
+  border-radius: 16px;
+  background: #8899aa18;
+}
+.ta-cover .ta-asset {
+  height: 100%;
+}
+.ta-section h3 {
+  color: var(--brand);
+  font-size: 22px;
+  margin: 10px 0 0;
+}
+.ta-feature,
+.ta-slides figure {
+  margin: 0;
+  background: color-mix(in srgb, var(--brand) 8%, white);
+  border-radius: 17px;
+}
+.ta-feature,
+.ta-slides figcaption {
+  padding: 12px;
+}
+.ta-slides,
+.ta-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+.ta-slides figure {
+  flex: 0 0 94%;
+  scroll-snap-align: start;
+}
+.ta-slides figure:only-child {
+  flex-basis: 100%;
+}
+.ta-strip > * {
+  flex: none;
+  padding: 0 10px;
+}
+.ta-strip,
+.ta-upload,
+.ta-add button {
+  border-radius: 15px;
+  background: #8595ae15;
+  font-size: 14px;
+}
+.ta-upload {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  gap: 9px;
+  justify-content: center;
+  align-items: center;
+  padding: 16px;
+  color: var(--accent);
+}
+.ta-upload input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.ta-add {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.ta-sheet .ta-block {
+  gap: 2px;
+  border-bottom: 1px solid #8595ae30;
+  padding: 8px 0;
+}
+.ta-block button {
+  min-width: 30px;
+  display: grid;
+  place-items: center;
+}
+.ta-block .tb-grow {
+  min-width: 0;
+  text-align: left;
+  justify-items: start;
+  overflow-wrap: anywhere;
+}
+.ta-block small {
+  font-size: 11px;
+}
+.ta-grip {
+  touch-action: none;
+  cursor: grab;
+}
+.ta-block.over {
+  background: #168aff22;
+  border-radius: 14px;
+}
+.ta-page input {
+  width: 0;
+  min-width: 0;
+}
+.ta-client {
+  overflow-wrap: anywhere;
+}
+.ta-sheet > * {
+  min-width: 0;
+}
+.ta-sheet > * {
+  flex-shrink: 0;
+}
+.ta-strip {
+  min-height: 46px;
+}
+.ta-gallery button {
+  width: 100%;
+}
+.ta-gallery .ta-archive {
+  color: var(--accent);
+  font-size: 13px;
+}
+.ta-client .ta-menu button[hidden] {
+  display: none;
+}
+.ta-sheet .ta-client .ta-menu button[aria-pressed="true"] {
+  background: white;
+  color: var(--brand);
+}
+.ta-client .ta-slides {
+  align-items: stretch;
+}

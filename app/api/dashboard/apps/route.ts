@@ -20,15 +20,73 @@ const error = (status: number) =>
     },
     status,
   );
-function design(input: unknown) {
-  const d = validateDesign(
+// Only list server-selected tenant prefixes. Documents never contain URLs.
+async function manifest(
+  admin: ReturnType<typeof getSupabaseAdmin>,
+  business: string,
+) {
+  const assets: { id: string; url: string; kind: string; folder: string }[] =
+    [];
+  for (const [prefix, folder] of [
+    ["s", "slides"],
+    ["p", "products"],
+    ["c", "covers"],
+    ["v", "slides"],
+  ]) {
+    const bucket = admin.storage.from(
+      prefix === "v" ? "tiyin-storefront-video" : "tiyin-media",
+    );
+    const dir = business + "/" + folder;
+    for (let offset = 0; ; offset += 100) {
+      const { data, error } = await bucket.list(dir, {
+        limit: 100,
+        offset,
+        sortBy: { column: "name", order: "asc" },
+      });
+      if (error || !data) throw Error("Storage unavailable");
+      for (const f of data) {
+        const match =
+          /^([a-f0-9-]{36})\.(jpg|jpeg|png|webp|gif|avif|mp4|mov|webm|3gp)$/i.exec(
+            f.name,
+          );
+        if (!match || !uuid.test(match[1])) continue;
+        const video = /^(mp4|mov|webm|3gp)$/i.test(match[2]);
+        if (video !== (prefix === "v")) continue;
+        const url = bucket.getPublicUrl(dir + "/" + f.name).data.publicUrl;
+        assets.push({
+          id: prefix + "_" + f.name.replace(".", "_"),
+          url,
+          kind: video ? "video" : "image",
+          folder,
+        });
+      }
+      if (data.length < 100) break;
+    }
+  }
+  return assets;
+}
+function design(
+  input: unknown,
+  assets: string[] = [],
+  products: string[] = [],
+) {
+  return validateDesign(
     JSON.stringify(input),
-    new Set(["sky", "sand", "pine"]),
+    new Set(["sky", "sand", "pine", ...assets]),
+    new Set(products),
   );
-  // No product references until the server resolves the scoped catalogue.
-  if (d.pages.some((p) => p.blocks.some((b) => b.kind === "product")))
-    throw new Error("Unsupported block");
-  return d;
+}
+function references(doc: unknown) {
+  const media: string[] = [],
+    products: string[] = [];
+  for (const page of (doc as import("@/lib/appDesign.server").AppDesign)
+    .pages) {
+    for (const block of page.blocks) {
+      if (block.media) media.push(block.media);
+      if (block.product) products.push(block.product);
+    }
+  }
+  return { media, products };
 }
 async function handle(req: Request) {
   try {
@@ -66,8 +124,8 @@ async function handle(req: Request) {
       typeof action !== "string" ||
       !(
         read
-          ? ["catalog", "list", "get", "draft", "published"]
-          : ["arrange", "create", "settings", "save", "publish"]
+          ? ["history", "media", "catalog", "list", "get", "draft", "published"]
+          : ["archive", "arrange", "create", "settings", "save", "publish"]
       ).includes(action)
     )
       return error(400);
@@ -77,6 +135,23 @@ async function handle(req: Request) {
     const business = req.headers.get("x-tiyin-business");
     if (!business || !uuid.test(business)) return error(400);
     const args: Record<string, unknown> = { business };
+    if (action === "archive") {
+      fields.push("asset", "archived");
+      if (
+        typeof input.asset !== "string" ||
+        typeof input.archived !== "boolean"
+      )
+        return error(400);
+      args.asset = input.asset;
+      args.archived = input.archived;
+    }
+    if (action === "history") {
+      fields.push("revision");
+      const revision = Number(input.revision);
+      if (!Number.isInteger(revision) || revision < 1 || revision > 2147483647)
+        return error(400);
+      args.revision = revision;
+    }
     if (action === "arrange") {
       for (const key of ["expected", "selected"]) {
         fields.push(key);
@@ -122,7 +197,7 @@ async function handle(req: Request) {
       if (action === "save") {
         fields.push("document");
         try {
-          args.document = design(input.document);
+          args.document = input.document;
         } catch {
           return error(422);
         }
@@ -132,9 +207,13 @@ async function handle(req: Request) {
       return error(400);
     const call = (operation: string) =>
       admin.rpc(
-        ["catalog", "arrange"].includes(operation)
-          ? "tiyin_apps_catalog"
-          : "tiyin_apps_workspace",
+        ["archive", "media"].includes(operation)
+          ? "tiyin_apps_library"
+          : operation === "history"
+            ? "tiyin_apps_history"
+            : ["catalog", "arrange"].includes(operation)
+              ? "tiyin_apps_catalog"
+              : "tiyin_apps_workspace",
         {
           p_actor: user.id,
           p_action: operation,
@@ -155,6 +234,46 @@ async function handle(req: Request) {
                 : 503,
       );
     }
+    if (action === "media" || action === "archive") {
+      const app = await call("media");
+      if (app.error) return failure(app.error.code);
+      const files = await manifest(admin, business);
+      if (action === "archive" && !files.some((f) => f.id === input.asset))
+        return error(404);
+      const result = action === "archive" ? await call("archive") : app;
+      if (result.error) return failure(result.error.code);
+      return reply({
+        business,
+        id,
+        assets: files.map((f) => ({
+          ...f,
+          archived: result.data.includes(f.id),
+        })),
+      });
+    }
+    async function verify(doc: unknown) {
+      const refs = references(doc);
+      let files: string[] = [],
+        products: string[] = [];
+      if (
+        refs.products.length ||
+        refs.media.some((id) => !["sky", "sand", "pine"].includes(id))
+      ) {
+        const scope = await call("catalog");
+        if (scope.error) throw Error();
+        products = scope.data.products.map((p: { id: string }) => p.id);
+        if (refs.media.length)
+          files = (await manifest(admin, business!)).map((a) => a.id);
+      }
+      return design(doc, files, products);
+    }
+    if (action === "save") {
+      try {
+        args.document = await verify(input.document);
+      } catch {
+        return error(422);
+      }
+    }
     if (action === "publish") {
       const head = await call("draft");
       if (head.error) return failure(head.error.code);
@@ -165,15 +284,20 @@ async function handle(req: Request) {
       )
         return error(409);
       try {
-        design(head.data.draft);
+        await verify(head.data.draft);
       } catch {
         return error(422);
       }
     }
     const { data, error: dbError } = await call(action);
     if (dbError) return failure(dbError.code);
-    if (data?.draft) design(data.draft);
-    if (data?.live) design(data.live);
+    // Historical references may have disappeared. Rendering resolves them only
+    // against the current catalog and manifest, never via raw strings.
+    for (const doc of [data?.draft, data?.live, data?.document]) {
+      if (!doc) continue;
+      const refs = references(doc);
+      design(doc, refs.media, refs.products);
+    }
     return reply(data, action === "create" ? 201 : 200);
   } catch {
     return error(503);

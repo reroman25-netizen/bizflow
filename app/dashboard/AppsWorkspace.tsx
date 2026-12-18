@@ -1,4 +1,12 @@
 "use client";
+import {
+  Library,
+  Visual,
+  History,
+  BlockList,
+  PageEditor,
+  useMedia,
+} from "./AppStudio";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -220,6 +228,12 @@ export function useAppsWorkspace(business: string, fixtures?: Order[]) {
         );
         return false;
       }
+      if (resp.status === 422) {
+        warn(
+          "Проверьте текст, товары и файлы. Пустые названия, ссылки и недоступные файлы нельзя сохранять.",
+        );
+        return false;
+      }
       if (!resp.ok) throw Error();
       if (action === "list") {
         if (!Array.isArray(body) || body.some((x) => x.business !== business))
@@ -378,12 +392,25 @@ export function AppsWorkspace({
     [shop, kind] = useState(true),
     [page, select] = useState(0),
     [index, pick] = useState(0);
+  const context = { business: m.scope.business_id, id: x.id };
+  const media = useMedia(
+    context,
+    !m.demo &&
+      (route === "design" ||
+        panel === "Предпросмотр" ||
+        panel === "Опубликованная версия"),
+  );
+  const [mediaMode, setMode] = useState<"cover" | "image" | "slide">("cover");
+  const [newKind, setKind] = useState<"text" | "section">("text");
   const [form, edit] = useState<string | null>(null);
   const [notice, notify] = useState("");
   const catalog = useAppCatalog(
     m.scope,
     ["Предпросмотр", "Опубликованная версия", "Каталог"].includes(panel)
-      ? panel : route === "design" ? "design" : "",
+      ? panel
+      : route === "design"
+        ? "design"
+        : "",
     m.demo,
     library.products,
   );
@@ -408,6 +435,20 @@ export function AppsWorkspace({
     change({
       pages: d.pages.map((p, i) => (i === at ? { ...p, ...patch } : p)),
     });
+  }
+  function addBlock(b: Block) {
+    if (
+      blocks.length >= 32 &&
+      !(b.kind === "cover" && blocks.some((q) => q.kind === "cover"))
+    )
+      return;
+    changePage({
+      blocks:
+        b.kind === "cover"
+          ? [b, ...blocks.filter((q) => q.kind !== "cover")]
+          : [...blocks, b],
+    });
+    close();
   }
   function patchBlock(patch: Partial<Block>) {
     changePage({
@@ -434,10 +475,18 @@ export function AppsWorkspace({
   }
   function tool(title: string) {
     input("");
+    if (title === "Медиатека") setMode("cover");
     open(title);
   }
   const preview = (
-    <div className={"ta-client " + doc.theme}>
+    <div
+      className={"ta-client " + doc.theme}
+      style={
+        doc.accent
+          ? ({ "--brand": doc.accent } as React.CSSProperties)
+          : undefined
+      }
+    >
       <div className="tb-row">
         <strong className="tb-grow">{x.name}</strong>
         {doc.pages.length > 1 && (
@@ -454,18 +503,65 @@ export function AppsWorkspace({
           </select>
         )}
       </div>
-      {blocks.map((b, i) => (
-        <div key={i} className={"ta-" + b.kind}>
-          {b.media !== undefined && <Photo id={b.media} />}
-          <strong>{b.text}</strong>
-        </div>
-      ))}
-      {at === 0 && <CatalogPreview catalog={catalog} />}
-      {doc.menu && (
+      {blocks.map((b, i) => {
+        const visual = (block: Block) =>
+          block.media && (m.demo || covers.includes(block.media)) ? (
+            <Photo id={block.media} />
+          ) : (
+            <Visual asset={media.assets.find((a) => a.id === block.media)} />
+          );
+        if (b.kind === "product") {
+          const product = catalog.visible.find((p) => p.id === b.product);
+          return product ? (
+            <div className="ta-feature" key={i}>
+              <small>{b.text}</small>
+              <div className="tb-row">
+                <strong className="tb-grow">{product.name}</strong>
+                {formatKZT(product.price)}
+              </div>
+            </div>
+          ) : null;
+        }
+        if (b.kind === "slide") {
+          if (blocks[i - 1]?.kind === "slide") return null;
+          const slides = [];
+          for (let j = i; blocks[j]?.kind === "slide"; j++)
+            slides.push(
+              <figure key={j}>
+                {visual(blocks[j])}
+                <figcaption>{blocks[j].text}</figcaption>
+              </figure>,
+            );
+          return (
+            <div key={i} className="ta-slides">
+              {slides}
+            </div>
+          );
+        }
+        return (
+          <div key={i} className={"ta-" + b.kind}>
+            {b.media && visual(b)}
+            {b.kind === "section" ? (
+              <h3>{b.text}</h3>
+            ) : (
+              <strong>{b.text}</strong>
+            )}
+          </div>
+        );
+      })}
+      {at === 0 && (doc.catalog ?? x.shop) && (
+        <CatalogPreview catalog={catalog} />
+      )}
+      {doc.menu && doc.pages.some((p) => !p.hidden) && (
         <div className="ta-menu">
           {doc.pages.map((p, i) => (
-            <button key={i} aria-pressed={i === at} onClick={() => select(i)}>
-              {p.title}
+            <button
+              hidden={p.hidden}
+              key={i}
+              aria-pressed={i === at}
+              onClick={() => select(i)}
+            >
+              {p.label || p.title}
             </button>
           ))}
         </div>
@@ -781,51 +877,86 @@ export function AppsWorkspace({
             {panel === "Блоки" && (
               <>
                 <strong>{active.title}</strong>
-                {blocks.map((b, i) => (
-                  <div className="tb-row" key={i}>
-                    <button
-                      className="tb-grow"
-                      onClick={() => {
-                        pick(i);
-                        input(b.text);
-                        open("Изменить блок");
-                      }}
-                    >
-                      {b.text} ✎
-                    </button>
-                    {i > 0 && (
+                <BlockList
+                  blocks={blocks}
+                  save={(list) => changePage({ blocks: list })}
+                  edit={(i) => {
+                    pick(i);
+                    input(blocks[i].text);
+                    open("Изменить блок");
+                  }}
+                />
+                {blocks.length >= 32 ? (
+                  <p>На странице уже 32 блока</p>
+                ) : (
+                  <>
+                    <div className="ta-add">
                       <button
-                        aria-label="Поднять"
                         onClick={() => {
-                          const list = [...blocks];
-                          list.splice(i - 1, 0, ...list.splice(i, 1));
-                          changePage({ blocks: list });
+                          setKind("section");
+                          pick(blocks.length);
+                          tool("Изменить блок");
                         }}
                       >
-                        <ArrowUp />
+                        Заголовок секции
                       </button>
-                    )}
-                    <button
-                      aria-label="Удалить"
-                      onClick={() =>
-                        changePage({ blocks: blocks.filter((_, j) => j !== i) })
-                      }
+                      <button onClick={() => open("Товарный блок")}>
+                        Товар или услуга
+                      </button>
+                      <button
+                        onClick={() => {
+                          setMode("image");
+                          open("Медиатека");
+                        }}
+                      >
+                        Фото и видео
+                      </button>
+                      <button
+                        onClick={() => {
+                          setMode("slide");
+                          open("Медиатека");
+                        }}
+                      >
+                        Слайд
+                      </button>
+                    </div>
+                    <PrimaryButton
+                      onClick={() => {
+                        setKind("text");
+                        pick(blocks.length);
+                        tool("Изменить блок");
+                      }}
                     >
-                      <Trash2 size={18} />
-                    </button>
-                  </div>
+                      Добавить текст
+                    </PrimaryButton>
+                  </>
+                )}
+                <MenuRow
+                  icon={<Store />}
+                  title="Весь каталог на главной"
+                  description={(d.catalog ?? x.shop) ? "Включён" : "Выключен"}
+                  onClick={() => change({ catalog: !(d.catalog ?? x.shop) })}
+                />
+              </>
+            )}
+            {panel === "Товарный блок" && (
+              <>
+                <p>Выберите позицию, опубликованную в этом приложении.</p>
+                {catalog.visible.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() =>
+                      addBlock({
+                        kind: "product",
+                        text: "Рекомендуем",
+                        product: p.id,
+                      })
+                    }
+                  >
+                    {p.name} · {formatKZT(p.price)}
+                  </button>
                 ))}
-                <PrimaryButton
-                  onClick={() => {
-                    pick(blocks.length);
-                    tool("Изменить блок");
-                  }}
-                >
-                  Добавить текст
-                </PrimaryButton>
-                <button onClick={() => open("Медиатека")}>
-                  Добавить обложку
-                </button>
+                <button onClick={() => open("Каталог")}>Открыть каталог</button>
               </>
             )}
             {panel === "Изменить блок" && (
@@ -839,7 +970,7 @@ export function AppsWorkspace({
                       changePage({
                         blocks: [
                           ...blocks,
-                          { kind: "text", text: name.trim() },
+                          { kind: newKind, text: name.trim() },
                         ],
                       });
                     close();
@@ -863,6 +994,15 @@ export function AppsWorkspace({
                     {at === i ? " ✓" : ""}
                   </button>
                 ))}
+                <PageEditor
+                  pages={d.pages}
+                  at={at}
+                  menu={false}
+                  save={(pages, i) => {
+                    change({ pages });
+                    select(i);
+                  }}
+                />
                 {field("Новая страница", name, input)}
                 <PrimaryButton
                   disabled={!name.trim() || d.pages.length >= 12}
@@ -880,22 +1020,20 @@ export function AppsWorkspace({
             )}
             {panel === "Медиатека" && (
               <>
-                <p>Выберите обложку для страницы</p>
+                {!m.demo && (
+                  <Library initial={mediaMode} model={media} add={addBlock} />
+                )}
+                <p>Готовые обложки</p>
                 <div className="ta-gallery">
                   {(m.demo ? photos : ["Небо", "Песок", "Хвоя"]).map((t, i) => (
                     <button
                       key={t}
                       onClick={() => {
                         const cover = blocks.find((b) => b.kind === "cover");
-                        changePage({
-                          blocks: [
-                            {
-                              kind: "cover",
-                              text: cover?.text || t,
-                              media: m.demo ? String(i) : covers[i],
-                            },
-                            ...blocks.filter((b) => b.kind !== "cover"),
-                          ],
+                        addBlock({
+                          kind: "cover",
+                          text: cover?.text || t,
+                          media: m.demo ? String(i) : covers[i],
                         });
                         close();
                       }}
@@ -917,12 +1055,27 @@ export function AppsWorkspace({
                 />
               </>
             )}
+            {panel === "Дизайн" && (
+              <label className="tb-row">
+                Цвет акцента
+                <input
+                  type="color"
+                  value={
+                    d.accent ??
+                    { ocean: "#1477dd", clay: "#844e31", forest: "#25564b" }[
+                      d.theme
+                    ]
+                  }
+                  onChange={(e) => change({ accent: e.target.value })}
+                />
+              </label>
+            )}
             {panel === "Дизайн" &&
               (["clay", "forest", "ocean"] as const).map((theme, i) => (
                 <button
                   key={theme}
                   onClick={() => {
-                    change({ theme });
+                    change({ theme, accent: undefined });
                     close();
                   }}
                 >
@@ -936,6 +1089,42 @@ export function AppsWorkspace({
                 title="Нижнее меню страниц"
                 description={d.menu ? "Включено" : "Выключено"}
                 onClick={() => change({ menu: !d.menu })}
+              />
+            )}
+            {panel === "Клиентское меню" && d.menu && (
+              <>
+                <p>
+                  Подписи и видимость пунктов. Порядок совпадает с порядком
+                  страниц.
+                </p>
+                <PageEditor
+                  pages={d.pages}
+                  at={at}
+                  menu
+                  save={(pages, i) => {
+                    change({ pages });
+                    select(i);
+                  }}
+                />
+              </>
+            )}
+            {panel === "История версий" && (
+              <History
+                scope={context}
+                head={x.revision!}
+                busy={m.busy || !!x.conflict}
+                restore={async (document) => {
+                  if (
+                    await m.request("save", {
+                      id: x.id,
+                      expected: x.revision,
+                      document,
+                    })
+                  ) {
+                    select(0);
+                    close();
+                  }
+                }}
               />
             )}
             {panel === "Публикация" && (
@@ -965,6 +1154,14 @@ export function AppsWorkspace({
                 <button onClick={() => open("Предпросмотр")}>
                   Посмотреть черновик
                 </button>
+                {!m.demo && (x.revision ?? 0) > 1 && (
+                  <button
+                    disabled={x.dirty || x.conflict}
+                    onClick={() => open("История версий")}
+                  >
+                    История версий
+                  </button>
+                )}
                 {x.live && (
                   <button onClick={() => open("Опубликованная версия")}>
                     Опубликованная версия
