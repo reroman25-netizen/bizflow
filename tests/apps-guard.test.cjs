@@ -62,6 +62,7 @@ test("Apps: guarded writes, checkout atomicity, empty shops and URL stability", 
     );
   const before = await urls();
   await exec(read("01_foundation"));
+  await exec(read("02_editor"));
   await exec(read("02_guard"));
   await exec(read("02_seed"));
   const [{ id: a }] = await rows(

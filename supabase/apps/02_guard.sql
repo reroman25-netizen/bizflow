@@ -1,3 +1,4 @@
+-- Optional after 02_editor. Excluded from 3B.1.
 -- Proposal for the private schema. Apply after 01, before any server integration.
 begin;
 set local search_path=pg_catalog;
@@ -23,24 +24,6 @@ alter table tiyin_apps.checkout_scopes force row level security;
 revoke all on tiyin_apps.checkout_scopes from public,anon,authenticated,service_role;
 grant insert on tiyin_apps.checkout_scopes to service_role;
 revoke insert on tiyin_apps.designs,tiyin_apps.order_origins,tiyin_apps.registrations from service_role;
-
--- Compare against the head of BOTH states. NULL document publishes the exact draft.
-create function tiyin_apps.write_design(b uuid,a uuid,actor uuid,expected integer,doc jsonb)
-returns integer language plpgsql security definer set search_path='' as $$
-declare head tiyin_apps.designs%rowtype;
-begin
- perform 1 from tiyin_apps.apps x join public.businesses s on s.id=x.business_id
- where x.business_id=b and x.id=a and s.owner_id=actor for update of x for share of s;
- if not found then raise exception 'Owner required' using errcode='42501'; end if;
- select * into head from tiyin_apps.designs d where d.app_id=a order by revision desc limit 1;
- if expected is distinct from coalesce(head.revision,0) then
-   raise exception 'Stale revision' using errcode='P4090';
- end if;
- if doc is null and head.state is distinct from 'draft' then raise exception 'No current draft'; end if;
- insert into tiyin_apps.designs(business_id,app_id,revision,state,document)
- values(b,a,expected+1,case when doc is null then 'published' else 'draft' end,coalesce(doc,head.document));
- return expected+1;
-end $$;
 
 create function tiyin_apps.register_client(b uuid,a uuid,c uuid,u uuid)
 returns table(app_id uuid,client_id uuid) language sql security definer set search_path='' as $$
@@ -74,7 +57,8 @@ begin
  return query select result.id,result.created,result.client_id;
 end $$;
 
-revoke all on all functions in schema tiyin_apps from public,anon,authenticated,service_role;
+revoke all on function tiyin_apps.register_client(uuid,uuid,uuid,uuid),
+ tiyin_apps.place_order(uuid,text,uuid,text,jsonb,uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function tiyin_apps.write_design(uuid,uuid,uuid,integer,jsonb),
  tiyin_apps.register_client(uuid,uuid,uuid,uuid),
  tiyin_apps.place_order(uuid,text,uuid,text,jsonb,uuid,uuid) to service_role;

@@ -71,6 +71,7 @@ test("Apps: isolated PostgreSQL migration, tenancy, permissions, replay and disa
     );
   const before = await snapshot();
   await sql(read("apps/01_foundation"));
+  await sql(read("apps/02_editor"));
   await sql(read("apps/02_guard"));
   const seed = read("apps/02_seed");
   await sql(seed);
