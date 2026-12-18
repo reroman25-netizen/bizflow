@@ -3,38 +3,85 @@
 BEGIN;
 SET LOCAL lock_timeout='5s';
 SET LOCAL search_path=pg_catalog;
-CREATE TEMP TABLE tiyin_rpc_guard (id oid PRIMARY KEY, acl aclitem[], expected text) ON COMMIT DROP;
-DO $gate$
-DECLARE f record;
-BEGIN
- FOR f IN SELECT * FROM (VALUES
+-- Compare the exact stored UTF-8 bytes twice. Only the incoming DDL uses LF.
+CREATE TEMP TABLE tiyin_rpc_guard (
+ sig text PRIMARY KEY, baseline text NOT NULL, hardened text NOT NULL,
+ original_oid oid UNIQUE, original_acl aclitem[]
+) ON COMMIT DROP;
+INSERT INTO pg_temp.tiyin_rpc_guard(sig,baseline,hardened) VALUES
  ('public.adjust_client_bonus(uuid,uuid,uuid,text,integer,text)','737d2f3d14db1885b88d37fdb575609cb59d6ef87f3d4f6b40d988964193b801','737d2f3d14db1885b88d37fdb575609cb59d6ef87f3d4f6b40d988964193b801'),
  ('public.create_order_with_access(uuid,text,uuid,text,jsonb,uuid)','3390a68dd44fb156df0a80d50f9d5d859728b2af9f814e23b688b3e2910d2de4','22aef3e7ae38454b88ecefded6d8de4b61867a4c47c74e5638484da0a86095f2'),
  ('public.merge_bonus_clients(uuid,text)','c234d389b023ee979fe6469a03ee78ac2ce1231db1abfae7c0f4d4ae94c73eb6','34a62b5a58ae1f5af3e4325c08efa94529e63cc72f3f7cf9e645ccfdf8049df0'),
  ('public.prepare_invoice_bonus_order(uuid,uuid,uuid,boolean,jsonb)','6663622388173af5f76f0585deb5a2ec77ccf475e799b637707ef6a7632e05b8','ab091d46942d1dc1d30b816993ff149951d6dca8c3a967146ffb2f4c0c650a7e'),
- ('public.settle_order_bonus(uuid,uuid,text,uuid)','0cc0f26a8669604a40d1e9313f7561bae3bdf036ef8240b24d3bca4e9a020335','15ac178b6af9280c044f3183c32908a570fd06a482f7e87ef9cd4d6496373491')
- ) v(sig,baseline,hardened) LOOP
-  IF NOT EXISTS (SELECT FROM pg_proc p WHERE p.oid=to_regprocedure(f.sig)
-   AND p.prosecdef AND (p.proowner='postgres'::regrole
-   AND current_user IN ('postgres','supabase_admin')
-   AND session_user IN ('postgres','supabase_admin')
-   AND pg_has_role(current_user,p.proowner,'USAGE')
-   AND pg_has_role(session_user,p.proowner,'USAGE')
-   AND has_schema_privilege(current_user,'public','CREATE')
-   AND has_database_privilege(current_user,current_database(),'TEMP')) AND p.prolang=(select oid from pg_language where lanname='plpgsql')
-   AND p.proconfig=ARRAY['search_path=""']
-   AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=f.baseline
-   AND has_function_privilege('service_role',p.oid,'EXECUTE')
-   AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
-   AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
-   AND NOT EXISTS(select from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
-      where a.grantee not in (p.proowner,'service_role'::regrole::oid))
-   AND (SELECT count(*) FROM pg_proc q WHERE q.pronamespace=p.pronamespace AND q.proname=p.proname)=1)
-  THEN RAISE EXCEPTION 'Finance release gate failed for %',f.sig; END IF;
-  INSERT INTO pg_temp.tiyin_rpc_guard SELECT oid,proacl,f.hardened FROM pg_proc WHERE oid=to_regprocedure(f.sig);
- END LOOP;
-END $gate$;
-CREATE OR REPLACE FUNCTION public.create_order_with_access(
+ ('public.settle_order_bonus(uuid,uuid,text,uuid)','0cc0f26a8669604a40d1e9313f7561bae3bdf036ef8240b24d3bca4e9a020335','15ac178b6af9280c044f3183c32908a570fd06a482f7e87ef9cd4d6496373491');
+DO $finance$
+DECLARE
+ f record;
+ p pg_proc%ROWTYPE;
+ stage text;
+ expected text;
+ actual text;
+ issues text[];
+ failures text;
+ variants integer;
+BEGIN
+ FOREACH stage IN ARRAY ARRAY['before','after'] LOOP
+  failures := '';
+  IF (SELECT count(*) FROM pg_temp.tiyin_rpc_guard) <> 5 THEN
+   RAISE EXCEPTION 'Finance %: expected five RPC specifications',stage;
+  END IF;
+  FOR f IN SELECT * FROM pg_temp.tiyin_rpc_guard ORDER BY sig LOOP
+   issues := ARRAY[]::text[];
+   SELECT * INTO p FROM pg_proc WHERE oid=to_regprocedure(f.sig);
+   IF NOT FOUND THEN
+    failures := failures || format('%s: missing signature (original OID %s); ',f.sig,f.original_oid);
+    CONTINUE;
+   END IF;
+   SELECT count(*) INTO variants FROM pg_proc WHERE pronamespace=p.pronamespace AND proname=p.proname;
+   IF variants<>1 THEN issues:=array_append(issues,format('variants=%s expected 1',variants)); END IF;
+   IF p.proowner <> 'postgres'::regrole THEN issues:=array_append(issues,format('owner=%s expected postgres',p.proowner::regrole)); END IF;
+   IF current_user NOT IN ('postgres','supabase_admin') OR NOT pg_has_role(current_user,p.proowner,'USAGE')
+    THEN issues:=array_append(issues,format('unauthorized current_user=%s',current_user)); END IF;
+   IF session_user NOT IN ('postgres','supabase_admin') OR NOT pg_has_role(session_user,p.proowner,'USAGE')
+    THEN issues:=array_append(issues,format('unauthorized session_user=%s',session_user)); END IF;
+   IF NOT has_schema_privilege(current_user,'public','CREATE') THEN issues:=array_append(issues,'missing CREATE on public'); END IF;
+   IF NOT has_database_privilege(current_user,current_database(),'TEMP') THEN issues:=array_append(issues,'missing TEMP'); END IF;
+   IF p.prolang IS DISTINCT FROM (SELECT oid FROM pg_language WHERE lanname='plpgsql')
+    THEN issues:=array_append(issues,'language is not plpgsql'); END IF;
+   IF NOT p.prosecdef THEN issues:=array_append(issues,'SECURITY DEFINER missing'); END IF;
+   IF p.proconfig IS DISTINCT FROM ARRAY['search_path=""']
+    THEN issues:=array_append(issues,'proconfig differs from exact empty search_path'); END IF;
+   IF NOT has_function_privilege('service_role',p.oid,'EXECUTE') THEN issues:=array_append(issues,'service_role missing EXECUTE'); END IF;
+   IF has_function_privilege('anon',p.oid,'EXECUTE') THEN issues:=array_append(issues,'anon has EXECUTE'); END IF;
+   IF has_function_privilege('authenticated',p.oid,'EXECUTE') THEN issues:=array_append(issues,'authenticated has EXECUTE'); END IF;
+   IF EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
+      WHERE a.grantee NOT IN (p.proowner,'service_role'::regrole::oid))
+    THEN issues:=array_append(issues,'unexpected ACL grantee'); END IF;
+   IF stage='before' THEN
+    UPDATE pg_temp.tiyin_rpc_guard SET original_oid=p.oid,original_acl=p.proacl WHERE sig=f.sig;
+    expected:=f.baseline;
+   ELSE
+    IF p.oid IS DISTINCT FROM f.original_oid THEN issues:=array_append(issues,format('OID expected=%s actual=%s',f.original_oid,p.oid)); END IF;
+    IF p.proacl IS DISTINCT FROM f.original_acl THEN issues:=array_append(issues,format('ACL expected=%s actual=%s',f.original_acl,p.proacl)); END IF;
+    expected:=f.hardened;
+   END IF;
+   actual:=encode(sha256(convert_to(p.prosrc,'UTF8')),'hex');
+   IF actual IS DISTINCT FROM expected THEN
+    issues:=array_append(issues,format('prosrc SHA256 expected=%s actual=%s bytes=%s CR=%s',
+      expected,actual,octet_length(convert_to(p.prosrc,'UTF8')),length(p.prosrc)-length(replace(p.prosrc,chr(13),''))));
+   END IF;
+   IF cardinality(issues)>0 THEN
+    failures:=failures || format('%s: %s; ',f.sig,array_to_string(issues,', '));
+   END IF;
+  END LOOP;
+  IF failures<>'' THEN
+   RAISE EXCEPTION 'Finance release gate failed (%): %',stage,failures;
+  END IF;
+  IF stage='before' THEN
+   -- Fixed statements only. Do not trim or normalize pg_proc.prosrc during verification.
+   IF position(chr(13)||chr(10) in $probe$
+$probe$)>0 THEN RAISE NOTICE 'Incoming finance SQL contains CRLF; writing LF bodies'; END IF;
+   EXECUTE replace($ddl$CREATE OR REPLACE FUNCTION public.create_order_with_access(
   p_business uuid, p_session text, p_request uuid, p_fingerprint text, p_order jsonb, p_buyer uuid DEFAULT NULL
 ) RETURNS TABLE (id uuid, created boolean, client_id uuid)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -149,9 +196,8 @@ BEGIN
       'requiresOnlinePayment', coalesce((p_order->>'checkout_requires_online')::boolean, false)));
   RETURN QUERY SELECT new_id, true, draft.client_id;
 END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.merge_bonus_clients(p_business uuid,p_phone text)
+$$;$ddl$, chr(13)||chr(10), chr(10));
+   EXECUTE replace($ddl$CREATE OR REPLACE FUNCTION public.merge_bonus_clients(p_business uuid,p_phone text)
 RETURNS public.clients LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE candidate public.clients; found_card public.clients;
 BEGIN
@@ -168,9 +214,8 @@ BEGIN
   END LOOP;
   RETURN found_card;
 END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.prepare_invoice_bonus_order(
+$$;$ddl$, chr(13)||chr(10), chr(10));
+   EXECUTE replace($ddl$CREATE OR REPLACE FUNCTION public.prepare_invoice_bonus_order(
   p_business uuid,p_invoice uuid,p_client uuid,p_use_bonus boolean,p_order jsonb
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE i public.business_invoices; b public.businesses; d public.orders; o public.orders;
@@ -252,9 +297,8 @@ BEGIN
     delivery_address=d.delivery_address,bonus_spent=spent,bonus_earned=earned WHERE business_id=p_business AND id=i.id;
   RETURN jsonb_build_object('orderId',o.id,'totalPrice',d.total_price,'bonusSpent',spent,'bonusEarned',earned);
 END;
-$$;
-
-CREATE OR REPLACE FUNCTION public.settle_order_bonus(p_business uuid,p_order uuid,p_action text,p_client uuid DEFAULT NULL)
+$$;$ddl$, chr(13)||chr(10), chr(10));
+   EXECUTE replace($ddl$CREATE OR REPLACE FUNCTION public.settle_order_bonus(p_business uuid,p_order uuid,p_action text,p_client uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE o public.orders; b public.businesses; c public.clients; earned integer:=0; welcome integer:=0;
   refunded integer:=0; invoice boolean; empty_result jsonb:='{"awarded":0,"welcomeAwarded":0,"refunded":0}';
@@ -313,14 +357,9 @@ BEGIN
   UPDATE public.orders SET cashback_awarded_at=now() WHERE business_id=p_business AND id=o.id;
   RETURN jsonb_build_object('awarded',earned,'welcomeAwarded',welcome);
 END;
-$$;
-DO $verify$
-BEGIN
- IF (SELECT count(*) FROM pg_temp.tiyin_rpc_guard g JOIN pg_proc p ON p.oid=g.id
-     WHERE p.proowner='postgres'::regrole AND p.proacl IS NOT DISTINCT FROM g.acl
-       AND p.prosecdef AND p.proconfig=ARRAY['search_path=""']
-       AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')=g.expected) <> 5
- THEN RAISE EXCEPTION 'Finance postcondition failed'; END IF;
-END $verify$;
+$$;$ddl$, chr(13)||chr(10), chr(10));
+  END IF;
+ END LOOP;
+END $finance$;
 NOTIFY pgrst,'reload schema';
 COMMIT;
