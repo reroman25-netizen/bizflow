@@ -17,7 +17,14 @@ const pool = new (require("pg").Pool)({
 });
 const q = async (s, args) => (await pool.query(s, args)).rows;
 const sql = (n) => read("supabase/auth42/" + n + ".sql");
-const [a, b, x, y, z] = Array.from({ length: 5 }, () => uuid());
+const bindings = process.env.PWA53_BINDINGS
+  ? JSON.parse(read(process.env.PWA53_BINDINGS))
+  : null;
+const a = bindings?.coffee.business ?? uuid(),
+  b = uuid(),
+  x = bindings?.coffee.app ?? uuid(),
+  y = bindings?.bakery.app ?? uuid(),
+  z = uuid();
 const store = (businessId, appId) => ({
   scope: "storefront",
   businessId,
@@ -61,6 +68,19 @@ async function main() {
  ${sql("07_boundary")}
  ${sql("05_preview_only")}
  ${sql("08_boundary_test_only")}`);
+  if (bindings) {
+    assert.equal(process.env.AUTH44, "1");
+    for (const [key, { business, app }] of Object.entries(bindings)) {
+      assert.equal(business, a);
+      assert.match(key, /^(coffee|bakery|shop|info)$/);
+      if (!routes.has(key))
+        await q(
+          "insert into tiyin_apps.apps(id,business_id,name) values($1,$2,$3)",
+          [app, business, key],
+        );
+      routes.set("pwa-" + key, store(business, app));
+    }
+  }
   const fixture =
     process.env.AUTH44 === "1"
       ? await require("../auth44/fixture.cjs")({ q, auth, sql, a, b, x, y, z })
@@ -157,7 +177,10 @@ async function main() {
         "app/auth/identity.css",
         "tests/auth43/style.css",
         ...(fixture
-          ? ["components/storefront/buyer.css", "tests/auth44/buyer.css"]
+          ? [
+              "components/storefront/buyer.css",
+              "components/pwa/account-history.css",
+            ]
           : []),
       ]
         .map(read)
@@ -181,6 +204,51 @@ async function main() {
     try {
       const url = new URL(req.url, origin),
         [, prefix, key, action] = url.pathname.split("/");
+      if (
+        bindings &&
+        origin === "https://localhost:3433" &&
+        prefix === "pwa51"
+      ) {
+        const proxy = http.request(
+          {
+            host: "127.0.0.1",
+            port: 3451,
+            path: req.url,
+            headers: req.headers,
+            method: req.method,
+          },
+          (r) => {
+            res.writeHead(r.statusCode, r.headers);
+            r.pipe(res);
+          },
+        );
+        proxy.on("error", () => {
+          res.writeHead(503);
+          res.end();
+        });
+        return req.pipe(proxy);
+      }
+      if (bindings && prefix === "auth43" && key?.startsWith("pwa-")) {
+        const slug = key.slice(4);
+        if (!Object.hasOwn(bindings, slug)) throw Error();
+        if (req.method === "GET" && !action) {
+          res.writeHead(303, { Location: "/pwa51/" + slug + url.search });
+          return res.end();
+        }
+        if (
+          req.headers["x-pwa-app"] !== bindings[slug].app ||
+          ![
+            "start",
+            "finish",
+            "google",
+            "buyer",
+            "check",
+            "rotate",
+            "logout",
+          ].includes(action)
+        )
+          throw Error();
+      }
       if (req.method === "GET" || req.method === "HEAD") {
         const [type, data] = Object.hasOwn(assets, url.pathname)
           ? assets[url.pathname]
@@ -227,6 +295,8 @@ async function main() {
   );
   if (process.env.BROWSER43 === "1") {
     try {
+      if (bindings)
+        return await require("../pwa/account-check.cjs")({ q, origin, x });
       if (fixture) {
         await require("../auth44/test.cjs")({
           q,

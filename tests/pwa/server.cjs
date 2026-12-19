@@ -23,6 +23,18 @@ const { published, checkCart } = module51.exports;
 module.exports = async (env) => {
   const { a, query, api } = env,
     { inventory, routes, req } = await require("./seed.cjs")(env);
+  const bindings = process.env.PWA53_BINDINGS;
+  const accounts = new Map();
+  if (bindings) {
+    for (const key of ["coffee", "bakery", "shop", "info"]) {
+      const { business, app } = routes.get(key);
+      accounts.set(key, { business, app });
+    }
+    fs.writeFileSync(bindings, JSON.stringify(Object.fromEntries(accounts)), {
+      flag: "wx",
+      mode: 0o600,
+    });
+  }
   const get = (b) => published(b, query, inventory);
   const editor = await editorBundle(a),
     files = bundle("tests/pwa/client.jsx", "browser");
@@ -226,7 +238,22 @@ module.exports = async (env) => {
       if (!m) return deny();
       const view = await get(routes.get(m[1]));
       if (!view) return deny();
-      if (m[2]) return send(JSON.stringify(view), "application/json");
+      if (m[2]) {
+        const account = accounts.get(m[1]);
+        if (
+          account &&
+          account.business === view.scope.business &&
+          account.app === view.scope.app
+        )
+          return send(
+            JSON.stringify({
+              ...view,
+              account: { key: m[1], google: !!process.env.GOOGLE_TEST_ID },
+            }),
+            "application/json",
+          );
+        return send(JSON.stringify(view), "application/json");
+      }
       send(
         '<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TIYIN APPS</title><link rel="stylesheet" href="/pwa51/client.css"><style>body{margin:auto;max-width:620px;background:#f3f4f7;font:16px system-ui}button,select{font:inherit;border:none;background:none;color:inherit;cursor:pointer}body:has(dialog[open]){overflow:hidden}@media(prefers-color-scheme:dark){body{background:#141518;color:white}}</style><div id="root"></div><script src="/pwa51/client.js"></script></html>',
       );

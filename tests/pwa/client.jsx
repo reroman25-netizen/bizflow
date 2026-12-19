@@ -1,3 +1,4 @@
+import { Account } from "../../components/pwa/Account";
 import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "../../components/ui/system.css";
@@ -46,6 +47,9 @@ function Client() {
     <Renderer
       key={data.scope.app}
       mode="public"
+      account={
+        data.account && <Account config={data.account} app={data.scope.app} />
+      }
       view={data}
       page={page}
       onPage={select}

@@ -87,6 +87,7 @@ export function Renderer({
   mode,
   page,
   onPage,
+  account,
   placeholder,
   busy,
   error,
@@ -95,6 +96,7 @@ export function Renderer({
   mode: "edit" | "preview" | "public";
   page: number;
   onPage: (n: number) => void;
+  account?: ReactNode;
   placeholder?: (id: string) => ReactNode;
   busy?: boolean;
   error?: string;
@@ -191,6 +193,7 @@ export function Renderer({
           <b>{name.slice(0, 1)}</b>
         )}
         <strong>{name}</strong>
+        {mode === "public" && account}
         {view.shop && (
           <button
             className="pc-cart"

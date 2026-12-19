@@ -1,0 +1,58 @@
+.pw-account.customer {
+  --brand: var(--pw-color);
+  --accent: var(--pw-color);
+  background: var(--mist);
+  color: var(--ink);
+  padding: 20px 18px max(28px, env(safe-area-inset-bottom));
+  overflow: auto;
+  max-height: 82dvh;
+  overscroll-behavior: contain;
+}
+.pw-account,
+.pw-account form {
+  display: grid;
+  gap: 12px;
+}
+.pw-account :is(h2, p) {
+  margin: 0;
+}
+.pw-account input,
+.pw-account button {
+  font: inherit;
+  padding: 12px;
+  border-radius: 16px;
+  border: none;
+  background: var(--paper);
+  color: inherit;
+  width: 100%;
+}
+.pw-account button.ui-primary {
+  background: var(--pw-color);
+  color: var(--pw-on-color);
+}
+.pw-account button:disabled {
+  opacity: 0.58;
+}
+.pw-account .buyer-balance,
+.pw-account .buyer-avatar {
+  color: #17191f;
+}
+.pw-account :is(.history, .none, .off) {
+  background: var(--paper);
+}
+.pw-account small {
+  font-size: 13px;
+}
+.pw-account input[inputmode="numeric"] {
+  letter-spacing: 0.32em;
+  font-size: 24px;
+  text-align: center;
+}
+@media (max-width: 380px) {
+  .pw header:has([aria-label="Профиль"]) {
+    gap: 6px;
+  }
+  .pw header strong {
+    font-size: 17px;
+  }
+}
