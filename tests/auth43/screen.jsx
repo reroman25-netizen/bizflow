@@ -369,6 +369,11 @@ function Space() {
               run(() =>
                 locked(async () => {
                   await api(key, "logout");
+                  E("");
+                  C("");
+                  T(null);
+                  S(false);
+                  F("");
                   set("guest");
                 }),
               )

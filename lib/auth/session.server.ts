@@ -40,8 +40,9 @@ export function isolatedAuth(
     (app ? "-" + app : "");
   async function run(
     req: Request,
-    op: Operation,
+    op: Operation | "access",
     confirm?: () => Promise<Session>,
+    target?: { action: string; id: string },
   ) {
     if (
       process.env.NODE_ENV !== "test" ||
@@ -94,6 +95,23 @@ export function isolatedAuth(
       )
         deny();
     }
+    if (op === "access") {
+      if (!preview43 || !target || !uuid.test(target.id) || !token)
+        return deny();
+      const { data, error } = await db.rpc("tiyin_access", {
+        space: scope,
+        biz,
+        app,
+        digest_in: hash(token),
+        action_name: target.action,
+        object_id: target.id,
+      });
+      if (error || !data) return deny();
+      return {
+        context: data,
+        headers: new Headers({ "Cache-Control": "private, no-store" }),
+      };
+    }
     const { data, error } = await db.rpc(
       preview43 ? "tiyin_auth43" : "tiyin_auth42",
       {
@@ -130,6 +148,8 @@ export function isolatedAuth(
     return { context: data, headers };
   }
   return {
+    access: async (req: Request, action: string, id: string) =>
+      (await run(req, "access", undefined, { action, id })).context,
     issue: (req: Request, confirm: () => Promise<Session>) =>
       run(req, "issue", confirm),
     authorize: (req: Request) => run(req, "check"),

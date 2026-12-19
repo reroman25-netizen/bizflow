@@ -49,10 +49,11 @@ module.exports = async (q, origin) => {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       );
-      await p.screenshot({
-        animations: "disabled",
-        path: "docs/auth43/" + name + ".png",
-      });
+      if (process.env.AUTH43_SHOTS === "1")
+        await p.screenshot({
+          animations: "disabled",
+          path: "docs/auth43/" + name + ".png",
+        });
     };
     const btn = (p, t) => p.getByRole("button", { name: t, exact: true });
     const open = async (p, k) => {

@@ -43,7 +43,8 @@ async function main() {
   };
   await auth("otp", { email, create_user: true });
   const token = await (await fetch("http://127.0.0.1:18126/" + email)).text();
-  const u = (await auth("verify", { email, token, type: "email" })).user.id,
+  const first = await auth("verify", { email, token, type: "email" });
+  const u = first.user.id,
     v = uuid();
   await q(`create table businesses(id uuid primary key,owner_id uuid unique,name text,category text,city text,is_active boolean default true);
  create table products(id uuid primary key,business_id uuid);
@@ -57,23 +58,49 @@ async function main() {
  insert into tiyin_apps.registrations(business_id,app_id,actor,client_id) select business_id,'${x}',user_id,id from clients;
  ${sql("01_sessions")}
  ${sql("04_registration")}
- ${sql("05_preview_only")}`);
-  const rpc = async (_, args, role = "service_role") => {
-    const conn = await pool.connect();
-    try {
-      await conn.query("begin");
-      await conn.query("set local role " + role);
-      const r = await conn.query(
-        "select public.tiyin_auth43($1,$2,$3,$4,$5,$6,$7,$8) as data",
-        Object.values(args),
-      );
-      await conn.query("commit");
-      return r.rows[0];
-    } finally {
-      await conn.query("rollback");
-      conn.release();
-    }
-  };
+ ${sql("07_boundary")}
+ ${sql("05_preview_only")}
+ ${sql("08_boundary_test_only")}`);
+  const rpc = process.env.PGRST_BIN
+    ? await require("../auth43b/rest.cjs").start(q, first.access_token)
+    : async (name, args, role = "service_role") => {
+        if (!["tiyin_access", "tiyin_auth43", "tiyin_attempt"].includes(name))
+          throw Error();
+        const conn = await pool.connect();
+        try {
+          await conn.query("begin");
+          await conn.query("set local role " + role);
+          const r = await conn.query(
+            "select public." +
+              name +
+              "(" +
+              Object.keys(args)
+                .map((_, i) => "$" + (i + 1))
+                .join(",") +
+              ") as data",
+            Object.values(args),
+          );
+          await conn.query("commit");
+          return r.rows[0];
+        } finally {
+          await conn.query("rollback");
+          conn.release();
+        }
+      };
+  const clean = () =>
+    rpc("tiyin_attempt", {
+      cmd: "clean",
+      ticket: null,
+      browser_key: null,
+      destination: null,
+      address: null,
+      verifier_in: null,
+      pin: null,
+    });
+  setInterval(
+    () => clean().catch(() => console.error("Attempt cleanup failed")),
+    60000,
+  ).unref();
   const bundle = (entry, platform) =>
     es.buildSync({
       entryPoints: [entry],
@@ -158,7 +185,11 @@ async function main() {
         action,
         JSON.parse(raw),
       );
-      res.writeHead(response.status, Object.fromEntries(response.headers));
+      const out = Object.fromEntries(response.headers);
+      delete out["set-cookie"];
+      if (response.headers.has("set-cookie"))
+        res.setHeader("Set-Cookie", response.headers.getSetCookie());
+      res.writeHead(response.status, out);
       res.end(await response.text());
     } catch {
       res.writeHead(403);
@@ -180,8 +211,27 @@ async function main() {
   );
   if (process.env.BROWSER43 === "1") {
     try {
-      await require("./browser.cjs")(q, origin);
-      await q(sql("06_stop_preview"));
+      if (process.env.BOUNDARY_ONLY !== "1")
+        await require("./browser.cjs")(q, origin);
+      if (process.env.PGRST_BIN) await require("../auth43b/race.cjs")();
+      if (process.env.PGRST_BIN)
+        await require("../auth43b/boundary.cjs")({
+          q,
+          origin,
+          a,
+          b,
+          x,
+          y,
+          z,
+          u,
+          clean,
+          legacy: first.access_token,
+        });
+      await q(sql("09_boundary_stop"));
+      await q(sql("09_boundary_stop"));
+      await q(sql("10_boundary_rollback"));
+      await q(sql("07_boundary"));
+      await q(sql("09_boundary_stop"));
       assert.equal(
         (await q("select * from tiyin_auth.sessions where revoked_at is null"))
           .length,
