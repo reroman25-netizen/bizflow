@@ -43,7 +43,14 @@ async function read(
     throw Error();
   return data;
 }
-export function useMedia({ business, id }: Scope, enabled: boolean) {
+export function useMedia(
+  { business, id }: Scope,
+  enabled: boolean,
+  withProfile = false,
+) {
+  const [profile, setProfile] = useState<
+    import("@/components/pwa/Renderer").Profile
+  >({});
   const [assets, set] = useState<Asset[]>([]),
     [tick, reload] = useState(0),
     [error, warn] = useState("");
@@ -51,6 +58,17 @@ export function useMedia({ business, id }: Scope, enabled: boolean) {
     if (!enabled || !id) return;
     const controller = new AbortController();
     warn("");
+    if (withProfile)
+      read({ business, id }, "management", controller.signal)
+        .then((r) => {
+          if (!controller.signal.aborted) setProfile(r.profile ?? {});
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) {
+            setProfile({});
+            warn("Не удалось загрузить данные приложения");
+          }
+        });
     read({ business, id }, "media", controller.signal)
       .then((r) => {
         if (!controller.signal.aborted) set(r.assets);
@@ -59,7 +77,7 @@ export function useMedia({ business, id }: Scope, enabled: boolean) {
         if (!controller.signal.aborted) warn("Не удалось открыть медиатеку");
       });
     return () => controller.abort();
-  }, [enabled, id, business, tick]);
+  }, [enabled, id, business, tick, withProfile]);
   async function archive(asset: Asset) {
     const {
       data: { session },
@@ -83,6 +101,7 @@ export function useMedia({ business, id }: Scope, enabled: boolean) {
     reload((n) => n + 1);
   }
   return {
+    profile,
     assets,
     archive,
     error,

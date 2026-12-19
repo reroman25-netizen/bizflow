@@ -1,13 +1,7 @@
 "use client";
+import { Renderer } from "@/components/pwa/Renderer";
 import { AppManagement, sections, pending } from "./AppManagement";
-import {
-  Library,
-  Visual,
-  History,
-  BlockList,
-  PageEditor,
-  useMedia,
-} from "./AppStudio";
+import { Library, History, BlockList, PageEditor, useMedia } from "./AppStudio";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -57,7 +51,6 @@ import type { AppDesign, Block } from "@/lib/appDesign.server";
 import {
   AppCatalog,
   CatalogForm,
-  CatalogPreview,
   useAppCatalog,
   type LibraryContext,
 } from "./AppCatalog";
@@ -412,6 +405,7 @@ export function AppsWorkspace({
       (route === "design" ||
         panel === "Предпросмотр" ||
         panel === "Опубликованная версия"),
+    true,
   );
   const [mediaMode, setMode] = useState<"cover" | "image" | "slide">("cover");
   const [newKind, setKind] = useState<"text" | "section">("text");
@@ -494,94 +488,25 @@ export function AppsWorkspace({
     open(title);
   }
   const preview = (
-    <div
-      className={"ta-client " + doc.theme}
-      style={
-        doc.accent
-          ? ({ "--brand": doc.accent } as React.CSSProperties)
-          : undefined
+    <Renderer
+      key={x.id}
+      mode={panel === "Предпросмотр" || live ? "preview" : "edit"}
+      page={at}
+      onPage={select}
+      view={{
+        name: x.name,
+        profile: media.profile,
+        design: doc,
+        assets: media.assets,
+        products: catalog.visible,
+        shop: x.shop,
+      }}
+      busy={catalog.busy}
+      error={catalog.error || media.error}
+      placeholder={(id) =>
+        m.demo || covers.includes(id) ? <Photo id={id} /> : null
       }
-    >
-      <div className="tb-row">
-        <strong className="tb-grow">{x.name}</strong>
-        {doc.pages.length > 1 && (
-          <select
-            aria-label="Страница"
-            value={at}
-            onChange={(e) => select(Number(e.target.value))}
-          >
-            {doc.pages.map((p, i) => (
-              <option key={i} value={i}>
-                {p.title}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
-      {blocks.map((b, i) => {
-        const visual = (block: Block) =>
-          block.media && (m.demo || covers.includes(block.media)) ? (
-            <Photo id={block.media} />
-          ) : (
-            <Visual asset={media.assets.find((a) => a.id === block.media)} />
-          );
-        if (b.kind === "product") {
-          const product = catalog.visible.find((p) => p.id === b.product);
-          return product ? (
-            <div className="ta-feature" key={i}>
-              <small>{b.text}</small>
-              <div className="tb-row">
-                <strong className="tb-grow">{product.name}</strong>
-                {formatKZT(product.price)}
-              </div>
-            </div>
-          ) : null;
-        }
-        if (b.kind === "slide") {
-          if (blocks[i - 1]?.kind === "slide") return null;
-          const slides = [];
-          for (let j = i; blocks[j]?.kind === "slide"; j++)
-            slides.push(
-              <figure key={j}>
-                {visual(blocks[j])}
-                <figcaption>{blocks[j].text}</figcaption>
-              </figure>,
-            );
-          return (
-            <div key={i} className="ta-slides">
-              {slides}
-            </div>
-          );
-        }
-        return (
-          <div key={i} className={"ta-" + b.kind}>
-            {b.media && visual(b)}
-            {b.kind === "section" ? (
-              <h3>{b.text}</h3>
-            ) : (
-              <strong>{b.text}</strong>
-            )}
-          </div>
-        );
-      })}
-      {at === 0 && (doc.catalog ?? x.shop) && (
-        <CatalogPreview catalog={catalog} />
-      )}
-      {doc.menu && doc.pages.some((p) => !p.hidden) && (
-        <div className="ta-menu">
-          {doc.pages.map((p, i) => (
-            <button
-              hidden={p.hidden}
-              key={i}
-              aria-pressed={i === at}
-              onClick={() => select(i)}
-            >
-              {p.label || p.title}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
+    />
   );
   const [configBusy, lockConfig] = useState(false);
   const publish = (

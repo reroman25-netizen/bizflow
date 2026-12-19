@@ -201,6 +201,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     const res = await api[method](req);
     return { status: res.status, data: await res.json() };
   }
+  if(socket && process.env.PWA51==="1") return require("./pwa/server.cjs")({a,b,query,admin,api,call});
   assert.equal((await call("list", {}, "bad")).status, 401);
   assert.equal((await call("list", {}, "two", a)).status, 403);
   const list = await call("list");

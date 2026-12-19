@@ -1,0 +1,315 @@
+.pw {
+  --paper: var(--tiyin-surface);
+  --ink: var(--tiyin-ink);
+  --mist: var(--tiyin-bg);
+  --accent: var(--pw-color);
+  --ui-accent: var(--pw-color);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  background: var(--mist);
+  color: var(--ink);
+  padding: 16px;
+  border-radius: 24px;
+  font: 16px/1.45 var(--ui-font);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  isolation: isolate;
+}
+@media (prefers-color-scheme: dark) {
+  .pw {
+    --paper: #25262a;
+    --ink: #fafafa;
+    --mist: #141518;
+    color-scheme: dark;
+  }
+}
+.pw[data-mode="public"] {
+  padding-top: max(18px, var(--ui-top));
+  padding-bottom: max(18px, env(safe-area-inset-bottom));
+  border-radius: 0;
+  align-content: start;
+  min-height: 100dvh;
+}
+.pw * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.pw header,
+.pw-about,
+.pw-info p,
+.pw .pw-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pw header strong,
+.pw-row span {
+  flex: 1;
+}
+.pw header strong {
+  font-size: 20px;
+  letter-spacing: -0.65px;
+}
+.pw header > b,
+.pw header > div,
+.pw header > button {
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  overflow: hidden;
+  background: var(--paper);
+}
+.pw header > b {
+  background: var(--pw-color);
+  color: var(--pw-on-color);
+  font-size: 21px;
+}
+.pw img,
+.pw video,
+.pw figure .ta-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.pw figure {
+  position: relative;
+  overflow: hidden;
+  border-radius: 23px;
+  margin: 0;
+  aspect-ratio: 1.65;
+  width: 100%;
+  background: var(--paper);
+}
+.pw figure:has(video) {
+  aspect-ratio: auto;
+}
+.pw video {
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  background: black;
+}
+.pw figcaption {
+  padding: 13px 16px;
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+.pw figure:not(:has(video)) figcaption {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  color: white;
+  background: linear-gradient(transparent, #000b);
+  padding: 40px 17px 17px;
+  line-height: 1.12;
+  letter-spacing: -0.6px;
+  font-size: clamp(20px, 5vw, 29px);
+  max-height: 100%;
+  overflow: auto;
+}
+.pw .pw-slides {
+  display: flex;
+  overflow: auto;
+  scroll-snap-type: x mandatory;
+  gap: 10px;
+  scrollbar-width: none;
+}
+.pw .pw-slides figure {
+  flex: 0 0 92%;
+  scroll-snap-align: start;
+}
+.pw .pw-slides figure:only-child {
+  flex-basis: 100%;
+}
+.pw-body,
+.pw .pw-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+.pw h2,
+.pw p {
+  margin: 0;
+  padding: 0 3px;
+  color: inherit;
+}
+.pw h2 {
+  font-size: 21px;
+  letter-spacing: -0.65px;
+  margin-top: 6px;
+}
+.pw .pw-row,
+.pw .pw-about,
+.pw select {
+  border: 0;
+  background: var(--paper);
+  color: inherit;
+  padding: 14px;
+  border-radius: 20px;
+  box-shadow: none;
+}
+.pw .pw-row > div {
+  width: 54px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 13px;
+}
+.pw .pw-row strong,
+.pw .pw-row small {
+  display: block;
+  color: inherit;
+}
+.pw .pw-row small {
+  font-size: 12px;
+  opacity: 0.7;
+}
+.pw .pw-row b {
+  font-size: 14px;
+  flex-shrink: 0;
+  max-width: 42%;
+}
+.pw .pw-about {
+  justify-content: space-between;
+  font-weight: 600;
+}
+.pw-tabs {
+  display: flex;
+  gap: 7px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.pw-tabs button {
+  padding: 10px 16px;
+  background: var(--paper);
+  border-radius: 24px;
+  flex: none;
+  font-weight: 600;
+  font-size: 14px;
+}
+.pw-tabs [aria-pressed="true"] {
+  background: var(--pw-color);
+  color: var(--pw-on-color);
+}
+
+.pw .pw-nav {
+  position: sticky;
+  inset: auto;
+  bottom: var(--ui-bottom);
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  transform: none;
+  background: var(--paper);
+  color: var(--ink);
+  z-index: 2;
+}
+.pw .pw-nav button {
+  color: inherit;
+}
+.pw .pw-nav button[aria-current="page"] {
+  color: color-mix(in srgb, var(--pw-color) 50%, var(--ink));
+}
+.pw .pw-nav .ui-selection {
+  background: color-mix(in srgb, var(--pw-color) 12%, transparent);
+}
+.pw-missing {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  height: 100%;
+  color: var(--ink);
+  font-size: 13px;
+}
+.pw-info {
+  padding: 0 18px 30px;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pw-body {
+    animation: pw-in 0.2s ease-out;
+  }
+  @keyframes pw-in {
+    from {
+      opacity: 0.3;
+      transform: translateY(3px);
+    }
+  }
+}
+.pw .ta-photo.ta-sky {
+  background:
+    radial-gradient(ellipse at 80% 63%, #8cd8ff, transparent 42%),
+    linear-gradient(135deg, #132fac, #528aff);
+}
+.pw .ta-photo.ta-sand {
+  background:
+    radial-gradient(ellipse at 22% 38%, #ffc794, transparent 42%),
+    linear-gradient(140deg, #64342b, #d98957);
+}
+.pw .ta-photo.ta-pine {
+  background:
+    radial-gradient(ellipse at 70% 46%, #52bcaa, transparent 42%),
+    linear-gradient(130deg, #142e25, #1d675a);
+}
+.pw[data-mode="edit"] .pw-nav,
+.pw[data-mode="preview"] .pw-nav {
+  position: relative;
+  bottom: auto;
+}
+.pw .pw-nav button {
+  background: transparent;
+  border: 0;
+}
+.pw .pw-image:not(:has(video)) {
+  aspect-ratio: auto;
+}
+.pw .pw-image:not(:has(video)) img {
+  height: auto;
+  aspect-ratio: 1.65;
+  object-fit: contain;
+}
+.pw .pw-image:not(:has(video)) figcaption {
+  position: static;
+  color: inherit;
+  background: none;
+  font-size: 15px;
+  padding: 12px 16px;
+  letter-spacing: normal;
+}
+.pw .pw-image .pw-missing {
+  height: 150px;
+}
+.pw .pw-row .pw-missing {
+  font-size: 0;
+}
+.pw-info p {
+  margin: 12px 0;
+}
+
+.pw .pw-nav button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pw .pw-nav svg {
+  width: 21px;
+  height: 21px;
+}
+
+.pw .pw-many {
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  border-radius: 24px;
+}
+.pw .pw-many .ui-selection {
+  display: none;
+}
+.pw .pw-many button[aria-current] {
+  background: color-mix(in srgb, var(--pw-color) 12%, transparent);
+  border-radius: 18px;
+}

@@ -124,24 +124,6 @@ export function useAppCatalog(
   };
 }
 type Model = ReturnType<typeof useAppCatalog>;
-export function CatalogPreview({ catalog: c }: { catalog: Model }) {
-  if (c.error) return <p role="alert">{c.error}</p>;
-  if (!c.visible.length) return null;
-  return (
-    <section className="ta-assortment">
-      <h3>Каталог</h3>
-      {c.visible.map((p) => (
-        <div className="tb-row" key={p.id}>
-          <div className="tb-grow">
-            <strong>{p.name}</strong>
-            <div>{p.item_type === "service" ? "Услуга" : p.category}</div>
-          </div>
-          <strong>{formatKZT(p.price)}</strong>
-        </div>
-      ))}
-    </section>
-  );
-}
 export function AppCatalog({
   catalog: c,
   demo,
