@@ -19,7 +19,8 @@ const deny = (): never => {
 export function isolatedAuth(
   db: Pick<SupabaseClient, "rpc">,
   origin: string,
-  space: Space,
+  space: Space | { scope: "os"; businessId: null },
+  preview43 = false,
 ) {
   const scope = space.scope;
   const biz = scope === "consumer" ? null : space.businessId;
@@ -27,11 +28,16 @@ export function isolatedAuth(
   if (
     new URL(origin).origin !== origin ||
     !origin.startsWith("https://") ||
-    (scope !== "consumer" && !uuid.test(biz ?? "")) ||
+    (scope !== "consumer" &&
+      !(preview43 && scope === "os" && biz === null) &&
+      !uuid.test(biz ?? "")) ||
     (scope === "storefront" && !uuid.test(app ?? ""))
   )
     deny();
-  const cookie = "__Host-t42-" + scope + (app ? "-" + app : "");
+  const cookie =
+    (preview43 ? "__Host-t43-" : "__Host-t42-") +
+    scope +
+    (app ? "-" + app : "");
   async function run(
     req: Request,
     op: Operation,
@@ -88,16 +94,19 @@ export function isolatedAuth(
       )
         deny();
     }
-    const { data, error } = await db.rpc("tiyin_auth42", {
-      op,
-      space: scope,
-      biz,
-      app,
-      digest_in: op !== "issue" && token ? hash(token) : null,
-      digest_out: fresh ? hash(fresh) : null,
-      subject_id: actor,
-      proof,
-    });
+    const { data, error } = await db.rpc(
+      preview43 ? "tiyin_auth43" : "tiyin_auth42",
+      {
+        op,
+        space: scope,
+        biz,
+        app,
+        digest_in: op !== "issue" && token ? hash(token) : null,
+        digest_out: fresh ? hash(fresh) : null,
+        subject_id: actor,
+        proof,
+      },
+    );
     if (error || !data) return deny();
     const headers = new Headers({ "Cache-Control": "private, no-store" });
     if (fresh || op === "logout") {

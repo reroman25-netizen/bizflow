@@ -1,0 +1,199 @@
+const fs = require("node:fs"),
+  http = require("node:http"),
+  assert = require("node:assert/strict"),
+  { randomUUID: uuid } = require("node:crypto"),
+  es = require("esbuild");
+const read = (p) => fs.readFileSync(p, "utf8");
+assert.match(process.env.A42_SOCKET, /^\/tmp\/a42-\w+$/);
+process.env.NODE_ENV = "test";
+process.env.TIYIN_AUTH42 = "isolated";
+const origin = process.env.AUTH43_ORIGIN || "https://localhost:3433";
+const pool = new (require("pg").Pool)({
+  host: process.env.A42_SOCKET,
+  user: "postgres",
+  database: "postgres",
+  port: 5432,
+  ssl: false,
+});
+const q = async (s, args) => (await pool.query(s, args)).rows;
+const sql = (n) => read("supabase/auth42/" + n + ".sql");
+const [a, b, x, y, z] = Array.from({ length: 5 }, () => uuid());
+const store = (businessId, appId) => ({
+  scope: "storefront",
+  businessId,
+  appId,
+});
+const routes = new Map([
+  ["os", { scope: "os", businessId: null }],
+  ["app", { scope: "consumer" }],
+  ["coffee", store(a, x)],
+  ["bakery", store(a, y)],
+  ["studio", store(b, z)],
+]);
+async function main() {
+  const email = "owner@example.org";
+  const auth = async (path, data) => {
+    const r = await fetch("http://127.0.0.1:18995/" + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    assert.ok(r.ok);
+    return r.json();
+  };
+  await auth("otp", { email, create_user: true });
+  const token = await (await fetch("http://127.0.0.1:18126/" + email)).text();
+  const u = (await auth("verify", { email, token, type: "email" })).user.id,
+    v = uuid();
+  await q(`create table businesses(id uuid primary key,owner_id uuid unique,name text,category text,city text,is_active boolean default true);
+ create table products(id uuid primary key,business_id uuid);
+ create table orders(id uuid primary key,business_id uuid);
+ create table clients(id uuid primary key,business_id uuid,user_id uuid,bonus_balance int default 300);
+ insert into businesses(id,owner_id) values('${a}','${u}'),('${b}','${v}');
+ insert into clients(id,business_id,user_id) values(gen_random_uuid(),'${a}','${u}');
+ insert into orders values(gen_random_uuid(),'${a}');
+ ${read("supabase/apps/01_foundation.sql")}
+ insert into tiyin_apps.apps(id,business_id,name) values('${x}','${a}','A1'),('${y}','${a}','A2'),('${z}','${b}','B1');
+ insert into tiyin_apps.registrations(business_id,app_id,actor,client_id) select business_id,'${x}',user_id,id from clients;
+ ${sql("01_sessions")}
+ ${sql("04_registration")}
+ ${sql("05_preview_only")}`);
+  const rpc = async (_, args, role = "service_role") => {
+    const conn = await pool.connect();
+    try {
+      await conn.query("begin");
+      await conn.query("set local role " + role);
+      const r = await conn.query(
+        "select public.tiyin_auth43($1,$2,$3,$4,$5,$6,$7,$8) as data",
+        Object.values(args),
+      );
+      await conn.query("commit");
+      return r.rows[0];
+    } finally {
+      await conn.query("rollback");
+      conn.release();
+    }
+  };
+  const bundle = (entry, platform) =>
+    es.buildSync({
+      entryPoints: [entry],
+      write: false,
+      bundle: true,
+      platform,
+      jsx: "automatic",
+      define: {
+        "process.env.NODE_ENV":
+          platform === "browser" ? '"production"' : "process.env.NODE_ENV",
+      },
+    }).outputFiles[0].text;
+  const mod = { exports: {} };
+  new Function("module", "require", bundle("lib/auth/entry.server.ts", "node"))(
+    mod,
+    require,
+  );
+  const google = process.env.GOTRUE_EXTERNAL_GOOGLE_ENABLED === "true";
+  const run = mod.exports.entries(
+    origin,
+    { rpc },
+    routes,
+    google,
+    async (actor, fields) => {
+      const values = ["name", "category", "city"].map((k) => fields[k]?.trim());
+      assert.ok(values.every((v) => v && v.length <= 80));
+      const result = await q(
+        "insert into businesses(id,owner_id,name,category,city) values(gen_random_uuid(),$1,$2,$3,$4) on conflict(owner_id) do nothing returning id",
+        [actor, ...values],
+      );
+      assert.equal(result.length, 1);
+    },
+  );
+  const files = () => ({
+    "/auth43/screen.js": [
+      "text/javascript",
+      bundle("tests/auth43/screen.jsx", "browser"),
+    ],
+    "/auth43/style.css": [
+      "text/css",
+      [
+        "components/ui/system.css",
+        "app/auth/identity.css",
+        "tests/auth43/style.css",
+      ]
+        .map(read)
+        .join("\n"),
+    ],
+  });
+  const assets = files();
+  const html =
+    '<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TIYIN · Вход</title><link rel=stylesheet href="/auth43/style.css"><body data-google="' +
+    google +
+    '"><div id="root"></div><script src="/auth43/screen.js"></script></body></html>';
+  const handler = async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader(
+      "Content-Security-Policy",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    );
+    try {
+      const url = new URL(req.url, origin),
+        [, prefix, key, action] = url.pathname.split("/");
+      if (req.method === "GET" || req.method === "HEAD") {
+        const [type, data] = Object.hasOwn(assets, url.pathname)
+          ? assets[url.pathname]
+          : ["text/html", html];
+        res.setHeader("Content-Type", type + ";charset=utf-8");
+        return res.end(data);
+      }
+      if (prefix !== "auth43" || !routes.has(key) || req.method !== "POST")
+        throw Error();
+      let raw = "";
+      for await (const part of req) {
+        raw += part;
+        if (raw.length > 2048) throw Error();
+      }
+      const response = await run(
+        new Request(url, { method: "POST", headers: req.headers }),
+        key,
+        action,
+        JSON.parse(raw),
+      );
+      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.end(await response.text());
+    } catch {
+      res.writeHead(403);
+      res.end("{}");
+    }
+  };
+  const local = origin === "https://localhost:3433";
+  const server = local
+    ? require("node:https").createServer(
+        {
+          key: read(process.env.A42_SOCKET + "/key"),
+          cert: read(process.env.A42_SOCKET + "/cert"),
+        },
+        handler,
+      )
+    : http.createServer(handler);
+  server.listen(local ? 3433 : 3434, "127.0.0.1", () =>
+    console.log("AUTH43 ready"),
+  );
+  if (process.env.BROWSER43 === "1") {
+    try {
+      await require("./browser.cjs")(q, origin);
+      await q(sql("06_stop_preview"));
+      assert.equal(
+        (await q("select * from tiyin_auth.sessions where revoked_at is null"))
+          .length,
+        0,
+      );
+    } finally {
+      server.close();
+      await pool.end();
+    }
+  }
+}
+main().catch((e) => {
+  console.error(e.message.slice(0, 1600), e.stack.split("\n").slice(1, 4));
+  process.exit(1);
+});
