@@ -1,0 +1,105 @@
+.customer {
+  --accent: var(--brand);
+  --on-brand: white;
+  padding-top: 18px;
+}
+.customer .hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 25px 0 20px;
+  text-align: left;
+}
+.customer .hero h1 {
+  font-size: 21px;
+  margin: 0;
+}
+.customer .hero .logo {
+  margin: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 16px;
+}
+.customer .hero svg {
+  width: 24px;
+  height: 24px;
+}
+.customer .hero p {
+  display: none;
+}
+.customer .buyer {
+  padding: 0 0 20px;
+  gap: 12px;
+}
+.customer .buyer-avatar {
+  height: 55px;
+  width: 55px;
+  font-size: 24px;
+  margin-bottom: 4px;
+}
+.customer .buyer h1 {
+  margin: 5px 0 0;
+}
+.buyer .flex,
+.buyer h2,
+.history small {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.buyer .flex-wrap {
+  flex-wrap: wrap;
+}
+.buyer .justify-between {
+  justify-content: space-between;
+}
+.buyer h2 {
+  margin: 8px 0 0;
+  font-size: 19px;
+}
+.history,
+.none,
+.off {
+  padding: 16px;
+  background: white;
+  border-radius: 20px;
+  font-size: 14px;
+}
+.history {
+  display: grid;
+  gap: 10px;
+}
+.history .font-bold,
+.history .font-extrabold {
+  font-weight: 700;
+}
+.history .rounded-md {
+  background: #eaf4ff;
+  color: #1164ae;
+  border-radius: 8px;
+  padding: 4px 6px;
+  font-size: 11px;
+}
+.history .bg-emerald-50 {
+  background: #e2f8ed;
+  color: #14734f;
+}
+.history .border-t {
+  border-top: 1px solid var(--tiyin-border);
+  padding-top: 10px;
+}
+.history .text-slate-400 {
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--tiyin-muted);
+}
+.customer .off {
+  margin: 0;
+  text-align: center;
+}
+.customer .buyer-balance small {
+  margin-top: 6px;
+}
+.customer .account {
+  margin-top: 24px;
+}

@@ -63,7 +63,8 @@ import {
   PaymentStatus,
   ClientDeliverySummary,
 } from "@/lib/types";
-import { formatKZT, formatDate, cleanPhoneForWa, cleanTelegramHandle } from "@/lib/format";
+import { OrderSummary, CLIENT_DELIVERY_STATUS } from "@/components/storefront/OrderSummary";
+import { formatKZT, cleanPhoneForWa, cleanTelegramHandle } from "@/lib/format";
 import { PwaInstallButton } from "@/components/PwaInstallButton";
 import BuyerProfile from "@/components/storefront/BuyerProfile";
 import dynamic from "next/dynamic";
@@ -152,27 +153,6 @@ const BADGE_META: Record<string, { label: string; className: string }> = {
   new: { label: "Новинка", className: "bg-indigo-600 text-white" },
   discount: { label: "Скидка", className: "bg-rose-600 text-white" },
   in_stock: { label: "В наличии", className: "bg-emerald-50 text-emerald-700" },
-};
-
-const CLIENT_ORDER_STATUS: Record<string, { label: string; className: string }> = {
-  new: { label: "Принят", className: "bg-blue-50 text-blue-700" },
-  in_progress: { label: "В работе", className: "bg-amber-50 text-amber-800" },
-  done: { label: "Выполнен", className: "bg-emerald-50 text-emerald-700" },
-  cancelled: { label: "Отменён", className: "bg-slate-100 text-slate-500" },
-};
-
-const CLIENT_DELIVERY_STATUS: Record<string, string> = {
-  queued: "Заявка на курьера в очереди",
-  estimating: "Подбираем тариф доставки",
-  request_sent: "Отправляем заявку курьеру",
-  ready_for_approval: "Подтверждаем доставку",
-  searching_courier: "Ищем свободного курьера",
-  courier_found: "Курьер назначен и едет в магазин",
-  picked_up: "Курьер забрал заказ и едет к вам",
-  delivered: "Заказ доставлен курьером",
-  cancelled: "Доставка отменена",
-  failed: "Не удалось назначить курьера",
-  needs_attention: "Уточняем детали доставки",
 };
 
 function getLocalIsoDate(offsetDays = 0): string {
@@ -2051,8 +2031,6 @@ function BusinessStorefront({ slug }: { slug: string }) {
             ) : (
               <div className="space-y-3">
                 {myOrders.map((ord) => {
-                  const st =
-                    CLIENT_ORDER_STATUS[ord.status] || CLIENT_ORDER_STATUS.new;
                   const isKaspiUnpaid =
                     (ord.payment_method || "").toLowerCase().includes("kaspi") &&
                     !ord.receipt_url &&
@@ -2065,46 +2043,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
                       key={ord.id}
                       className="bg-white rounded-2xl border border-slate-100 p-4 space-y-2.5"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-sm text-neutral-950">
-                            {ord.order_code}
-                          </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${st.className}`}
-                          >
-                            {st.label}
-                          </span>
-                          {ord.payment_status === "paid" && (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700">
-                              Оплачено
-                            </span>
-                          )}
-                          {ord.payment_status === "pending_review" && (
-                            <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800">
-                              Чек на проверке
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-slate-400">
-                          {formatDate(ord.created_at)}
-                        </span>
-                      </div>
-
-                      <div className="text-xs text-slate-600">
-                        {Array.isArray(ord.items)
-                          ? ord.items.map((i) => `${i.name} ×${i.quantity}`).join(", ")
-                          : ""}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        <div className="text-xs text-slate-500">
-                          {ord.payment_method}
-                        </div>
-                        <div className="font-extrabold text-sm text-neutral-950">
-                          {formatKZT(ord.total_price)}
-                        </div>
-                      </div>
+                      <OrderSummary ord={ord} />
 
                       {["new","in_progress"].includes(ord.status) &&
                         ["unpaid","failed"].includes(ord.payment_status || "") &&

@@ -79,6 +79,24 @@ exports.start = async (q, legacy) => {
       { label: "public", listed: true },
     ]);
     for (const call of [
+      ...(process.env.AUTH44 === "1"
+        ? [
+            ["cashback_transactions"],
+            ["order_access_grants"],
+            [
+              "rpc/tiyin_buyer44",
+              "POST",
+              {
+                space: "storefront",
+                biz: null,
+                app: null,
+                digest_in: null,
+                operation: "overview",
+                order_key: null,
+              },
+            ],
+          ]
+        : []),
       ["clients"],
       ["clients?id=not.is.null", "PATCH", { bonus_balance: 0 }],
       ["orders"],

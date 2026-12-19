@@ -40,7 +40,7 @@ export function isolatedAuth(
     (app ? "-" + app : "");
   async function run(
     req: Request,
-    op: Operation | "access",
+    op: Operation | "access" | "buyer",
     confirm?: () => Promise<Session>,
     target?: { action: string; id: string },
   ) {
@@ -95,6 +95,34 @@ export function isolatedAuth(
       )
         deny();
     }
+    if (op === "buyer") {
+      if (
+        !preview43 ||
+        scope !== "storefront" ||
+        !target ||
+        !token ||
+        (target.action === "order"
+          ? !uuid.test(target.id)
+          : !["link", "overview"].includes(target.action) || target.id !== "")
+      )
+        return deny();
+      const { data, error } = await db.rpc("tiyin_buyer44", {
+        space: scope,
+        biz,
+        app,
+        digest_in: hash(token),
+        operation: target.action,
+        order_key: target.id || null,
+      });
+      if (error || !data) return deny();
+      const headers = new Headers({ "Cache-Control": "private, no-store" });
+      if (data.state === "reauthenticate")
+        headers.set(
+          "Set-Cookie",
+          cookie + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0",
+        );
+      return { context: data, headers };
+    }
     if (op === "access") {
       if (!preview43 || !target || !uuid.test(target.id) || !token)
         return deny();
@@ -148,6 +176,8 @@ export function isolatedAuth(
     return { context: data, headers };
   }
   return {
+    buyer: (req: Request, action: string, id = "") =>
+      run(req, "buyer", undefined, { action, id }),
     access: async (req: Request, action: string, id: string) =>
       (await run(req, "access", undefined, { action, id })).context,
     issue: (req: Request, confirm: () => Promise<Session>) =>

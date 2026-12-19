@@ -1,3 +1,4 @@
+import { getEffectiveBonusBalance } from "@/lib/cashback";
 import { createHash, randomBytes } from "node:crypto";
 import { isolatedAuth, type Space } from "./session.server";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -157,6 +158,22 @@ export function entries(
         return s;
       });
       return reply({ ok: true }, out.headers);
+    }
+    if (action === "buyer" && process.env.AUTH44 === "1") {
+      if (
+        Object.keys(args).sort().join(",") !==
+        (args.operation === "order" ? "id,operation" : "operation")
+      )
+        return fail();
+      const out = await svc.buyer(req, args.operation, args.id);
+      const wallet = out.context.wallet;
+      if (wallet)
+        wallet.balance = getEffectiveBonusBalance({
+          bonusBalance: wallet.balance,
+          bonusExpiresAt: wallet.expiresAt,
+          expireDays: wallet.expireDays,
+        });
+      return reply(out.context, out.headers);
     }
     if (action === "access") {
       if (Object.keys(args).sort().join(",") !== "action,id") return fail();

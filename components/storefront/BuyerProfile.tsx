@@ -8,13 +8,13 @@ import {
   ShieldCheck,
   MessageCircle,
   LogOut,
-  Gift,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { formatKZT } from "@/lib/format";
 import { Sheet } from "../ui/Sheet";
 import { feedback } from "../ui/interaction";
 import "./buyer.css";
+import {BuyerHeading,BuyerBalance} from "./BuyerSummary";
 
 type Props = {
   buyer: User | null;
@@ -95,10 +95,7 @@ export default function BuyerProfile(p: Props) {
   return (
     <div className="buyer">
       <div className="buyer-heading">
-        <div className="buyer-avatar">
-          {name ? name[0].toUpperCase() : <UserRound size={36} />}
-        </div>
-        <h1>{p.buyer ? name || "Мой профиль" : "Добро пожаловать!"}</h1>
+        <BuyerHeading name={name} signedIn={!!p.buyer} />
         {p.buyer ? (
           <p>{mail}</p>
         ) : (
@@ -118,20 +115,7 @@ export default function BuyerProfile(p: Props) {
           <button onClick={p.retry}>Обновить баланс</button>
         ) : (
           p.enabled && (
-            <button
-              className="buyer-balance"
-              onClick={() => {
-                p.retry();
-                open("Мои бонусы");
-              }}
-            >
-              <span className="flex items-center gap-2">
-                <Gift size={17} /> Мои бонусы{" "}
-                <ChevronRight className="ml-auto" size={17} />
-              </span>
-              <strong>{p.loading ? "…" : formatKZT(p.balance)}</strong>
-              {conditions}
-            </button>
+            <BuyerBalance balance={p.balance} loading={p.loading} onClick={()=>{p.retry();open("Мои бонусы")}}>{conditions}</BuyerBalance>
           )
         ))}
       <section>

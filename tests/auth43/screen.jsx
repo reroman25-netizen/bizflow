@@ -1,3 +1,5 @@
+import { Buyer } from "../auth44/Buyer";
+const demo44 = document.body.dataset.buyer === "yes";
 import { createRoot } from "react-dom/client";
 import { useState, useEffect } from "react";
 import {
@@ -87,8 +89,15 @@ function Home() {
         </section>
       ))}
       <aside>
-        Тестовый стенд · 4.3A
+        Тестовый стенд · {demo44 ? "4.4" : "4.3A"}
         <br />
+        {demo44 && (
+          <>
+            Покупки — demo@example.org. Пустой профиль в кофейне —
+            empty@example.org.
+            <br />
+          </>
+        )}
         Для нового аккаунта введите любое имя из латинских букв и цифр с
         @example.org. Владелец бизнеса — owner@example.org.
       </aside>
@@ -97,6 +106,7 @@ function Home() {
 }
 function Space() {
   const [title, sub, , color, product] = spaces[key];
+  const [again, reauth] = useState(false);
   const [step, set] = useState("loading"),
     [email, E] = useState("demo@example.org"),
     [code, C] = useState(""),
@@ -133,6 +143,7 @@ function Space() {
   };
   const finish = async (state, code) => {
     await api(key, "finish", { state, code });
+    reauth(false);
     T(null);
     C("");
     S(false);
@@ -251,7 +262,10 @@ function Space() {
     </div>
   );
   return (
-    <main style={{ "--brand": color }}>
+    <main
+      className={demo44 && product ? "customer" : ""}
+      style={{ "--brand": color }}
+    >
       <header>
         <a href="/auth43/">
           <ArrowLeft size={18} /> Пространства
@@ -268,6 +282,9 @@ function Space() {
       ) : guest ? (
         product ? (
           <>
+            {again && (
+              <p>Профиль подключён. Войдите повторно для доступа к истории.</p>
+            )}
             <article className="product">
               <Logo id={key} />
               <b>{product}</b>
@@ -291,26 +308,39 @@ function Space() {
         )
       ) : (
         <>
-          <article className="account">
-            <Check color={color} />
-            <h2>Вы вошли</h2>
-            <p>
-              {
-                {
-                  owner: "Владелец тестового бизнеса",
-                  onboarding:
-                    "Аккаунт создан. Чтобы стать владельцем, зарегистрируйте бизнес.",
-                  customer: "Единый профиль покупателя TIYIN App",
-                  pending:
-                    "Регистрация в приложении без привязки к клиентской записи",
-                  registered: "Регистрация подтверждена",
-                }[step]
+          {demo44 && product ? (
+            <Buyer
+              version={step}
+              request={(operation) =>
+                locked(() => api(key, "buyer", { operation }))
               }
-            </p>
-            {step === "onboarding" && (
-              <Button onClick={() => S(true)}>Регистрация бизнеса</Button>
-            )}
-          </article>
+              again={() => {
+                reauth(true);
+                set("guest");
+              }}
+            />
+          ) : (
+            <article className="account">
+              <Check color={color} />
+              <h2>Вы вошли</h2>
+              <p>
+                {
+                  {
+                    owner: "Владелец тестового бизнеса",
+                    onboarding:
+                      "Аккаунт создан. Чтобы стать владельцем, зарегистрируйте бизнес.",
+                    customer: "Единый профиль покупателя TIYIN App",
+                    pending:
+                      "Регистрация в приложении без привязки к клиентской записи",
+                    registered: "Регистрация подтверждена",
+                  }[step]
+                }
+              </p>
+              {step === "onboarding" && (
+                <Button onClick={() => S(true)}>Регистрация бизнеса</Button>
+              )}
+            </article>
+          )}
           {sheet && step === "onboarding" && (
             <Sheet title="Регистрация бизнеса" close={() => S(false)}>
               <div className="store-scroll">
@@ -384,7 +414,11 @@ function Space() {
           {error}
         </>
       )}
-      <aside>Данные синтетические. Заказы, бонусы и платежи недоступны.</aside>
+      <aside>
+        {demo44
+          ? "Тестовые данные · Только просмотр"
+          : "Данные синтетические. Заказы, бонусы и платежи недоступны."}
+      </aside>
     </main>
   );
 }

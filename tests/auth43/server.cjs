@@ -61,10 +61,21 @@ async function main() {
  ${sql("07_boundary")}
  ${sql("05_preview_only")}
  ${sql("08_boundary_test_only")}`);
+  const fixture =
+    process.env.AUTH44 === "1"
+      ? await require("../auth44/fixture.cjs")({ q, auth, sql, a, b, x, y, z })
+      : null;
   const rpc = process.env.PGRST_BIN
     ? await require("../auth43b/rest.cjs").start(q, first.access_token)
     : async (name, args, role = "service_role") => {
-        if (!["tiyin_access", "tiyin_auth43", "tiyin_attempt"].includes(name))
+        if (
+          ![
+            "tiyin_buyer44",
+            "tiyin_access",
+            "tiyin_auth43",
+            "tiyin_attempt",
+          ].includes(name)
+        )
           throw Error();
         const conn = await pool.connect();
         try {
@@ -145,6 +156,9 @@ async function main() {
         "components/ui/system.css",
         "app/auth/identity.css",
         "tests/auth43/style.css",
+        ...(fixture
+          ? ["components/storefront/buyer.css", "tests/auth44/buyer.css"]
+          : []),
       ]
         .map(read)
         .join("\n"),
@@ -152,7 +166,9 @@ async function main() {
   });
   const assets = files();
   const html =
-    '<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TIYIN · Вход</title><link rel=stylesheet href="/auth43/style.css"><body data-google="' +
+    '<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TIYIN · Вход</title><link rel=stylesheet href="/auth43/style.css"><body data-buyer="' +
+    (fixture ? "yes" : "no") +
+    '" data-google="' +
     google +
     '"><div id="root"></div><script src="/auth43/screen.js"></script></body></html>';
   const handler = async (req, res) => {
@@ -211,6 +227,30 @@ async function main() {
   );
   if (process.env.BROWSER43 === "1") {
     try {
+      if (fixture) {
+        await require("../auth44/test.cjs")({
+          q,
+          origin,
+          legacy: first.access_token,
+          fixture,
+          a,
+          b,
+          x,
+          y,
+          z,
+        });
+        await q(sql("13_buyer_stop"));
+        await q(sql("13_buyer_stop"));
+        assert.equal(
+          (
+            await q(
+              "select has_function_privilege('service_role','public.tiyin_buyer44(text,uuid,uuid,text,text,uuid)','execute') allowed",
+            )
+          )[0].allowed,
+          false,
+        );
+        return;
+      }
       if (process.env.BOUNDARY_ONLY !== "1")
         await require("./browser.cjs")(q, origin);
       if (process.env.PGRST_BIN) await require("../auth43b/race.cjs")();
