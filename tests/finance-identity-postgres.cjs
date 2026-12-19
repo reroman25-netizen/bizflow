@@ -292,6 +292,9 @@ END $finance$`,
   const customer=randomUUID();
   await q("insert into auth.users(id) values ($1)",[customer]);
   const buy=(c,who,phone)=>checkout(c,who,null,randomUUID(),false,phone);
+  if (process.env.PWA54_DIAGNOSTIC === "1") {
+    return require("./pwa/checkout-diagnostic.cjs")({ a, u, card, customer, first, q, x, buy });
+  }
   assert.equal((await buy(x,u,"+77000000001")).client_id,card);
   assert.equal((await buy(x,null,"+77000000000")).client_id,null);
   assert.equal((await buy(x,customer,"+77000000000")).client_id,null);
