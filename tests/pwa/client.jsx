@@ -11,13 +11,12 @@ function Client() {
     const refresh = async () => {
       const seq = ++ticket;
       if (document.hidden) {
-        set(null);
         return;
       }
       try {
         const r = await fetch(location.pathname + "/view", {
           cache: "no-store",
-          credentials: "omit",
+          credentials: "same-origin",
         });
         if (!r.ok) throw Error();
         const view = await r.json();
@@ -44,7 +43,13 @@ function Client() {
     };
   }, []);
   return data ? (
-    <Renderer mode="public" view={data} page={page} onPage={select} />
+    <Renderer
+      key={data.scope.app}
+      mode="public"
+      view={data}
+      page={page}
+      onPage={select}
+    />
   ) : (
     <p role="status">{data === null ? "Загрузка…" : "Приложение недоступно"}</p>
   );

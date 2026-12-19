@@ -99,6 +99,11 @@ module.exports = async function (api, business, writeProduct, orders) {
       await page.route("**/*", async (route) => {
         const r = route.request(),
           url = new URL(r.url());
+        if (url.hostname === "fixture.invalid" && url.pathname.endsWith(".webp"))
+          return route.fulfill({
+            path: require.resolve("./pwa/assets/vase.webp"),
+            contentType: "image/webp",
+          });
         if (url.pathname === "/fixture/products")
           return route.fulfill({ json: await writeProduct(r.postDataJSON()) });
         if (url.pathname === "/api/dashboard/apps") {
@@ -220,7 +225,10 @@ module.exports = async function (api, business, writeProduct, orders) {
     await tap(one, "Вернуть");
     await tap(one, "Слайд");
     await sheet.locator(".ta-gallery img").first().click();
-    await one.locator(".ta-slides img").waitFor();
+    await one.waitForFunction(() => {
+      const slide = document.querySelector(".ta-slides img");
+      return slide?.complete && slide.naturalWidth > 0;
+    });
     await tap(one, "Редактировать");
     const grips = sheet.locator(".ta-grip");
     await grips.first().dragTo(grips.nth(1));

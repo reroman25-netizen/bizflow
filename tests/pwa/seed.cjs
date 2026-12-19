@@ -124,7 +124,21 @@ module.exports = async ({ a, query, admin, call }) => {
       ],
       [],
     ],
+    [
+      "bakery",
+      "Tamyr Bakery",
+      "clay",
+      "#984821",
+      "cake",
+      "Свежая выпечка каждое утро.",
+      [picture("cover", "cake", "Выпечка и десерты")],
+      [
+        ["Круассан", 950, "Выпечка", "cake"],
+        ["Хлеб", 850, "Выпечка", "cake"],
+      ],
+    ],
   ];
+  let shared;
   for (const [
     slug,
     name,
@@ -135,7 +149,7 @@ module.exports = async ({ a, query, admin, call }) => {
     blocks,
     list,
   ] of apps) {
-    const shop = !!list.length,
+    const shop = !!list.length && slug !== "salon",
       { id } = await req("create", { name, shop });
     const profile = {
       name,
@@ -166,10 +180,39 @@ module.exports = async ({ a, query, admin, call }) => {
           add(file + ".webp", "products").url,
         ],
       );
+      const extra =
+        slug === "shop" ? "bag-logo" : slug === "coffee" ? "coffee-logo" : null;
+      await query(
+        "update products set description=$2,duration_label=$3,old_price=$4,badges=$5,gallery_urls=$6::jsonb where id=$1",
+        [
+          product.id,
+          {
+            "Флэт уайт":
+              "Двойной эспрессо и молоко с тонкой бархатистой пеной. 200 мл.",
+            Капучино: "Классический кофе с молоком. 250 мл.",
+            "Чизкейк с вишней":
+              "Нежный сливочный сыр, песочная основа и вишнёвый соус.",
+            "Сумка Orbit":
+              "Мягкая сумка для города с широкими ручками. Внутри — карман для мелочей.",
+            "Уход и увлажнение":
+              "Бережное очищение, увлажняющая сыворотка и питательная маска.",
+          }[label] || description,
+          slug === "salon" ? "45 минут" : null,
+          label === "Сумка Orbit" ? 21000 : null,
+          !selected.length ? ["new"] : [],
+          JSON.stringify(
+            !selected.length && extra
+              ? [add(extra + ".webp", "products").url]
+              : [],
+          ),
+        ],
+      );
+      if (label === "Чизкейк с вишней") shared = product.id;
       await query("set role service_role");
       selected.push(product.id);
     }
-    if (shop) await req("arrange", { id, expected: [], selected });
+    if (slug === "bakery") selected.push(shared);
+    if (list.length) await req("arrange", { id, expected: [], selected });
     if (slug === "coffee")
       blocks.push({
         kind: "product",
@@ -177,7 +220,7 @@ module.exports = async ({ a, query, admin, call }) => {
         text: "Хит недели",
       });
     const pages = [{ title: "Главная", blocks }];
-    if (shop)
+    if (list.length)
       pages.push({
         title: "О нас",
         blocks: [
@@ -188,7 +231,14 @@ module.exports = async ({ a, query, admin, call }) => {
           text(profile.phone),
         ],
       });
-    const doc = { version: 1, theme, menu: shop, catalog: shop, accent, pages };
+    const doc = {
+      version: 1,
+      theme,
+      menu: !!list.length,
+      catalog: !!list.length,
+      accent,
+      pages,
+    };
     await req("save", { id, expected: 1, document: doc });
     await req("publish", { id, expected: 2 });
     routes.set(slug, { business: a, app: id, enabled: true });

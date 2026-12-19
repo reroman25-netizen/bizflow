@@ -1,3 +1,4 @@
+import { quote, parseLines } from "./pwaCart";
 import { validateDesign } from "./appDesign.server";
 import type { Asset, Profile, View } from "../components/pwa/Renderer";
 
@@ -7,7 +8,7 @@ export type Binding = { business: string; app: string; enabled: boolean };
 export const snapshotSql = `
 select a.name,a.settings->'profile' profile,a.settings->'shop' shop,d.document,
  coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'price',p.price,
- 'category',p.category,'item_type',p.item_type,'image_url',p.image_url) order by m.position,p.id)
+ 'description',p.description,'old_price',p.old_price,'badges',p.badges,'duration_label',p.duration_label,'gallery_urls',p.gallery_urls,'category',p.category,'item_type',p.item_type,'image_url',p.image_url) order by m.position,p.id)
  from tiyin_apps.placements m join public.products p on p.business_id=m.business_id and p.id=m.product_id
  where m.business_id=a.business_id and m.app_id=a.id and m.published and p.is_available), '[]') products
  from tiyin_apps.apps a join public.businesses b on b.id=a.business_id and b.is_active
@@ -86,7 +87,13 @@ export async function published(
       .map((a) => [a.url, a.id]),
   );
   const visible = r.products
-    .filter((p) => safe(p.name) && Number.isFinite(p.price))
+    .filter(
+      (p) =>
+        safe(p.name) &&
+        Number.isSafeInteger(p.price) &&
+        p.price >= 0 &&
+        p.price <= Number.MAX_SAFE_INTEGER / 10000,
+    )
     .map((p) => {
       const image =
         p.image_url && images.has(p.image_url) ? p.image_url : undefined;
@@ -97,6 +104,29 @@ export async function published(
         category: safe(p.category) ? p.category : null,
         item_type: p.item_type === "service" ? "service" : "product",
         image_url: image,
+        gallery_urls: Array.isArray(p.gallery_urls)
+          ? p.gallery_urls.filter((url) => images.has(url)).slice(0, 20)
+          : [],
+        description:
+          typeof p.description === "string" &&
+          p.description.length <= 5000 &&
+          !/[<>]|(?:javascript|data|vbscript|https?):|\/\//iu.test(
+            p.description.normalize("NFKC"),
+          )
+            ? p.description
+            : undefined,
+        old_price:
+          p.old_price &&
+          Number.isSafeInteger(p.old_price) &&
+          p.old_price > p.price
+            ? p.old_price
+            : undefined,
+        duration_label: safe(p.duration_label) ? p.duration_label : undefined,
+        badges: Array.isArray(p.badges)
+          ? p.badges.filter((k) =>
+              ["hit", "discount", "new", "in_stock"].includes(k),
+            )
+          : [],
       };
     });
   const selected = new Set<string>();
@@ -121,8 +151,11 @@ export async function published(
   const products = visible.filter(
     (p) => ((d.catalog ?? shop) && !d.pages[0].hidden) || selected.has(p.id),
   );
-  for (const p of products) if (p.image_url) used.add(images.get(p.image_url)!);
+  for (const p of products)
+    for (const url of [p.image_url, ...p.gallery_urls])
+      if (url) used.add(images.get(url)!);
   return {
+    scope: { business, app },
     name: r.name,
     profile,
     shop,
@@ -130,4 +163,21 @@ export async function published(
     products,
     assets: [...assets.values()].filter((a) => used.has(a.id)),
   };
+}
+
+export async function checkCart(
+  binding: Binding | undefined,
+  body: unknown,
+  load: (binding: Binding) => Promise<View | null>,
+) {
+  const lines = parseLines(body);
+  if (!lines || !binding?.enabled) return null;
+  const view = await load(binding);
+  if (
+    !view?.shop ||
+    view.scope?.business !== binding.business ||
+    view.scope.app !== binding.app
+  )
+    return null;
+  return quote(lines, view.products);
 }

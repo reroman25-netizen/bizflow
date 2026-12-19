@@ -1,0 +1,263 @@
+.pc-panel .store-gallery {
+  position: relative;
+  background: var(--canvas);
+}
+.pc-panel .store-gallery > div {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+.pc-panel .store-gallery img {
+  flex: 0 0 100%;
+  width: 100%;
+  height: min(84vw, 40svh, 380px);
+  object-fit: contain;
+  scroll-snap-align: start;
+}
+.pc-panel .store-gallery button {
+  position: absolute;
+  top: 50%;
+  translate: 0 -50%;
+  background: #fffc;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  left: 10px;
+}
+.pc-panel .store-gallery button + button {
+  left: auto;
+  right: 10px;
+}
+.pc-panel .store-gallery span {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  translate: -50%;
+  font-size: 12px;
+  background: #0008;
+  color: white;
+  padding: 3px 9px;
+  border-radius: 20px;
+}
+.pw .pw-row {
+  position: relative;
+}
+.pw .pc-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.pw header .pc-cart {
+  position: relative;
+  overflow: visible;
+  background: var(--pw-color);
+  color: var(--pw-on-color);
+}
+.pc-cart span {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  font-size: 11px;
+  line-height: 20px;
+  min-width: 20px;
+  border-radius: 14px;
+  font-weight: 700;
+  color: white;
+  background: #d73742;
+  padding-inline: 4px;
+}
+.pw .pc-search {
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  gap: 8px;
+  height: 46px;
+  background: var(--paper);
+  border-radius: var(--ui-control);
+  color: var(--ink);
+}
+.pc-search input {
+  background: none;
+  flex: 1;
+  font: inherit;
+  color: inherit;
+  border: none;
+  outline: none;
+}
+.pc-search:focus-within {
+  outline: 2px solid var(--pw-color);
+}
+.pc-price {
+  display: grid;
+  text-align: right;
+  gap: 2px;
+}
+.pc-price s {
+  opacity: 0.63;
+  font-size: 12px;
+  font-weight: 500;
+}
+.pc-price em {
+  font-style: normal;
+  font-size: 12px;
+  color: #dc4955;
+}
+.pw .pw-row .pc-badge,
+.pc-meta .pc-badge {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--pw-color) 12%, transparent);
+  font-size: 11px;
+  font-weight: 650;
+}
+.pw .native-dialog,
+.pw .native-panel {
+  color: var(--ink);
+  font: 16px/1.4 var(--ui-font);
+}
+.pw .native-panel {
+  background: var(--paper);
+}
+.pw .native-panel > .dismiss {
+  color: #232631;
+}
+.pw .pc-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 0 18px 16px;
+}
+.pw .pc-panel h2 {
+  padding: 0 45px 0 0;
+  line-height: 1.25;
+  font-size: 22px;
+}
+.pc-panel .store-gallery {
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--mist);
+}
+.pc-panel .store-gallery button {
+  color: #141722;
+}
+.pc-panel .store-gallery > div {
+  scrollbar-width: none;
+}
+.pc-panel .pc-price {
+  display: flex;
+  gap: 10px;
+  font-size: 24px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.pc-panel .pc-price s,
+.pc-panel .pc-price em {
+  font-size: 15px;
+}
+.pc-panel p,
+.pc-meta,
+.pc-line span {
+  font-size: 14px;
+  opacity: 0.82;
+  white-space: pre-line;
+}
+.pc-panel .pc-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 30px 0;
+}
+.pc-step > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pc-step button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--mist);
+  color: var(--ink);
+}
+.pc-step button:nth-child(3) {
+  background: var(--pw-color);
+  color: var(--pw-on-color);
+}
+.pc-step span {
+  font-size: 16px;
+  min-width: 28px;
+  text-align: center;
+  font-weight: 700;
+}
+.pc-step svg {
+  width: 17px;
+  height: 17px;
+}
+.pc-panel button:disabled {
+  opacity: 0.4;
+}
+.pc-panel .pc-main,
+.pc-panel .pc-link,
+.pc-clear,
+.pc-note {
+  display: block;
+  min-height: 48px;
+  border-radius: var(--ui-control);
+  font: 600 15px var(--ui-font);
+  white-space: normal;
+  padding: 10px;
+}
+.pc-panel .pc-main {
+  background: var(--pw-color);
+  color: var(--pw-on-color);
+}
+.pc-panel .pc-link,
+.pc-note {
+  background: var(--mist);
+  color: inherit;
+}
+.pc-line {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--mist);
+  padding-bottom: 15px;
+}
+.pc-line > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1/-1;
+  justify-content: center;
+  color: #d74349;
+}
+.pc-total {
+  display: flex;
+  justify-content: space-between;
+  font-size: 18px;
+}
+.pc-clear {
+  color: #db4652;
+}
+@media (max-width: 390px) {
+  .pc-line .pc-step {
+    grid-column: 1/-1;
+  }
+  .pc-line strong {
+    font-size: 15px;
+  }
+  .pw .pw-row {
+    padding: 11px;
+    gap: 8px;
+  }
+}

@@ -13,12 +13,20 @@ import {
 import { Navigation } from "../ui/Navigation";
 import { Card } from "../ui/Card";
 import { Sheet } from "../ui/Sheet";
-import { formatKZT } from "../../lib/format";
+
 import type { AppDesign } from "../../lib/appDesign.server";
 import "./renderer.css";
+import { Commerce, Labels, Price, useCart } from "./Cart";
+import { ShoppingBag, Search } from "lucide-react";
+import { getProductPhotos } from "../../lib/storeProduct";
 
 export type Asset = { id: string; kind: "image" | "video"; url: string };
-type Product = {
+export type Product = {
+  description?: string | null;
+  duration_label?: string | null;
+  gallery_urls?: string[] | null;
+  old_price?: number | null;
+  badges?: string[] | null;
   id: string;
   name: string;
   category?: string | null;
@@ -40,6 +48,7 @@ export type Profile = Partial<
   >
 >;
 export type View = {
+  scope?: { business: string; app: string };
   name: string;
   profile: Profile;
   design: AppDesign;
@@ -93,6 +102,9 @@ export function Renderer({
   const { name, profile, design: d, products, assets } = view;
   const [filter, setFilter] = useState(""),
     [info, show] = useState(false);
+  const [query, search] = useState(""),
+    [panel, open] = useState("");
+  const basket = useCart(view, mode === "public");
   const pages = d.pages.map((p, i) => ({ ...p, i })).filter((p) => !p.hidden);
   const at =
     mode === "edit"
@@ -113,19 +125,35 @@ export function Renderer({
     ...new Set(products.map((p) => p.category).filter((s): s is string => !!s)),
   ];
   const category = categories.includes(filter) ? filter : "";
+  const term = query.trim().toLocaleLowerCase("ru");
+  const matches = products.filter(
+    (p) =>
+      (!category || p.category === category) &&
+      [p.name, p.category, p.description]
+        .join(" ")
+        .toLocaleLowerCase("ru")
+        .includes(term),
+  );
   const select = (i: number) => {
     setFilter("");
+    search("");
     onPage(i);
     if (mode === "public") window.scrollTo(0, 0);
   };
   const asset = (id?: string) => assets.find((a) => a.id === id);
   const row = (p: Product, caption?: string) => (
     <Card key={p.id} padding="none" className="pw-row">
-      {p.image_url && (
+      <button
+        type="button"
+        className="pc-open"
+        aria-label={p.name}
+        onClick={() => open(p.id)}
+      />
+      {getProductPhotos(p).length > 0 && (
         <div>
           <Media
             asset={assets.find(
-              (a) => a.url === p.image_url && a.kind === "image",
+              (a) => a.url === getProductPhotos(p)[0] && a.kind === "image",
             )}
           />
         </div>
@@ -135,8 +163,9 @@ export function Renderer({
           {caption || p.category || (p.item_type === "service" ? "Услуга" : "")}
         </small>
         <strong>{p.name}</strong>
+        <Labels p={p} />
       </span>
-      <b>{formatKZT(p.price)}</b>
+      <Price product={p} />
     </Card>
   );
   const picture = (id?: string) =>
@@ -162,6 +191,21 @@ export function Renderer({
           <b>{name.slice(0, 1)}</b>
         )}
         <strong>{name}</strong>
+        {view.shop && (
+          <button
+            className="pc-cart"
+            aria-label={"Корзина · " + basket.cart.count}
+            onClick={() => {
+              open("cart");
+              void basket.update();
+            }}
+          >
+            <ShoppingBag size={21} />
+            {basket.cart.items.length > 0 && (
+              <span>{basket.cart.count || "!"}</span>
+            )}
+          </button>
+        )}
         {hasInfo && (
           <button aria-label="О компании" onClick={() => show(true)}>
             <Info size={21} />
@@ -222,6 +266,16 @@ export function Renderer({
         ) : at === 0 && (d.catalog ?? view.shop) ? (
           <section className="ta-assortment pw-list">
             <h2>Каталог</h2>
+            <label className="pc-search">
+              <Search size={19} />
+              <input
+                type="search"
+                aria-label="Поиск в каталоге"
+                placeholder="Поиск по каталогу"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+            </label>
             {categories.length > 1 && (
               <div className="pw-tabs">
                 {["", ...categories].map((c) => (
@@ -235,9 +289,8 @@ export function Renderer({
                 ))}
               </div>
             )}
-            {products
-              .filter((p) => !category || p.category === category)
-              .map((p) => row(p))}
+            {matches.map((p) => row(p))}
+            {!!products.length && !matches.length && <p>Ничего не найдено</p>}
             {!products.length && <p>Пока нет доступных позиций</p>}
           </section>
         ) : (
@@ -271,6 +324,16 @@ export function Renderer({
           }))}
           current={String(at)}
           onSelect={(v) => select(+v)}
+        />
+      )}
+      {panel && (
+        <Commerce
+          key={panel}
+          current={panel}
+          open={open}
+          model={basket}
+          view={view}
+          demo={mode !== "public"}
         />
       )}
       {info && (

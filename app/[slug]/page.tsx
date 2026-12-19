@@ -1,5 +1,8 @@
 "use client";
 
+import { getProductPhotos, BADGE_META, discount } from "@/lib/storeProduct";
+import { totals } from "@/lib/pwaCart";
+import { CartStepper } from "@/components/storefront/CartStepper";
 import { useScreenPosition } from "@/components/ui/Navigation";
 import { flushSync } from "react-dom";
 import { Dock, Gallery, SlideVideo } from "@/components/storefront/Controls";
@@ -30,7 +33,6 @@ import {
   Copy,
   Check,
   ExternalLink,
-  Trash2,
   Instagram,
   Package,
   ChevronLeft,
@@ -148,13 +150,6 @@ const TIME_SLOTS = [
   "20:00",
 ];
 
-const BADGE_META: Record<string, { label: string; className: string }> = {
-  hit: { label: "Хит", className: "bg-amber-500 text-white" },
-  new: { label: "Новинка", className: "bg-indigo-600 text-white" },
-  discount: { label: "Скидка", className: "bg-rose-600 text-white" },
-  in_stock: { label: "В наличии", className: "bg-emerald-50 text-emerald-700" },
-};
-
 function getLocalIsoDate(offsetDays = 0): string {
   const d = new Date();
   d.setDate(d.getDate() + offsetDays);
@@ -229,19 +224,6 @@ function getOrCreateChatSessionId(businessId: string): string {
   return generated;
 }
 
-
-function getProductPhotos(p: Product): string[] {
-  const list: string[] = [];
-  if (p.image_url?.trim()) list.push(p.image_url.trim());
-  if (Array.isArray(p.gallery_urls)) {
-    for (const url of p.gallery_urls) {
-      if (typeof url === "string" && url.trim() && !list.includes(url.trim())) {
-        list.push(url.trim());
-      }
-    }
-  }
-  return list;
-}
 
 function StorefrontSkeleton() {
   return (
@@ -883,8 +865,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
     })
     .filter((x): x is NonNullable<typeof x> => x !== null);
 
-  const cartCount = cartItems.reduce((sum, i) => sum + i.quantity, 0);
-  const cartTotal = cartItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const { count: cartCount, total: cartTotal } = totals(cartItems);
   const deliveryEval = evaluateClientDelivery(business, cartTotal);
   const activeDeliveryFee =
     deliveryMethod === "Доставка курьером" && deliveryEval.enabled
@@ -1350,10 +1331,7 @@ function BusinessStorefront({ slug }: { slug: string }) {
     const qty = cart[product.id] || 0;
     const photos = getProductPhotos(product);
     const mainPhoto = photos[0];
-    const hasDiscount = Boolean(product.old_price && product.old_price > product.price);
-    const discountPct = hasDiscount
-      ? Math.round(((Number(product.old_price) - product.price) / Number(product.old_price)) * 100)
-      : 0;
+    const { hasDiscount, discountPct } = discount(product);
     const rawBadges = Array.isArray(product.badges) ? product.badges : [];
     const topBadges = rawBadges.filter((b) => b !== "in_stock");
     const hasInStockBadge = rawBadges.includes("in_stock");
@@ -2896,32 +2874,13 @@ function BusinessStorefront({ slug }: { slug: string }) {
                               </strong>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              aria-label={"Уменьшить количество · "+i.name} onClick={() => removeFromCart(i.productId)}
-                              className="w-8 h-8 rounded-full bg-[#F1F3F6] flex items-center justify-center text-tiyin-ink tiyin-press"
-                            >
-                              <Minus className="w-3.5 h-3.5" />
-                            </button>
-                            <span className="w-5 text-center text-xs font-extrabold tiyin-price">
-                              {i.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={"Добавить ещё · "+i.name} onClick={() => prodObj && addToCart(prodObj)}
-                              className="w-8 h-8 rounded-full bg-tiyin-blue text-white flex items-center justify-center shadow-sm tiyin-press"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={"Удалить · "+i.name} onClick={() => {feedback("light"); deleteFromCart(i.productId)}}
-                              className="p-1.5 text-slate-400 hover:text-red-600"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                          <CartStepper
+                            name={i.name}
+                            quantity={i.quantity}
+                            minus={() => removeFromCart(i.productId)}
+                            plus={() => prodObj && addToCart(prodObj)}
+                            remove={() => { feedback("light"); deleteFromCart(i.productId); }}
+                          />
                         </div>
                       );
                     })}

@@ -19,17 +19,16 @@ function bundle(entry, platform) {
 }
 const module51 = {};
 new Function("module", bundle("lib/pwa.server.ts", "node")[0].text)(module51);
-const { published } = module51.exports;
+const { published, checkCart } = module51.exports;
 module.exports = async (env) => {
   const { a, query, api } = env,
     { inventory, routes, req } = await require("./seed.cjs")(env);
   const get = (b) => published(b, query, inventory);
   const editor = await editorBundle(a),
     files = bundle("tests/pwa/client.jsx", "browser");
-  editor["/ui.js"] = editor["/ui.js"].replaceAll(
-    "/api/dashboard/apps",
-    "/pwa51/api/dashboard/apps",
-  );
+  editor["/ui.js"] = editor["/ui.js"]
+    .replaceAll("/api/dashboard/apps", "/pwa51/api/dashboard/apps")
+    .replaceAll("/fixture/products", "/pwa51/fixture/products");
   const gate = require("node:crypto").randomUUID();
   const entry = "/pwa51/workspace/" + (process.env.PWA51_ENTRY || gate);
   const index = [...routes.keys()]
@@ -38,9 +37,13 @@ module.exports = async (env) => {
         '<a href="/pwa51/' +
         slug +
         '">' +
-        ["Tamyr Coffee", "Qala Objects", "Aru Studio", "Forma Architecture"][
-          i
-        ] +
+        [
+          "Tamyr Coffee",
+          "Qala Objects",
+          "Aru Studio",
+          "Forma Architecture",
+          "Tamyr Bakery",
+        ][i] +
         "</a>",
     )
     .join("");
@@ -63,7 +66,10 @@ module.exports = async (env) => {
       const owner = (r.headers.cookie || "")
         .split("; ")
         .includes("pwa51=" + gate);
-      if (p === "/pwa51/api/dashboard/apps" && owner) {
+      if (
+        ["/pwa51/api/dashboard/apps", "/pwa51/fixture/products"].includes(p) &&
+        owner
+      ) {
         if (
           r.headers.authorization !== "Bearer one" ||
           !["GET", "POST"].includes(r.method)
@@ -76,6 +82,54 @@ module.exports = async (env) => {
           if (body.length > 80000) return deny();
         }
         if (r.headers["sec-fetch-site"] === "cross-site") return deny();
+        if (p === "/pwa51/fixture/products") {
+          if (r.method !== "POST") return deny();
+          const input = JSON.parse(body);
+          if (input.action !== "update" || input.filters?.business_id !== a)
+            return deny();
+          const v = input.values;
+          if (
+            !v ||
+            !Number.isSafeInteger(v.price) ||
+            v.price < 0 ||
+            typeof v.is_available !== "boolean" ||
+            !v.name?.trim() ||
+            v.name.length > 200 ||
+            !Array.isArray(v.gallery_urls) ||
+            !Array.isArray(v.badges)
+          )
+            return deny();
+          const images = inventory.filter(
+            (x) => x.business === a && x.kind === "image",
+          );
+          if (
+            [v.image_url, ...v.gallery_urls].some(
+              (url) => url && !images.some((f) => f.url === url),
+            )
+          )
+            return deny();
+          const [data] = await query(
+            "update public.products set name=$3,price=$4,is_available=$5,category=$6,description=$7,item_type=$8,duration_label=$9,old_price=$10,badges=$11,image_url=$12,gallery_urls=$13::jsonb where business_id=$1 and id=$2 returning id,business_id,name,price,is_available,category,description,item_type,duration_label,old_price,badges,image_url,gallery_urls",
+            [
+              a,
+              input.filters.id,
+              v.name,
+              v.price,
+              v.is_available,
+              v.category,
+              v.description,
+              v.item_type,
+              v.duration_label,
+              v.old_price,
+              v.badges,
+              v.image_url,
+              JSON.stringify(v.gallery_urls),
+            ],
+          );
+          return data
+            ? send(JSON.stringify({ data }), "application/json")
+            : deny();
+        }
         const response = await api[r.method](
           new Request("http://localhost/api/dashboard/apps" + url.search, {
             method: r.method,
@@ -91,6 +145,27 @@ module.exports = async (env) => {
           );
         }
         return send(await response.text(), "application/json", response.status);
+      }
+      const cartPath = p.match(/^\/pwa51\/([a-z]+)\/cart$/);
+      if (
+        cartPath &&
+        r.method === "POST" &&
+        !url.search &&
+        r.headers["content-type"] === "application/json"
+      ) {
+        let body = "";
+        for await (const chunk of r) {
+          body += chunk;
+          if (body.length > 12000) return deny();
+        }
+        const checked = await checkCart(
+          routes.get(cartPath[1]),
+          JSON.parse(body),
+          get,
+        );
+        return checked
+          ? send(JSON.stringify(checked), "application/json")
+          : deny();
       }
       if (r.method !== "GET" || url.search) return deny();
       if (p === entry) {
@@ -165,7 +240,9 @@ module.exports = async (env) => {
   console.log("PWA51 ready");
   if (port) return new Promise((resolve) => server.once("close", resolve));
   try {
-    await require("./check.cjs")({
+    await require(
+      process.env.CART52 === "1" ? "./cart-check.cjs" : "./check.cjs",
+    )({
       ...env,
       entry,
       inventory,
