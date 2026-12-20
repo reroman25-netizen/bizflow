@@ -35,6 +35,7 @@ module.exports = async (env) => {
       mode: 0o600,
     });
   }
+  if(process.env.PWA10==="1")require("../auth43/server.cjs");
   const get = (b) => published(b, query, inventory);
   const editor = await editorBundle(a),
     files = bundle("tests/pwa/client.jsx", "browser");

@@ -53,7 +53,9 @@ async function main() {
   const first = await auth("verify", { email, token, type: "email" });
   const u = first.user.id,
     v = uuid();
-  await q(`create table businesses(id uuid primary key,owner_id uuid unique,name text,category text,city text,is_active boolean default true);
+  const unified=process.env.PWA10==="1";
+  if(unified) await require("../pwa/unified.cjs")({q,auth,a,x});
+  else await q(`create table businesses(id uuid primary key,owner_id uuid unique,name text,category text,city text,is_active boolean default true);
  create table products(id uuid primary key,business_id uuid);
  create table orders(id uuid primary key,business_id uuid);
  create table clients(id uuid primary key,business_id uuid,user_id uuid,bonus_balance int default 300);
@@ -73,7 +75,7 @@ async function main() {
     for (const [key, { business, app }] of Object.entries(bindings)) {
       assert.equal(business, a);
       assert.match(key, /^(coffee|bakery|shop|info)$/);
-      if (!routes.has(key))
+      if (!unified && !routes.has(key))
         await q(
           "insert into tiyin_apps.apps(id,business_id,name) values($1,$2,$3)",
           [app, business, key],
@@ -82,7 +84,7 @@ async function main() {
     }
   }
   const fixture =
-    process.env.AUTH44 === "1"
+    !unified && process.env.AUTH44 === "1"
       ? await require("../auth44/fixture.cjs")({ q, auth, sql, a, b, x, y, z })
       : null;
   const rpc = process.env.PGRST_BIN
@@ -230,7 +232,11 @@ async function main() {
       }
       if (bindings && prefix === "auth43" && key?.startsWith("pwa-")) {
         const slug = key.slice(4);
-        if (!Object.hasOwn(bindings, slug)) throw Error();
+        if(unified && /^a[0-9a-f]{32}$/.test(slug) && !Object.hasOwn(bindings,slug)){
+ const [row]=await q("select business_id business,id app from tiyin_apps.apps where business_id=$1 and id=$2 and auth_enabled and not legacy",[a,slug.slice(1)]);
+ if(row){bindings[slug]=row;routes.set(key,store(row.business,row.app))}
+}
+if (!Object.hasOwn(bindings, slug)) throw Error();
         if (req.method === "GET" && !action) {
           res.writeHead(303, { Location: "/pwa51/" + slug + url.search });
           return res.end();

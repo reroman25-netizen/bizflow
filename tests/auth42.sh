@@ -30,7 +30,10 @@ auth=$!
 for i in $(seq 1 60); do
  kill -0 "$auth" && kill -0 "$mail" || exit 1
  if curl --noproxy '*' -fs http://127.0.0.1:18995/health >/dev/null; then
- if [ "${1:-}" = auth43 ]; then openssl req -x509 -nodes -newkey rsa:2048 -subj "/CN=localhost" -days 1 -keyout "$d/key" -out "$d/cert" 2>/dev/null; node tests/auth43/server.cjs; else node tests/auth42.cjs; fi
+ if [ "${1:-}" = auth43 ]; then openssl req -x509 -nodes -newkey rsa:2048 -subj "/CN=localhost" -days 1 -keyout "$d/key" -out "$d/cert" 2>/dev/null; if [ "${PWA10:-}" = 1 ]; then
+ export PWA53_BINDINGS="$d/bindings" APPS_TEST_SOCKET="$d" AUTH44=1 PWA51=1
+ node --test tests/apps-server.test.cjs
+ else node tests/auth43/server.cjs; fi; else node tests/auth42.cjs; fi
  exit
  fi
  sleep .2

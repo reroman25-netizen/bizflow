@@ -9,9 +9,10 @@ const read = (f) => readFileSync("supabase/" + f + ".sql", "utf8");
 // Optional second run on a fresh private cluster created by apps-postgres.sh.
 test("Workspace API: owner boundary, migration, drafts, conflicts, publication and disable", async (t) => {
   const socket = process.env.APPS_TEST_SOCKET;
+  const united=process.env.PWA10==='1' && socket && socket===process.env.A42_SOCKET;
   let db;
   if (socket) {
-    assert.match(socket, /^\/tmp\/apps-[a-zA-Z0-9]+$/);
+    assert.match(socket, united ? /^\/tmp\/a42-\w+$/ : /^\/tmp\/apps-[a-zA-Z0-9]+$/);
     const { Client } = require("pg");
     db = new Client({
       host: socket,
@@ -30,15 +31,15 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   const query = async (q, params) => (await db.query(q, params)).rows;
   const [a, b, u, v] = Array.from({ length: 4 }, () => uuid());
   const base = read("schema");
-  await exec(`create role anon; create role authenticated; create role service_role bypassrls;
- create schema auth;create table auth.users(id uuid primary key);
+  await exec(`${united?"":`create role anon; create role authenticated; create role service_role bypassrls;
+ create schema auth;create table auth.users(id uuid primary key);`}
  ${base.slice(0, base.indexOf("alter table public.profiles"))}
  ${require("./apps-orders-fixture.cjs").schema}
  ${require("./apps-management-fixture.cjs").schema}
  alter table public.orders add constraint orders_business_order_key unique(business_id,id);
  alter table public.products add column image_url text,add column item_type text default 'product',add column gallery_urls jsonb,add column badges text[],add column duration_label text,add column old_price integer,add column cashback_percent integer;
  grant select on public.businesses,public.products to service_role;
- insert into auth.users values ('${u}'),('${v}');
+ insert into auth.users(id) values ('${u}'),('${v}');
  insert into public.businesses(id,owner_id,name,slug) values ('${a}','${u}','Atelier','atelier'),('${b}','${v}','Other','other');
  ${require("./apps-management-fixture.cjs").seed(a)}
  insert into public.products(business_id,name,price,category,item_type) values
