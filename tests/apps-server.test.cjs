@@ -205,7 +205,8 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   if (socket && process.env.PWA51 === "1") {
     // Disposable owner adapter for the existing product edit form only.
     await exec("reset role; grant update(name,price,category,description,item_type,is_available,duration_label,old_price,badges,gallery_urls,image_url) on public.products to service_role; set role service_role");
-    return require("./pwa/server.cjs")({a,b,query,admin,api,call});
+    if(united)await exec("reset role; grant insert on products to service_role;set role service_role");
+    return require("./pwa/server.cjs")({a,b,query,admin,api,call,insert:query});
   }
   assert.equal((await call("list", {}, "bad")).status, 401);
   assert.equal((await call("list", {}, "two", a)).status, 403);

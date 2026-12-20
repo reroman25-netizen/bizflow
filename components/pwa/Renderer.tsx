@@ -48,6 +48,7 @@ export type Profile = Partial<
   >
 >;
 export type View = {
+  checkout?: boolean;
   scope?: { business: string; app: string };
   name: string;
   profile: Profile;

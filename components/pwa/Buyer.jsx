@@ -92,7 +92,7 @@ export function Buyer({ request, again, version, expired }) {
           </small>
         </BuyerBalance>
       ) : (
-        <p className="off">Бонусная программа отключена</p>
+        <p className="off">{data.state==="unlinked"?"Заказы доступны. Бонусная карта пока не привязана.":"Бонусная программа отключена"}</p>
       )}
       <h2>
         <ReceiptText size={20} /> Мои заказы

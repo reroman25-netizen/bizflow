@@ -13,7 +13,7 @@ function compile(path, imports = {}) {
   const out = {};
   new Function("exports", "require", js)(
     out,
-    (id) => imports[id] ?? require(id),
+    (id) => id === "./phoneCheckout" ? compile("lib/phoneCheckout.ts") : imports[id] ?? require(id),
   );
   return out;
 }

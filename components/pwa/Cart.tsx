@@ -1,3 +1,4 @@
+import {Checkout} from "./Checkout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Package, ShoppingBag, Trash2 } from "lucide-react";
 import { Sheet } from "../ui/Sheet";
@@ -208,6 +209,7 @@ export function Commerce({
       )
     : [];
   const close = () => open("");
+  const [checkout,begin]=useState(false);
   const basket = current === "cart";
   const title = basket ? "Корзина" : (p?.name ?? "Позиция недоступна");
   const pending = cart.items.find((i) => i.id === current)?.quantity ?? 0;
@@ -218,7 +220,7 @@ export function Commerce({
   return (
     <Sheet title={title} close={close}>
       <div className="pc-panel store-scroll">
-        <h2>{title}</h2>
+        {checkout ? <Checkout app={view.scope?.app} cart={cart} clear={()=>update("clear")} back={()=>{begin(false);if(!cart.items.length)close()}}/>:<><h2>{title}</h2>
         {basket ? (
           <>
             {demo && <p>Демонстрационная корзина</p>}
@@ -282,7 +284,7 @@ export function Commerce({
                       <strong>Итого · {cart.count} шт.</strong>
                       <b>{formatKZT(cart.total)}</b>
                     </div>
-                    <p>Оформление заказа на стенде недоступно</p>
+                    {view.checkout&&!demo?<Button className="pc-main" disabled={busy||cart.items.some(i=>i.price===undefined)} onClick={()=>begin(true)}>Оформить заказ</Button>:<p>Оформление заказа на стенде недоступно</p>}
                     <button
                       className="pc-clear"
                       onClick={() => void update("clear")}
@@ -352,7 +354,7 @@ export function Commerce({
         ) : (
           <p>Товар больше недоступен в этом приложении.</p>
         )}
-      </div>
+      </>} </div>
     </Sheet>
   );
 }

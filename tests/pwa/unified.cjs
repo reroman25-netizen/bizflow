@@ -5,6 +5,7 @@ module.exports=async({q,auth,a,x})=>{
  const ledger=read("secure_bonus_ledger"),identity=read("finance_identity"),wallet=read("storefront_wallet");
  const settlement=identity.split("$ddl$").find(s=>s.startsWith("CREATE OR REPLACE FUNCTION public.settle_order_bonus"));
  await q(`
+ update business_payment_secrets set freedom_secret_key='local-only';
  alter table clients add bonus_balance integer default 0,add bonus_expires_at timestamptz;
  alter table businesses add cashback_expire_days int default 90,add cashback_welcome_bonus int default 0,add invoice_cashback_enabled boolean;
  alter table orders add terms_accepted_at timestamptz,add cashback_refunded_at timestamptz,add cashback_awarded_at timestamptz;
@@ -23,8 +24,8 @@ module.exports=async({q,auth,a,x})=>{
  ${read("apps/04_pwa_checkout")}
  insert into tiyin_apps.services(business_id,app_id,service,enabled,settings)
  select business_id,id,v.k,true,v.cfg from tiyin_apps.apps cross join (values
- ('payments','{"cash":true,"halyk":true,"kaspi":true}'::jsonb),
- ('delivery','{"pickup":true,"courier":true}'::jsonb),('bonuses','{"bonuses":true}'::jsonb))v(k,cfg)
+ ('payments','{"cash":true,"halyk":true,"freedom":true,"kaspi":true}'::jsonb),
+ ('delivery','{"pickup":true,"courier":true,"yandex":true}'::jsonb),('bonuses','{"bonuses":true}'::jsonb))v(k,cfg)
  where not legacy on conflict do nothing;
  `);
  const email='demo@example.org';
