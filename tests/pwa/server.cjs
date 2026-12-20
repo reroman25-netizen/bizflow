@@ -35,9 +35,21 @@ module.exports = async (env) => {
       mode: 0o600,
     });
   }
-  if(process.env.PWA10==="1")require("../auth43/server.cjs");
+  if (process.env.PWA10 === "1") require("../auth43/server.cjs");
   const get = (b) => published(b, query, inventory);
-  const runtime=process.env.PWA10==="1" && require("./runtime.cjs")({a,inventory,routes,accounts,query,get,bundle,published,checkCart});
+  const runtime =
+    process.env.PWA10 === "1" &&
+    require("./runtime.cjs")({
+      a,
+      inventory,
+      routes,
+      accounts,
+      query,
+      get,
+      bundle,
+      published,
+      checkCart,
+    });
   const editor = await editorBundle(a),
     files = bundle("tests/pwa/client.jsx", "browser");
   editor["/ui.js"] = editor["/ui.js"]
@@ -80,19 +92,39 @@ module.exports = async (env) => {
       const owner = (r.headers.cookie || "")
         .split("; ")
         .includes("pwa51=" + gate);
-      if(runtime){
-        await runtime({r,s,p,send,owner,deny});
-        if(s.writableEnded)return;
-        if(owner && p==="/pwa51/dashboard"){
-          return send(editorHTML.replaceAll("/ui.","/pwa51/full.").replace('<div id="root">','<a href="/pwa51/editor">← Редактор</a> <a href="/pwa51/control">Управление заказами</a><div id="root">'))
+      if (runtime) {
+        await runtime({ r, s, p, send, owner, deny });
+        if (s.writableEnded) return;
+        if (owner && p === "/pwa51/dashboard") {
+          return send(
+            editorHTML
+              .replaceAll("/ui.", "/pwa51/full.")
+              .replace(
+                '<div id="root">',
+                '<a href="/pwa51/editor">← Редактор</a> <a href="/pwa51/control">Управление заказами</a><div id="root">',
+              ),
+          );
         }
-        if(owner && /^\/pwa51\/full\.(css|js)$/.test(p)){
-          const rows=await query("select * from orders where business_id=$1 order by created_at desc",[a]);
-          const assets=await editorBundle(a,rows);
-          return send(assets[p.replace("/pwa51/full.","/ui.")].replaceAll("/api/dashboard/apps","/pwa51/api/dashboard/apps").replaceAll("/fixture/products","/pwa51/fixture/products"),p.endsWith(".js")?"text/javascript":"text/css")
+        if (owner && /^\/pwa51\/full\.(css|js)$/.test(p)) {
+          const rows = await query(
+            "select * from orders where business_id=$1 order by created_at desc",
+            [a],
+          );
+          const assets = await editorBundle(a, rows);
+          return send(
+            assets[p.replace("/pwa51/full.", "/ui.")]
+              .replaceAll("/api/dashboard/apps", "/pwa51/api/dashboard/apps")
+              .replaceAll("/fixture/products", "/pwa51/fixture/products"),
+            p.endsWith(".js") ? "text/javascript" : "text/css",
+          );
         }
-        if(owner&&p==="/pwa51/control")return require("./control.cjs")({a,query,send});
-        if(owner&&p==="/pwa51/control.js")return send(fs.readFileSync(__dirname+"/control.js"),"text/javascript");
+        if (owner && p === "/pwa51/control")
+          return require("./control.cjs")({ a, query, send });
+        if (owner && p === "/pwa51/control.js")
+          return send(
+            fs.readFileSync(__dirname + "/control.js"),
+            "text/javascript",
+          );
       }
       if (
         ["/pwa51/api/dashboard/apps", "/pwa51/fixture/products"].includes(p) &&
@@ -113,8 +145,23 @@ module.exports = async (env) => {
         if (p === "/pwa51/fixture/products") {
           if (r.method !== "POST") return deny();
           const input = JSON.parse(body);
-          if(runtime && input.action==="insert" && input.values?.business_id===a && input.values.price>=0 && input.values.name?.trim()){
-            return send(JSON.stringify(await require("../apps-product-fixture.cjs").write((sql,args)=>env.insert(sql,args),a,input)),"application/json")
+          if (
+            runtime &&
+            input.action === "insert" &&
+            input.values?.business_id === a &&
+            input.values.price >= 0 &&
+            input.values.name?.trim()
+          ) {
+            return send(
+              JSON.stringify(
+                await require("../apps-product-fixture.cjs").write(
+                  (sql, args) => env.insert(sql, args),
+                  a,
+                  input,
+                ),
+              ),
+              "application/json",
+            );
           }
           if (input.action !== "update" || input.filters?.business_id !== a)
             return deny();
@@ -216,7 +263,10 @@ module.exports = async (env) => {
             .replaceAll("/ui.", "/pwa51/ui.")
             .replace(
               '<div id="root">',
-              (runtime?'<div style="text-align:center;padding:14px"><a href="/pwa51/dashboard">Кабинет бизнеса</a> · <a href="/pwa51/control">Заказы и ссылки</a></div>':'')+'<a style="display:block;text-align:center;padding:10px;color:#1570db" href="/pwa51/" target="_blank" rel="noopener">Открыть витрины ↗</a><div id="root">',
+              (runtime
+                ? '<div style="text-align:center;padding:14px"><a href="/pwa51/dashboard">Кабинет бизнеса</a> · <a href="/pwa51/control">Заказы и ссылки</a></div>'
+                : "") +
+                '<a style="display:block;text-align:center;padding:10px;color:#1570db" href="/pwa51/" target="_blank" rel="noopener">Открыть витрины ↗</a><div id="root">',
             ),
         );
       if (owner && ["/pwa51/ui.css", "/pwa51/ui.js"].includes(p))
@@ -267,7 +317,7 @@ module.exports = async (env) => {
           return send(
             JSON.stringify({
               ...view,
-              checkout:!!runtime && view.shop,
+              checkout: !!runtime && view.shop,
               account: { key: m[1], google: !!process.env.GOOGLE_TEST_ID },
             }),
             "application/json",
@@ -275,7 +325,15 @@ module.exports = async (env) => {
         return send(JSON.stringify(view), "application/json");
       }
       send(
-        '<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TIYIN APPS</title>'+ (runtime?'<link rel="manifest" href="'+p+'/manifest.webmanifest"><link rel="apple-touch-icon" href="'+p+'/192.png">':'')+'<link rel="stylesheet" href="/pwa51/client.css"><style>body{margin:auto;max-width:620px;background:#f3f4f7;font:16px system-ui}button,select{font:inherit;border:none;background:none;color:inherit;cursor:pointer}body:has(dialog[open]){overflow:hidden}@media(prefers-color-scheme:dark){body{background:#141518;color:white}}</style><div id="root"></div><script src="/pwa51/client.js"></script></html>',
+        '<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>TIYIN APPS</title>' +
+          (runtime
+            ? '<link rel="manifest" href="' +
+              p +
+              '/manifest.webmanifest"><link rel="apple-touch-icon" href="' +
+              p +
+              '/192.png">'
+            : "") +
+          '<link rel="stylesheet" href="/pwa51/client.css"><style>body{margin:auto;max-width:620px;background:#f3f4f7;font:16px system-ui}button,select{font:inherit;border:none;background:none;color:inherit;cursor:pointer}body:has(dialog[open]){overflow:hidden}@media(prefers-color-scheme:dark){body{background:#141518;color:white}}</style><div id="root"></div><script src="/pwa51/client.js"></script></html>',
       );
     } catch (e) {
       console.error(e.message);

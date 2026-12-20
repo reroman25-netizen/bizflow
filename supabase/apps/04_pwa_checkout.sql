@@ -1,6 +1,9 @@
 -- Isolated preview only, after 02_guard, AUTH 4.4 and storefront_wallet.
 begin;
 set local lock_timeout='3s';
+create table tiyin_apps.purchase_gate(enabled boolean primary key check(enabled));
+alter table tiyin_apps.purchase_gate enable row level security;
+revoke all on tiyin_apps.purchase_gate from public,anon,authenticated,service_role;
 alter table tiyin_apps.checkout_scopes add column actor uuid references auth.users(id),
  add column loyalty boolean not null default false;
 revoke insert on tiyin_apps.checkout_scopes from service_role;
@@ -17,10 +20,15 @@ begin
  encode(sha256(convert_to(prosrc,'UTF8')),'hex')='83641c11e9968e371fe51b79a01c2f55d391fe1f20dc625c1e58d47a4110a1a0';
  src:=replace(src,'  IF p_order->>''wallet_scope'' = ''buyer-v1'' THEN',$new$
   IF EXISTS (select from tiyin_apps.checkout_scopes s where s.business_id=p_business and s.session_hash=p_session and s.channel='pwa') THEN
+    perform 1 from tiyin_apps.purchase_gate where enabled for share;
+    if not found then raise exception 'Disabled'; end if;
     IF NOT EXISTS (select from tiyin_apps.checkout_scopes s
       join tiyin_apps.apps a on a.business_id=s.business_id and a.id=s.app_id
       where s.business_id=p_business and s.session_hash=p_session and s.channel='pwa'
       and s.actor is not distinct from p_buyer and a.auth_enabled and not a.legacy
+      and (not s.loyalty or (draft.client_id is not null and exists(
+       select from tiyin_apps.services svc where svc.business_id=p_business and svc.app_id=a.id
+       and svc.service='bonuses' and svc.enabled and svc.settings @> '{"bonuses":true}')))
       and (s.loyalty or not (p_order ? 'checkout_use_bonus'))
       and (case when p_buyer is null then draft.client_id is null else exists(
         select from tiyin_apps.registrations r where r.app_id=s.app_id and r.business_id=p_business

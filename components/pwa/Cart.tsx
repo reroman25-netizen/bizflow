@@ -1,4 +1,4 @@
-import {Checkout} from "./Checkout";
+import { Checkout } from "./Checkout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Package, ShoppingBag, Trash2 } from "lucide-react";
 import { Sheet } from "../ui/Sheet";
@@ -209,7 +209,46 @@ export function Commerce({
       )
     : [];
   const close = () => open("");
-  const [checkout,begin]=useState(false);
+  const [checkout, begin] = useState(false);
+  const [last, showLast] = useState("");
+  const [notice, receipt] = useState("");
+  useEffect(() => {
+    if (!view.checkout || !view.scope || demo) return;
+    const key = "tiyin:intent:" + view.scope.app;
+    try {
+      showLast(localStorage.getItem(key + ":last") || "");
+    } catch {}
+  }, [view.checkout, view.scope?.app, demo, checkout]);
+  async function checkLast() {
+    try {
+      const r = await fetch(location.pathname + "/checkout", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "content-type": "application/json", "x-tiyin-csrf": "1" },
+        body: JSON.stringify({ action: "status", id: last }),
+      });
+      const data = (await r.json()).receipt;
+      if (!data) throw Error();
+      receipt(
+        data.order_code +
+          " · " +
+          formatKZT(data.total_price) +
+          " · " +
+          (
+            {
+              new: "Принят",
+              in_progress: "В работе",
+              done: "Выполнен",
+              cancelled: "Отменён",
+            } as Record<string, string>
+          )[data.status] +
+          " · " +
+          (data.payment_status === "paid" ? "Оплачен на стенде" : "Не оплачен"),
+      );
+    } catch {
+      receipt("Нет доступа к заказу в этой сессии.");
+    }
+  }
   const basket = current === "cart";
   const title = basket ? "Корзина" : (p?.name ?? "Позиция недоступна");
   const pending = cart.items.find((i) => i.id === current)?.quantity ?? 0;
@@ -220,141 +259,174 @@ export function Commerce({
   return (
     <Sheet title={title} close={close}>
       <div className="pc-panel store-scroll">
-        {checkout ? <Checkout app={view.scope?.app} cart={cart} clear={()=>update("clear")} back={()=>{begin(false);if(!cart.items.length)close()}}/>:<><h2>{title}</h2>
-        {basket ? (
+        {checkout ? (
+          <Checkout
+            app={view.scope?.app}
+            cart={cart}
+            clear={() => update("clear")}
+            back={() => {
+              begin(false);
+              if (!cart.items.length) close();
+            }}
+          />
+        ) : (
           <>
-            {demo && <p>Демонстрационная корзина</p>}
-            {busy && <small role="status">Проверяем цены…</small>}
-            {error ? (
+            <h2>{title}</h2>
+            {basket ? (
               <>
-                <p role="alert">{error}</p>
-                <Button className="pc-main" onClick={() => void update()}>
-                  Проверить снова
-                </Button>
-              </>
-            ) : (
-              <>
-                {message && (
-                  <button className="pc-note" onClick={model.clearNotice}>
-                    {message}
-                  </button>
-                )}
-                {!cart.items.length && !busy && (
-                  <p className="pc-empty">
-                    <ShoppingBag />В корзине пока пусто
-                  </p>
-                )}
-                {cart.items.map(({ id, name, price, quantity }) => (
-                  <section key={id} className="pc-line">
-                    {price === undefined ? (
+                {last && <button onClick={checkLast}>Последний заказ</button>}
+                {notice && <p role="status">{notice}</p>}
+                {demo && <p>Демонстрационная корзина</p>}
+                {busy && <small role="status">Проверяем цены…</small>}
+                {error ? (
+                  <>
+                    <p role="alert">{error}</p>
+                    <Button className="pc-main" onClick={() => void update()}>
+                      Проверить снова
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    {message && (
+                      <button className="pc-note" onClick={model.clearNotice}>
+                        {message}
+                      </button>
+                    )}
+                    {!cart.items.length && !busy && (
+                      <p className="pc-empty">
+                        <ShoppingBag />В корзине пока пусто
+                      </p>
+                    )}
+                    {cart.items.map(({ id, name, price, quantity }) => (
+                      <section key={id} className="pc-line">
+                        {price === undefined ? (
+                          <>
+                            <strong>Позиция недоступна · {quantity} шт.</strong>
+                            <span>Не входит в сумму</span>
+                            <button
+                              aria-label="Удалить недоступную позицию"
+                              onClick={() => void update({ id, delta: 0 })}
+                            >
+                              <Trash2 size={18} /> Удалить
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <strong>{name}</strong>
+                            <b>{formatKZT(price * quantity)}</b>
+                            <span>
+                              {formatKZT(price)} × {quantity}
+                            </span>
+                            <div className="pc-step">
+                              <CartStepper
+                                name={name!}
+                                quantity={quantity}
+                                minus={() => void update({ id, delta: -1 })}
+                                plus={() => void update({ id, delta: 1 })}
+                                limit={quantity >= maxQuantity}
+                                remove={() => void update({ id, delta: 0 })}
+                              />
+                            </div>
+                          </>
+                        )}
+                      </section>
+                    ))}
+                    {!!cart.items.length && (
                       <>
-                        <strong>Позиция недоступна · {quantity} шт.</strong>
-                        <span>Не входит в сумму</span>
+                        <div className="pc-total">
+                          <strong>Итого · {cart.count} шт.</strong>
+                          <b>{formatKZT(cart.total)}</b>
+                        </div>
+                        {view.checkout && !demo ? (
+                          <Button
+                            className="pc-main"
+                            disabled={
+                              busy ||
+                              cart.items.some((i) => i.price === undefined)
+                            }
+                            onClick={() => begin(true)}
+                          >
+                            Оформить заказ
+                          </Button>
+                        ) : (
+                          <p>Оформление заказа на стенде недоступно</p>
+                        )}
                         <button
-                          aria-label="Удалить недоступную позицию"
-                          onClick={() => void update({ id, delta: 0 })}
+                          className="pc-clear"
+                          onClick={() => void update("clear")}
                         >
-                          <Trash2 size={18} /> Удалить
+                          Очистить корзину
                         </button>
                       </>
-                    ) : (
-                      <>
-                        <strong>{name}</strong>
-                        <b>{formatKZT(price * quantity)}</b>
-                        <span>
-                          {formatKZT(price)} × {quantity}
-                        </span>
-                        <div className="pc-step">
-                          <CartStepper
-                            name={name!}
-                            quantity={quantity}
-                            minus={() => void update({ id, delta: -1 })}
-                            plus={() => void update({ id, delta: 1 })}
-                            limit={quantity >= maxQuantity}
-                            remove={() => void update({ id, delta: 0 })}
-                          />
-                        </div>
-                      </>
                     )}
-                  </section>
-                ))}
-                {!!cart.items.length && (
+                  </>
+                )}
+                <Button className="pc-main" onClick={close}>
+                  Вернуться в каталог
+                </Button>
+              </>
+            ) : p ? (
+              <>
+                {photos.length ? (
+                  <div
+                    onErrorCapture={(e) => {
+                      if (e.target instanceof HTMLImageElement) {
+                        const url = e.target.getAttribute("src");
+                        if (url) hide((v) => [...v, url]);
+                      }
+                    }}
+                  >
+                    <Gallery
+                      key={photos.join()}
+                      photos={photos}
+                      name={p.name}
+                    />
+                  </div>
+                ) : (
+                  <Package size={42} />
+                )}
+                <div className="pc-meta">
+                  {[p.category, p.duration_label].filter(Boolean).join(" · ")}{" "}
+                  <Labels p={p} />
+                </div>
+                <Price product={p} />
+                {p.description && <p>{p.description}</p>}
+                {view.shop && (
                   <>
-                    <div className="pc-total">
-                      <strong>Итого · {cart.count} шт.</strong>
-                      <b>{formatKZT(cart.total)}</b>
+                    <div className="pc-step">
+                      <CartStepper
+                        name={p.name}
+                        quantity={qty}
+                        minimum={qty === 1}
+                        limit={qty + pending >= maxQuantity}
+                        minus={() => choose((q) => q - 1)}
+                        plus={() => choose((q) => q + 1)}
+                      />
                     </div>
-                    {view.checkout&&!demo?<Button className="pc-main" disabled={busy||cart.items.some(i=>i.price===undefined)} onClick={()=>begin(true)}>Оформить заказ</Button>:<p>Оформление заказа на стенде недоступно</p>}
-                    <button
-                      className="pc-clear"
-                      onClick={() => void update("clear")}
+                    <Button
+                      className="pc-main"
+                      disabled={pending + qty > maxQuantity || busy}
+                      onClick={() => {
+                        open("cart");
+                        void update({ id: p.id, delta: qty, seen: p.price });
+                      }}
                     >
-                      Очистить корзину
-                    </button>
+                      В корзину · {formatKZT(p.price * qty)}
+                    </Button>
+                    {!!cart.items.length && (
+                      <Button className="pc-link" onClick={jump}>
+                        Перейти в корзину
+                      </Button>
+                    )}
                   </>
                 )}
               </>
-            )}
-            <Button className="pc-main" onClick={close}>
-              Вернуться в каталог
-            </Button>
-          </>
-        ) : p ? (
-          <>
-            {photos.length ? (
-              <div
-                onErrorCapture={(e) => {
-                  if (e.target instanceof HTMLImageElement) {
-                    const url = e.target.getAttribute("src");
-                    if (url) hide((v) => [...v, url]);
-                  }
-                }}
-              >
-                <Gallery key={photos.join()} photos={photos} name={p.name} />
-              </div>
             ) : (
-              <Package size={42} />
-            )}
-            <div className="pc-meta">
-              {[p.category, p.duration_label].filter(Boolean).join(" · ")}{" "}
-              <Labels p={p} />
-            </div>
-            <Price product={p} />
-            {p.description && <p>{p.description}</p>}
-            {view.shop && (
-              <>
-                <div className="pc-step">
-                  <CartStepper
-                    name={p.name}
-                    quantity={qty}
-                    minimum={qty === 1}
-                    limit={qty + pending >= maxQuantity}
-                    minus={() => choose((q) => q - 1)}
-                    plus={() => choose((q) => q + 1)}
-                  />
-                </div>
-                <Button
-                  className="pc-main"
-                  disabled={pending + qty > maxQuantity || busy}
-                  onClick={() => {
-                    open("cart");
-                    void update({ id: p.id, delta: qty, seen: p.price });
-                  }}
-                >
-                  В корзину · {formatKZT(p.price * qty)}
-                </Button>
-                {!!cart.items.length && (
-                  <Button className="pc-link" onClick={jump}>
-                    Перейти в корзину
-                  </Button>
-                )}
-              </>
+              <p>Товар больше недоступен в этом приложении.</p>
             )}
           </>
-        ) : (
-          <p>Товар больше недоступен в этом приложении.</p>
-        )}
-      </>} </div>
+        )}{" "}
+      </div>
     </Sheet>
   );
 }

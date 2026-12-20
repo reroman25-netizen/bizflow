@@ -156,6 +156,7 @@ function detectDeviceLabel(): string {
 }
 
 export interface BusinessPreviewData {
+  isolatedOrder?: (id: string, action: string) => Promise<boolean>;
   business: Business | null;
   orders: Order[];
   clients: ClientRecord[];
@@ -1526,6 +1527,13 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   };
 
   const updateOrderStatus = async (orderId: string, status: OrderStatus) => {
+    if (preview?.isolatedOrder) {
+      const action = { new: "", in_progress: "accept", cancelled: "cancel", done: "done" }[status];
+      if (action && await preview.isolatedOrder(orderId, action)) {
+        setOrders(rows => rows.map(o => o.id === orderId ? { ...o, status } : o));
+      } else showNotice("Переход недоступен. Проверьте оплату и статус заказа.");
+      return;
+    }
     if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
     const supabase = getSupabaseClient();
     const { error } = await supabase
@@ -1555,6 +1563,12 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     orderId: string,
     paymentStatus: PaymentStatus
   ) => {
+    if (preview?.isolatedOrder) {
+      if (paymentStatus === "paid" && await preview.isolatedOrder(orderId, "paid")) {
+        setOrders(rows => rows.map(o => o.id === orderId ? { ...o, payment_status: paymentStatus } : o));
+      } else showNotice("Проверьте состояние тестового заказа.");
+      return;
+    }
     if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
     const supabase = getSupabaseClient();
     const { error } = await supabase
@@ -2392,6 +2406,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
       showNotice("Демонстрационный режим · данные не отправлены");
     } : undefined} onClickCapture={preview ? event => {
       const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
+      if (preview?.isolatedOrder && link?.origin === location.origin && link.pathname.startsWith("/pwa51/")) return;
       if (link && !link.pathname.startsWith("/design-system/business-preview")) {
         event.preventDefault();
         event.stopPropagation();
@@ -3257,6 +3272,9 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                               <div className="text-lg font-extrabold text-neutral-950">
                                 {formatKZT(ord.total_price)}
                               </div>
+                              {preview?.isolatedOrder && ord.payment_status === "unpaid" && ord.status !== "cancelled" && (
+                                <button onClick={() => updateOrderPaymentStatus(ord.id, "paid")}>Тест оплаты</button>
+                              )}
                               <select
                                 value={ord.status}
                                 onChange={(e) =>

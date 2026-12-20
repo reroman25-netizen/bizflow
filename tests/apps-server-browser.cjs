@@ -11,7 +11,7 @@ async function bundle(business, orders) {
  import {createRoot} from 'react-dom/client'
  import './components/ui/system.css'
  import Dashboard from './app/dashboard/Dashboard'
- const preview={business:{id:"${business}",owner_id:"demo",name:"Atelier",slug:"atelier",city:"Алматы",is_active:true,plan_tier:"pro",paid_until:"2099-01-01",category:"Керамика"},traffic:{links:[],totalVisits:0,directCount:0,qrCount:0,customCounts:{}},orders:${JSON.stringify(orders)},products:[],clients:[]}
+ const preview={${process.env.PWA10==="1"?`isolatedOrder:async(id,action)=>fetch("/pwa51/manage",{method:"POST",headers:{"content-type":"application/json","x-tiyin-csrf":"1"},body:JSON.stringify({id,action})}).then(r=>r.ok,()=>false),`:""}business:{id:"${business}",owner_id:"demo",name:"Atelier",slug:"atelier",city:"Алматы",is_active:true,plan_tier:"pro",paid_until:"2099-01-01",category:"Керамика"},traffic:{links:[],totalVisits:0,directCount:0,qrCount:0,customCounts:{}},orders:${JSON.stringify(orders)},products:[],clients:[]}
  createRoot(document.getElementById('root')).render(<Dashboard preview={preview}/>)
  `
         : `

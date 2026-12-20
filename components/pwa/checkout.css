@@ -1,6 +1,30 @@
-.pc-check{display:grid;gap:15px;padding-bottom:max(24px,env(safe-area-inset-bottom))}
-.pc-check label{font-size:14px;font-weight:500}
-.pc-check input:not([type=checkbox]),.pc-check select{display:block;width:100%;padding:13px 12px;border:1px solid #818a942f;background:var(--mist);color:var(--ink);border-radius:14px;font:16px system-ui;margin-top:4px}
-.pc-check strong{font-size:21px}
-.pc-check [role=alert]{color:#e25932}
-.pc-check button{min-height:44px}
+.pc-check {
+  display: grid;
+  gap: 15px;
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
+.pc-check label {
+  font-size: 14px;
+  font-weight: 500;
+}
+.pc-check input:not([type="checkbox"]),
+.pc-check select {
+  display: block;
+  width: 100%;
+  padding: 13px 12px;
+  border: 1px solid #818a942f;
+  background: var(--mist);
+  color: var(--ink);
+  border-radius: 14px;
+  font: 16px system-ui;
+  margin-top: 4px;
+}
+.pc-check strong {
+  font-size: 21px;
+}
+.pc-check [role="alert"] {
+  color: #e25932;
+}
+.pc-check button {
+  min-height: 44px;
+}

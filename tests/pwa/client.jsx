@@ -3,8 +3,10 @@ import { useState, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "../../components/ui/system.css";
 import { Renderer } from "../../components/pwa/Renderer";
-if(document.querySelector('link[rel=manifest]') && navigator.serviceWorker)
- navigator.serviceWorker.register(location.pathname+"/sw.js",{scope:location.pathname}).catch(()=>{});
+if (document.querySelector("link[rel=manifest]") && navigator.serviceWorker)
+  navigator.serviceWorker
+    .register(location.pathname + "/sw.js", { scope: location.pathname })
+    .catch(() => {});
 function Client() {
   const [data, set] = useState(null),
     [page, select] = useState(0);
@@ -29,7 +31,8 @@ function Client() {
           old = key;
           select(0);
         }
-        document.title=view.name;set(view);
+        document.title = view.name;
+        set(view);
       } catch {
         if (seq === ticket) set(false);
       }

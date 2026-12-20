@@ -268,7 +268,10 @@ export function AppManagement({ business, id, section, done, lock }: Props) {
   return (
     <div className="am-settings">
       <div className="am-scope">
-        {typeof window!=="undefined" && location.pathname.startsWith("/pwa51/")?"Тестовый режим · Настройки применяются к этому приложению.":"Настройки этого приложения вступят в силу после подключения нового движка."}
+        {typeof window !== "undefined" &&
+        location.pathname.startsWith("/pwa51/")
+          ? "Тестовый режим · Настройки применяются к этому приложению."
+          : "Настройки этого приложения вступят в силу после подключения нового движка."}
       </div>
       <fieldset disabled={busy}>
         {section === "payments" && (

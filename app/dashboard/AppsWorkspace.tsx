@@ -392,8 +392,11 @@ export function AppsWorkspace({
   library: LibraryContext;
   back: () => void;
 }) {
-  const previewHost = typeof window!=="undefined" && location.pathname.startsWith("/pwa51/");
-  const link=previewHost?location.origin+"/pwa51/a"+m.scope.app_id.replaceAll("-",""):"";
+  const previewHost =
+    typeof window !== "undefined" && location.pathname.startsWith("/pwa51/");
+  const link = previewHost
+    ? location.origin + "/pwa51/a" + m.scope.app_id.replaceAll("-", "")
+    : "";
   const { current: x, route, go, update } = m,
     d = x.draft;
   const [panel, open] = useState(""),
@@ -798,7 +801,9 @@ export function AppsWorkspace({
                 title={title}
                 icon={<Icon />}
                 description={
-                  pending[title] && !(link && title==="Ссылки и QR") ? "Ожидает подключения" : description
+                  pending[title] && !(link && title === "Ссылки и QR")
+                    ? "Ожидает подключения"
+                    : description
                 }
                 onClick={() => {
                   notify("");
@@ -1241,11 +1246,33 @@ export function AppsWorkspace({
               panel !== "Информация о приложении" && (
                 <p>Настройки доступны в серверном кабинете приложения.</p>
               )}
-            {link && panel==="Ссылки и QR" ? <Card>{x.live?<div style={{textAlign:"center",overflowWrap:"anywhere"}}><QRCodeSVG value={link} marginSize={4} size={200}/><p><a href={link} target="_blank" rel="noopener">{link}</a></p><button onClick={()=>navigator.clipboard.writeText(link)}>Скопировать ссылку</button></div>:<p>Сначала опубликуйте приложение.</p>}</Card>:pending[panel] && (
+            {link && panel === "Ссылки и QR" ? (
               <Card>
-                <strong>Ожидает подключения</strong>
-                <p>{pending[panel]}</p>
+                {x.live ? (
+                  <div
+                    style={{ textAlign: "center", overflowWrap: "anywhere" }}
+                  >
+                    <QRCodeSVG value={link} marginSize={4} size={200} />
+                    <p>
+                      <a href={link} target="_blank" rel="noopener">
+                        {link}
+                      </a>
+                    </p>
+                    <button onClick={() => navigator.clipboard.writeText(link)}>
+                      Скопировать ссылку
+                    </button>
+                  </div>
+                ) : (
+                  <p>Сначала опубликуйте приложение.</p>
+                )}
               </Card>
+            ) : (
+              pending[panel] && (
+                <Card>
+                  <strong>Ожидает подключения</strong>
+                  <p>{pending[panel]}</p>
+                </Card>
+              )
             )}
           </div>
         </Sheet>

@@ -92,7 +92,11 @@ export function Buyer({ request, again, version, expired }) {
           </small>
         </BuyerBalance>
       ) : (
-        <p className="off">{data.state==="unlinked"?"Заказы доступны. Бонусная карта пока не привязана.":"Бонусная программа отключена"}</p>
+        <p className="off">
+          {data.state === "unlinked"
+            ? "Заказы доступны. Бонусная карта пока не привязана."
+            : "Бонусная программа отключена"}
+        </p>
       )}
       <h2>
         <ReceiptText size={20} /> Мои заказы
@@ -117,8 +121,9 @@ export function Buyer({ request, again, version, expired }) {
             {ord.delivery_fee > 0 && " · " + formatKZT(ord.delivery_fee)}
           </small>
           <small>
-            Начислено {formatKZT(ord.bonus_earned)} · Списано{" "}
-            {formatKZT(ord.bonus_spent)}
+            {ord.payment_status === "paid" ? "Начислено" : "Начислено"}{" "}
+            {formatKZT(ord.payment_status === "paid" ? ord.bonus_earned : 0)} ·
+            Списано {formatKZT(ord.bonus_spent)}
           </small>
         </article>
       ))}
