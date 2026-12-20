@@ -163,7 +163,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   ).outputText;
   const api = {};
   new Function("exports", "require", code)(api, (n) =>
-    n === "@/lib/supabaseAdmin"
+    n === "@/lib/appMedia.server" ? require("../lib/appMedia.server.ts") : n === "@/lib/supabaseAdmin"
       ? { getSupabaseAdmin: () => admin }
       : require("../lib/appDesign.server.ts"),
   );

@@ -21,6 +21,7 @@ export function isolatedAuth(
   origin: string,
   space: Space | { scope: "os"; businessId: null },
   preview43 = false,
+  storefrontHost = false,
 ) {
   const scope = space.scope;
   const biz = scope === "consumer" ? null : space.businessId;
@@ -45,8 +46,13 @@ export function isolatedAuth(
     target?: { action: string; id: string },
   ) {
     if (
-      process.env.NODE_ENV !== "test" ||
-      process.env.TIYIN_AUTH42 !== "isolated" ||
+      (storefrontHost
+        ? !preview43 ||
+          scope !== "storefront" ||
+          process.env.TIYIN_APPS_ORIGIN !== origin ||
+          process.env.TIYIN_APPS_AUTH !== "1"
+        : process.env.NODE_ENV !== "test" ||
+          process.env.TIYIN_AUTH42 !== "isolated") ||
       new URL(req.url).origin !== origin ||
       req.headers.has("authorization")
     )

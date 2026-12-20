@@ -7,7 +7,6 @@ import "../storefront/buyer.css";
 import "./account-history.css";
 import "./account.css";
 
-// Only the disposable Renderer host supplies this slot.
 export function Account({ config, app }) {
   const [callback] = useState(() => new URLSearchParams(location.search));
   const [open, show] = useState(callback.has("code") || callback.has("error"));
@@ -26,7 +25,7 @@ export function Account({ config, app }) {
 }
 function Profile({ config, app, callback }) {
   const [status, set] = useState("loading"),
-    [email, address] = useState("demo@example.org"),
+    [email, address] = useState(config.endpoint ? "" : "demo@example.org"),
     [challenge, ticket] = useState(null),
     [code, pin] = useState(""),
     [message, note] = useState(""),
@@ -34,17 +33,22 @@ function Profile({ config, app, callback }) {
     [expired, expire] = useState(false);
   const channel = useRef(null);
   const api = async (action, data = {}) => {
-    const r = await fetch("/auth43/pwa-" + config.key + "/" + action, {
-      method: "POST",
-      cache: "no-store",
-      redirect: "error",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Tiyin-CSRF": "1",
-        "X-PWA-App": app,
+    const r = await fetch(
+      config.endpoint
+        ? config.endpoint + "/" + action
+        : "/auth43/pwa-" + config.key + "/" + action,
+      {
+        method: "POST",
+        cache: "no-store",
+        redirect: "error",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Tiyin-CSRF": "1",
+          "X-PWA-App": app,
+        },
+        body: JSON.stringify(data),
       },
-      body: JSON.stringify(data),
-    });
+    );
     if (!r.ok) throw Error();
     return r.json();
   };
@@ -84,7 +88,15 @@ function Profile({ config, app, callback }) {
     }
   }
   async function finish(state, value) {
-    await api("finish", { state, code: value });
+    try {
+      await api("finish", { state, code: value });
+    } catch (e) {
+      if (config.endpoint) {
+        ticket(null);
+        pin("");
+      }
+      throw e;
+    }
     ticket(null);
     pin("");
     await check();
@@ -203,9 +215,14 @@ function Profile({ config, app, callback }) {
                 <p role="alert">Срок действия кода истёк.</p>
               ) : (
                 <>
-                  <button type="button" onClick={() => pin(challenge.testCode)}>
-                    Тестовая почта · {challenge.testCode}
-                  </button>
+                  {!config.endpoint && challenge.testCode && (
+                    <button
+                      type="button"
+                      onClick={() => pin(challenge.testCode)}
+                    >
+                      Тестовая почта · {challenge.testCode}
+                    </button>
+                  )}
                   <Button className="ui-primary" loading={busy}>
                     Подтвердить
                   </Button>
@@ -247,14 +264,21 @@ function Profile({ config, app, callback }) {
                   }, "Google недоступен.")
                 }
               >
-                Войти через Google{!config.google && " · недоступно на стенде"}
+                Войти через Google
+                {!config.google &&
+                  !config.endpoint &&
+                  " · недоступно на стенде"}
               </Button>
             </>
           )}
         </form>
       )}
       {message && <p role="status">{message}</p>}
-      <small>Тестовый стенд · Только @example.org · Данные синтетические</small>
+      {!config.endpoint && (
+        <small>
+          Тестовый стенд · Только @example.org · Данные синтетические
+        </small>
+      )}
     </div>
   );
 }

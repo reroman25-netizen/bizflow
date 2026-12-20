@@ -5,6 +5,7 @@ import "./checkout.css";
 const lock = (key, fn) =>
   navigator.locks ? navigator.locks.request(key, fn) : fn();
 export function Checkout({ app, cart, clear, back }) {
+  const fixture = location.pathname.startsWith("/pwa51/");
   const key = "tiyin:intent:" + app;
   const [quote, set] = useState(null),
     [busy, wait] = useState(false),
@@ -111,13 +112,14 @@ export function Checkout({ app, cart, clear, back }) {
         <h2>{formatKZT(receipt.total_price)}</h2>
         <p>
           {receipt.payment_status === "paid"
-            ? "Оплачен на стенде"
+            ? "Оплачен"
             : receipt.payment_status === "pending_review"
               ? "Чек на проверке"
               : "Не оплачен"}{" "}
-          · Тестовый заказ
+          {fixture && "· Тестовый заказ"}
         </p>
-        {receipt.payment_method === "Kaspi Pay" &&
+        {fixture &&
+          receipt.payment_method === "Kaspi Pay" &&
           receipt.payment_status === "unpaid" && (
             <Button
               loading={busy}
@@ -151,7 +153,9 @@ export function Checkout({ app, cart, clear, back }) {
       }}
     >
       <h2>Оформление заказа</h2>
-      <small>Тестовый стенд · Без реальных платежей и доставки</small>
+      {fixture && (
+        <small>Тестовый стенд · Без реальных платежей и доставки</small>
+      )}
       {quote && (
         <>
           <label>

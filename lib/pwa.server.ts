@@ -14,7 +14,7 @@ select a.name,a.settings->'profile' profile,a.settings->'shop' shop,d.document,
  from tiyin_apps.apps a join public.businesses b on b.id=a.business_id and b.is_active
  join tiyin_apps.designs d on d.business_id=a.business_id and d.app_id=a.id and d.state='published'
  where a.business_id=$1 and a.id=$2 and not a.legacy order by d.revision desc limit 1`;
-type Snapshot = {
+export type Snapshot = {
   name: string;
   profile: Profile | null;
   shop: boolean;
@@ -31,6 +31,7 @@ export async function published(
   binding: Binding | undefined,
   read: (query: string, args: string[]) => Promise<Snapshot[]>,
   inventory: readonly (Asset & { business: string })[],
+  storageOrigin?: string,
 ): Promise<View | null> {
   if (!binding?.enabled) return null;
   const { business, app } = binding;
@@ -40,14 +41,37 @@ export async function published(
   for (const a of inventory) {
     if (
       a.business !== business ||
-      !/^([plscv])_([a-f0-9-]{36})_(webp|mp4)$/.test(a.id)
+      !/^([plscv])_([a-f0-9-]{36})_(jpg|jpeg|png|webp|gif|avif|mp4|mov|webm|3gp)$/.test(
+        a.id,
+      )
     )
       continue;
     const video = a.id.startsWith("v_");
     if (
       video !== (a.kind === "video") ||
-      video !== a.id.endsWith("_mp4") ||
-      a.url !== "/pwa51/files/" + business + "/" + a.id
+      video !== /_(mp4|mov|webm|3gp)$/.test(a.id) ||
+      (storageOrigin
+        ? a.url !==
+          new URL(
+            "/storage/v1/object/public/" +
+              (video ? "tiyin-storefront-video" : "tiyin-media") +
+              "/" +
+              business +
+              "/" +
+              (
+                {
+                  p: "products",
+                  s: "slides",
+                  v: "slides",
+                  c: "covers",
+                  l: "logos",
+                } as Record<string, string>
+              )[a.id[0]] +
+              "/" +
+              a.id.slice(2).replace("_", "."),
+            storageOrigin,
+          ).href
+        : a.url !== "/pwa51/files/" + business + "/" + a.id)
     )
       continue;
     assets.set(a.id, { id: a.id, url: a.url, kind: a.kind });

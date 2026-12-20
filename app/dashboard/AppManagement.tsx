@@ -271,7 +271,9 @@ export function AppManagement({ business, id, section, done, lock }: Props) {
         {typeof window !== "undefined" &&
         location.pathname.startsWith("/pwa51/")
           ? "Тестовый режим · Настройки применяются к этому приложению."
-          : "Настройки этого приложения вступят в силу после подключения нового движка."}
+          : process.env.NEXT_PUBLIC_TIYIN_APPS === "1"
+            ? "Настройки применяются только к этому приложению."
+            : "Настройки этого приложения вступят в силу после подключения нового движка."}
       </div>
       <fieldset disabled={busy}>
         {section === "payments" && (

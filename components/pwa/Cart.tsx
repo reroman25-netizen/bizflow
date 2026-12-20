@@ -243,7 +243,7 @@ export function Commerce({
             } as Record<string, string>
           )[data.status] +
           " · " +
-          (data.payment_status === "paid" ? "Оплачен на стенде" : "Не оплачен"),
+          (data.payment_status === "paid" ? "Оплачен" : "Не оплачен"),
       );
     } catch {
       receipt("Нет доступа к заказу в этой сессии.");
@@ -349,7 +349,7 @@ export function Commerce({
                             Оформить заказ
                           </Button>
                         ) : (
-                          <p>Оформление заказа на стенде недоступно</p>
+                          <p>Оформление заказа недоступно</p>
                         )}
                         <button
                           className="pc-clear"

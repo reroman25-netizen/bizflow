@@ -7,16 +7,20 @@ const sha = (s: string) => createHash("sha256").update(s).digest("base64url");
 const fail = (): never => {
   throw Error("Login refused");
 };
-const base = "http://127.0.0.1:18995";
-async function auth(path: string, body: object) {
-  const res = await fetch(base + path, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    redirect: "error",
-  });
-  if (!res.ok) fail();
-  return res.json();
+function transport(base: string, apiKey?: string) {
+  return async function auth(path: string, body: object) {
+    const res = await fetch(base + path, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(apiKey ? { apikey: apiKey } : {}),
+      },
+      body: JSON.stringify(body),
+      redirect: "error",
+    });
+    if (!res.ok) fail();
+    return res.json();
+  };
 }
 export function entries(
   origin: string,
@@ -27,14 +31,21 @@ export function entries(
     actor: string,
     fields: Record<string, string>,
   ) => Promise<void>,
+  host?: { url: string; key: string },
 ) {
-  const route = (key: string) => "/auth43/" + key;
+  const base = host?.url ?? "http://127.0.0.1:18995";
+  const auth = transport(base, host?.key);
+  const route = (key: string) => (host ? "/apps/" : "/auth43/") + key;
   const current = (key: string) =>
-    isolatedAuth(db, origin, routes.get(key) ?? fail(), true);
+    isolatedAuth(db, origin, routes.get(key) ?? fail(), true, !!host);
   function validate(req: Request) {
     if (
-      process.env.NODE_ENV !== "test" ||
-      process.env.TIYIN_AUTH42 !== "isolated" ||
+      (host
+        ? process.env.TIYIN_APPS_ORIGIN !== origin ||
+          process.env.TIYIN_APPS_AUTH !== "1" ||
+          !host.key
+        : process.env.NODE_ENV !== "test" ||
+          process.env.TIYIN_AUTH42 !== "isolated") ||
       req.headers.has("authorization") ||
       req.method !== "POST" ||
       req.headers.get("origin") !== origin ||
@@ -52,6 +63,7 @@ export function entries(
     args: Record<string, string>,
   ) => {
     validate(req);
+    if (host && routes.get(key)?.scope !== "storefront") fail();
     const svc = current(key);
     if (new URL(req.url).pathname !== route(key) + "/" + action) fail();
     async function attempt(
@@ -105,9 +117,22 @@ export function entries(
         return reply({ next: next.href }, h);
       }
       const email = args.email?.toLowerCase();
-      if (!/^[a-z0-9]{1,24}@example\.org$/.test(email)) fail();
+      if (
+        host
+          ? !email ||
+            email.length > 254 ||
+            !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+          : !/^[a-z0-9]{1,24}@example\.org$/.test(email)
+      )
+        fail();
       await attempt("reserve", state, cookie, email);
       await auth("/otp", { email, create_user: true });
+      // Hosted GoTrue alone verifies the secret. Bind a single verification
+      // attempt to the browser and app, consuming it even on a wrong code.
+      if (host) {
+        await attempt("ready", state, cookie, email, null, sha(state + cookie));
+        return reply({ state }, h);
+      }
       // Test mailbox only. Never read a real mailbox or accept arbitrary domains.
       const r = await fetch("http://127.0.0.1:18126/" + email, {
         redirect: "error",
@@ -135,7 +160,7 @@ export function entries(
         cookies[0],
         null,
         null,
-        sha(args.state + args.code),
+        sha(args.state + (host ? cookies[0] : args.code)),
       );
       const out = await svc.issue(req, async () => {
         const s = a.email
@@ -159,7 +184,7 @@ export function entries(
       });
       return reply({ ok: true }, out.headers);
     }
-    if (action === "buyer" && process.env.AUTH44 === "1") {
+    if (action === "buyer" && (host || process.env.AUTH44 === "1")) {
       if (
         Object.keys(args).sort().join(",") !==
         (args.operation === "order" ? "id,operation" : "operation")

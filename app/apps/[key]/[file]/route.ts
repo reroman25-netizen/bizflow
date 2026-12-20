@@ -1,0 +1,239 @@
+import { Readable } from "node:stream";
+import sharp from "sharp";
+import { published, checkCart } from "@/lib/pwa.server";
+import { appsPool } from "@/lib/appsPool.server.cjs";
+import { manifest } from "@/lib/appMedia.server";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
+import { entries } from "@/lib/auth/entry.server";
+import { evaluateClientDelivery } from "@/lib/deliveryPricing";
+import { normalizeKzPhoneForCashback } from "@/lib/phoneCheckout";
+import checkout from "@/lib/pwaCheckout.server.cjs";
+export const dynamic = "force-dynamic";
+type Context = { params: Promise<{ key: string; file: string }> };
+const unavailable = () => new Response(null, { status: 404 });
+const authActions = [
+  "start",
+  "finish",
+  "google",
+  "check",
+  "rotate",
+  "logout",
+  "buyer",
+];
+async function handle(req: Request, { params }: Context) {
+  const { key, file } = await params;
+  const base = "/apps/" + key,
+    origin = process.env.TIYIN_APPS_ORIGIN;
+  const post = req.method === "POST";
+  if (
+    !origin ||
+    !origin.startsWith("https://") ||
+    process.env.NEXT_PUBLIC_TIYIN_APPS !== "1" ||
+    !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(key) ||
+    !(
+      post
+        ? ["checkout", "cart", ...authActions]
+        : ["view", "sw.js", "manifest.webmanifest", "192.png", "512.png"]
+    ).includes(file)
+  )
+    return unavailable();
+  if (
+    post &&
+    (req.headers.get("origin") !== origin ||
+      req.headers.get("content-type") !== "application/json" ||
+      req.headers.has("authorization"))
+  )
+    return unavailable();
+  const pool = appsPool();
+  const read = async (s: string, p: string[]) => (await pool.query(s, p)).rows;
+  const [row] = await read("select * from tiyin_runtime_api.binding($1)", [
+    key,
+  ]);
+  if (!row) return unavailable();
+  const binding = { business: row.business, app: key, enabled: true };
+  const account = row.auth_enabled && process.env.TIYIN_APPS_AUTH === "1";
+  const google = process.env.TIYIN_APPS_GOOGLE === "1";
+  const enabled = account && process.env.TIYIN_APPS_CHECKOUT === "1";
+  let body = "";
+  if (post) {
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    const stream = req.body?.getReader();
+    if (!stream) return unavailable();
+    for (;;) {
+      const { done, value } = await stream.read();
+      if (done) break;
+      body += decoder.decode(value, { stream: true });
+      if (body.length > 18000) {
+        await stream.cancel();
+        return unavailable();
+      }
+    }
+    body += decoder.decode();
+  }
+  if (authActions.includes(file)) {
+    if (!account || req.headers.get("x-pwa-app") !== key) return unavailable();
+    const auth = entries(
+      origin,
+      getSupabaseAdmin(),
+      new Map([
+        [key, { scope: "storefront", businessId: row.business, appId: key }],
+      ]),
+      google,
+      undefined,
+      {
+        url: (process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL) + "/auth/v1",
+        key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      },
+    );
+    return auth(
+      new Request(origin + base + "/" + file, {
+        method: "POST",
+        headers: req.headers,
+      }),
+      key,
+      file,
+      JSON.parse(body),
+    );
+  }
+  const files =
+    process.env.TIYIN_APPS_MEDIA === "1"
+      ? await manifest(getSupabaseAdmin(), row.business)
+      : [];
+  const inventory = files.map((x) => ({
+    ...x,
+    business: row.business,
+    kind: x.kind === "image" ? ("image" as const) : ("video" as const),
+  }));
+  const load = (_: unknown, q = read) =>
+    published(
+      binding,
+      async (_, params) =>
+        (await q("select tiyin_runtime_api.snapshot($1,$2) as item", params))
+          .map((r: { item: import("@/lib/pwa.server").Snapshot }) => r.item)
+          .filter(Boolean),
+      inventory,
+      process.env.NEXT_PUBLIC_SUPABASE_URL,
+    );
+  if (file === "checkout") {
+    if (!enabled) return unavailable();
+    const headers = new Headers();
+    const request = Object.assign(Readable.from([body]), {
+      method: "POST",
+      headers: Object.fromEntries(req.headers),
+    });
+    try {
+      const result = await checkout({
+        live: true,
+        owner: false,
+        business: row.business,
+        pool,
+        origin,
+        binding,
+        req: request,
+        res: { setHeader: (k: string, v: string) => headers.set(k, v) },
+        providers: () => {
+          throw Error("Unavailable");
+        },
+        load,
+        checkCart,
+        delivery: evaluateClientDelivery,
+        normalize: normalizeKzPhoneForCashback,
+      });
+      return Response.json(result, { headers });
+    } catch (e) {
+      const err = e as { safe?: boolean; message: string };
+      return Response.json(
+        { error: err.safe ? err.message : "Проверьте состояние заказа." },
+        { status: 409 },
+      );
+    }
+  }
+  if (file === "cart") {
+    const cart = await checkCart(binding, JSON.parse(body), load);
+    return cart ? Response.json(cart) : unavailable();
+  }
+  const v = await load(binding);
+  if (!v) return unavailable();
+  if (file === "view")
+    return Response.json({
+      ...v,
+      checkout: enabled && v.shop,
+      account: account ? { key, endpoint: base, google } : undefined,
+    });
+  if (file === "manifest.webmanifest")
+    return Response.json(
+      {
+        id: base,
+        start_url: base,
+        scope: base,
+        name: v.name,
+        short_name: v.name.slice(0, 24),
+        display: "standalone",
+        background_color: "#ffffff",
+        theme_color: v.design.accent,
+        icons: [192, 512].map((n) => ({
+          src: base + "/" + n + ".png",
+          type: "image/png",
+          sizes: n + "x" + n,
+        })),
+      },
+      { headers: { "Content-Type": "application/manifest+json" } },
+    );
+  if (file === "sw.js")
+    return new Response(
+      `self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{if(e.request.mode==="navigate"&&new URL(e.request.url).pathname===${JSON.stringify(base)})e.respondWith(fetch(e.request).catch(()=>new Response("Нет соединения. Обновите страницу.",{headers:{"Content-Type":"text/plain;charset=utf-8","Cache-Control":"no-store"}})))})`,
+      {
+        headers: {
+          "Content-Type": "text/javascript",
+          "Service-Worker-Allowed": base,
+        },
+      },
+    );
+  const n = parseInt(file),
+    logo = v.assets.find((a) => a.id === v.profile.logo && a.kind === "image");
+  const initial = v.name.replace(/[^\p{L}\d]/gu, "").slice(0, 1) || "T";
+  const color = /^#[a-f0-9]{6}$/i.test(v.design.accent ?? "")
+    ? v.design.accent
+    : "#0875eb";
+  let input = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="${color}"/><text x="256" y="350" text-anchor="middle" font-size="270" fill="white">${initial}</text></svg>`,
+  );
+  if (logo) {
+    const r = await fetch(logo.url, {
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (
+      !r.ok ||
+      !/^image\/(webp|png|jpeg|gif|avif)$/.test(
+        r.headers.get("content-type") || "",
+      ) ||
+      !Number(r.headers.get("content-length")) ||
+      Number(r.headers.get("content-length")) > 20971520
+    )
+      return unavailable();
+    input = Buffer.from(await r.arrayBuffer());
+  }
+  return new Response(
+    new Uint8Array(
+      await sharp(input, { limitInputPixels: 32000000 })
+        .resize(n, n)
+        .png()
+        .toBuffer(),
+    ),
+    { headers: { "Content-Type": "image/png" } },
+  );
+}
+async function route(req: Request, c: Context) {
+  try {
+    const response = await handle(req, c);
+    response.headers.set("Cache-Control", "private, no-store");
+    return response;
+  } catch {
+    return Response.json(
+      { error: "Недоступно" },
+      { status: 400, headers: { "Cache-Control": "no-store" } },
+    );
+  }
+}
+export { route as GET, route as POST };

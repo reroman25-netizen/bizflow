@@ -396,7 +396,10 @@ export function AppsWorkspace({
     typeof window !== "undefined" && location.pathname.startsWith("/pwa51/");
   const link = previewHost
     ? location.origin + "/pwa51/a" + m.scope.app_id.replaceAll("-", "")
-    : "";
+    : typeof window !== "undefined" &&
+        process.env.NEXT_PUBLIC_TIYIN_APPS === "1"
+      ? location.origin + "/apps/" + m.scope.app_id
+      : "";
   const { current: x, route, go, update } = m,
     d = x.draft;
   const [panel, open] = useState(""),
