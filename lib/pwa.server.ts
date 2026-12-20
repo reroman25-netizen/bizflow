@@ -53,7 +53,7 @@ export async function published(
       (storageOrigin
         ? a.url !==
           new URL(
-            "/storage/v1/object/public/" +
+            "storage/v1/object/public/" +
               (video ? "tiyin-storefront-video" : "tiyin-media") +
               "/" +
               business +
@@ -69,7 +69,7 @@ export async function published(
               )[a.id[0]] +
               "/" +
               a.id.slice(2).replace("_", "."),
-            storageOrigin,
+            storageOrigin.replace(/\/$/, "") + "/",
           ).href
         : a.url !== "/pwa51/files/" + business + "/" + a.id)
     )

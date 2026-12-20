@@ -106,7 +106,10 @@ export function entries(
           code_challenge: sha(verifier),
           code_challenge_method: "s256",
         }).toString();
-        const r = await fetch(url, { redirect: "manual" });
+        const r = await fetch(url, {
+          redirect: "manual",
+          headers: host ? { apikey: host.key } : {},
+        });
         const next = new URL(r.headers.get("location") ?? fail());
         if (
           next.origin !== "https://accounts.google.com" ||

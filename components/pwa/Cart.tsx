@@ -1,4 +1,4 @@
-import { Checkout } from "./Checkout";
+import { Checkout, ContinuePayment } from "./Checkout";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Package, ShoppingBag, Trash2 } from "lucide-react";
 import { Sheet } from "../ui/Sheet";
@@ -211,6 +211,7 @@ export function Commerce({
   const close = () => open("");
   const [checkout, begin] = useState(false);
   const [last, showLast] = useState("");
+  const [payable, setPayable] = useState<null | Record<string, unknown>>(null);
   const [notice, receipt] = useState("");
   useEffect(() => {
     if (!view.checkout || !view.scope || demo) return;
@@ -220,6 +221,7 @@ export function Commerce({
     } catch {}
   }, [view.checkout, view.scope?.app, demo, checkout]);
   async function checkLast() {
+    setPayable(null);
     try {
       const r = await fetch(location.pathname + "/checkout", {
         method: "POST",
@@ -229,6 +231,7 @@ export function Commerce({
       });
       const data = (await r.json()).receipt;
       if (!data) throw Error();
+      if (data.payment_provider) setPayable(data);
       receipt(
         data.order_code +
           " · " +
@@ -276,6 +279,14 @@ export function Commerce({
               <>
                 {last && <button onClick={checkLast}>Последний заказ</button>}
                 {notice && <p role="status">{notice}</p>}
+                {payable && (
+                  <ContinuePayment
+                    app={view.scope?.app}
+                    intent={last}
+                    receipt={payable}
+                    onReview={checkLast}
+                  />
+                )}
                 {demo && <p>Демонстрационная корзина</p>}
                 {busy && <small role="status">Проверяем цены…</small>}
                 {error ? (

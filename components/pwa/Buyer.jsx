@@ -41,8 +41,8 @@ export function Buyer({ request, again, version, expired }) {
   if (!data) return <p>Проверяем доступ…</p>;
   if (data.state === "error")
     return <p role="alert">Доступ закрыт. Обновите страницу.</p>;
-  if (data.state === "pending")
-    return (
+  const link =
+    data.canLink || data.state === "pending" ? (
       <article className="account">
         <ShieldCheck />
         <h2>Регистрация завершена</h2>
@@ -77,10 +77,12 @@ export function Buyer({ request, again, version, expired }) {
           </p>
         )}
       </article>
-    );
+    ) : null;
+  if (data.state === "pending") return link;
   const { wallet, orders, profile } = data;
   return (
     <div className="buyer">
+      {link}
       <div className="buyer-heading">
         <BuyerHeading signedIn name={profile.name || ""} />
       </div>

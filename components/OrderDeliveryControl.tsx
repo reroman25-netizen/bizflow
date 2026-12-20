@@ -51,7 +51,8 @@ export function OrderDeliveryControl({
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState("");
 
-  if (order.delivery_method !== "Доставка курьером") return null;
+  const yandexOnly = order.order_code?.startsWith("PWA-") && order.delivery_method === "Яндекс Доставка";
+  if (!yandexOnly && order.delivery_method !== "Доставка курьером") return null;
 
   const isActive = delivery && !["cancelled", "failed"].includes(delivery.status);
 
@@ -60,7 +61,7 @@ export function OrderDeliveryControl({
     setPickerOpen(nextOpen);
     setError("");
     setYandexQuote(null);
-    if (!nextOpen || !accessToken) return;
+    if (yandexOnly || !nextOpen || !accessToken) return;
 
     setLoadingCandidates(true);
     try {
@@ -293,7 +294,7 @@ export function OrderDeliveryControl({
 
       {pickerOpen && !isActive && (
         <div className="rounded-2xl bg-slate-50 border border-slate-200/90 p-3 space-y-2.5">
-          {loadingCandidates ? (
+          {yandexOnly ? null : loadingCandidates ? (
             <div className="flex items-center gap-2 text-xs text-slate-500 py-1">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>Подбираем свободного курьера...</span>

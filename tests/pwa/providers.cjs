@@ -197,26 +197,43 @@ module.exports = async function providers(q, order, mode) {
         const builder = admin.from(t);
         if (t === "orders")
           builder.update = (v) => ({
-            eq: async (k, id) => {
-              assert.equal(k, "id");
-              assert.equal(id, order.id);
-              const rows = await q(
-                "update orders set payment_status=$3,receipt_url=$4,receipt_uploaded_at=$5 where business_id=$1 and id=$2 and payment_status='unpaid' and status in ('new','in_progress') returning id",
-                [
-                  biz,
-                  id,
-                  v.payment_status,
-                  v.receipt_url,
-                  v.receipt_uploaded_at,
-                ],
-              );
-              return { error: !rows.length };
-            },
+            eq: (k, id) => ({
+              eq: (field, value) => {
+                assert.equal(value, biz);
+                return {
+                  in: () => ({
+                    in: () => ({
+                      select: () => ({
+                        single: async () => {
+                          assert.equal(k, "id");
+                          assert.equal(id, order.id);
+                          const rows = await q(
+                            "update orders set payment_status=$3,receipt_url=$4,receipt_uploaded_at=$5 where business_id=$1 and id=$2 and payment_status='unpaid' and status in ('new','in_progress') returning id",
+                            [
+                              biz,
+                              id,
+                              v.payment_status,
+                              v.receipt_url,
+                              v.receipt_uploaded_at,
+                            ],
+                          );
+                          return { error: !rows.length };
+                        },
+                      }),
+                    }),
+                  }),
+                };
+              },
+            }),
           });
         return builder;
       },
     };
     const handler = load("app/api/orders/receipt/route.ts", {
+      "@/lib/appPayment.server": {
+        verifiedPurchase: async (_req, _app, _intent, id, code) =>
+          id === order.id && code === order.order_code ? biz : null,
+      },
       "@/lib/supabaseAdmin": { getSupabaseAdmin: () => adapter },
       "@/lib/telegramNotify": { resolveOrderRecipientChatIds: () => [] },
     });

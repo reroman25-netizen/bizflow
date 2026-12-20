@@ -15,6 +15,8 @@ export async function payableOrder(
     orderCode: string;
     businessId?: string;
     slug?: string;
+    appId?: string;
+    intent?: string;
   },
   provider: "halyk" | "freedom",
 ) {
@@ -26,7 +28,21 @@ export async function payableOrder(
     return null;
   const admin = getSupabaseAdmin();
   let business: string;
-  if (body.slug) {
+  const pwa = body.orderCode.startsWith("PWA-");
+  if (pwa) {
+    const allowed = await (
+      await import("./appPayment.server")
+    ).verifiedPurchase(
+      req,
+      body.appId,
+      body.intent,
+      body.orderId,
+      body.orderCode,
+      provider,
+    );
+    if (!allowed) return null;
+    business = allowed;
+  } else if (body.slug) {
     const store = await resolveOrderBusiness(body.slug, body.businessId);
     if (!store || store.id !== body.businessId) return null;
     const grants = await accessOrders(req, store.id, "history", body.orderId);
@@ -57,7 +73,9 @@ export async function payableOrder(
     .maybeSingle();
   if (
     !data ||
-    ((body.slug ? data.source === "invoice" : data.source !== "invoice")) ||
+    (body.slug || pwa
+      ? data.source === "invoice"
+      : data.source !== "invoice") ||
     data.total_price <= 0
   )
     return null;

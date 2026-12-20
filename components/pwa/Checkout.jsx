@@ -4,6 +4,117 @@ import { formatKZT } from "../../lib/format";
 import "./checkout.css";
 const lock = (key, fn) =>
   navigator.locks ? navigator.locks.request(key, fn) : fn();
+export function ContinuePayment({ receipt, app, intent, onReview }) {
+  const [pending, set] = useState(false),
+    [error, show] = useState("");
+  const provider = receipt.payment_provider;
+  if (
+    !["new", "in_progress"].includes(receipt.status) ||
+    !["unpaid", "failed"].includes(receipt.payment_status) ||
+    !["halyk", "freedom", "kaspi"].includes(provider)
+  )
+    return null;
+  async function proceed(file) {
+    if (pending) return;
+    set(true);
+    show("");
+    try {
+      const fields = {
+        appId: app,
+        intent,
+        orderId: receipt.id,
+        orderCode: receipt.order_code,
+      };
+      const headers = { "x-tiyin-csrf": "1" };
+      if (provider === "kaspi") {
+        const form = new FormData();
+        for (const [key, value] of Object.entries(fields)) form.set(key, value);
+        form.set("file", file);
+        const r = await fetch("/api/orders/receipt", {
+          method: "POST",
+          headers,
+          body: form,
+        });
+        if (!r.ok) throw Error();
+        onReview();
+        return;
+      }
+      const r = await fetch("/api/payments/" + provider + "/init", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(fields),
+      });
+      const data = await r.json();
+      if (!r.ok || !data.ok) throw Error();
+      if (provider === "freedom") {
+        const url = new URL(data.redirectUrl);
+        if (
+          url.protocol !== "https:" ||
+          !/(^|\.)freedompay\.kz$/.test(url.hostname)
+        )
+          throw Error();
+        location.assign(url.href);
+        return;
+      }
+      if (
+        ![
+          "https://test-epay.homebank.kz/payform/payment-api.js",
+          "https://epay.homebank.kz/payform/payment-api.js",
+        ].includes(data.scriptUrl) ||
+        !data.paymentObject
+      )
+        throw Error();
+      await new Promise((ok, fail) => {
+        const script = document.createElement("script");
+        script.onload = ok;
+        script.onerror = fail;
+        script.src = data.scriptUrl;
+        document.head.append(script);
+      });
+      window.halyk.pay(data.paymentObject);
+    } catch {
+      show(
+        "Не удалось продолжить оплату. Проверьте статус заказа перед повтором.",
+      );
+    } finally {
+      set(false);
+    }
+  }
+  return (
+    <>
+      {provider === "kaspi" ? (
+        <>
+          {receipt.kaspi_url && (
+            <a
+              href={receipt.kaspi_url}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Открыть Kaspi Pay
+            </a>
+          )}
+          <label>
+            Отправить чек
+            <input
+              type="file"
+              disabled={pending}
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) proceed(file);
+              }}
+            />
+          </label>
+        </>
+      ) : (
+        <Button loading={pending} onClick={() => proceed()}>
+          Оплатить
+        </Button>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+}
 export function Checkout({ app, cart, clear, back }) {
   const fixture = location.pathname.startsWith("/pwa51/");
   const key = "tiyin:intent:" + app;
@@ -118,6 +229,16 @@ export function Checkout({ app, cart, clear, back }) {
               : "Не оплачен"}{" "}
           {fixture && "· Тестовый заказ"}
         </p>
+        {!fixture && (
+          <ContinuePayment
+            receipt={receipt}
+            app={app}
+            intent={intent}
+            onReview={() =>
+              done({ ...receipt, payment_status: "pending_review" })
+            }
+          />
+        )}
         {fixture &&
           receipt.payment_method === "Kaspi Pay" &&
           receipt.payment_status === "unpaid" && (

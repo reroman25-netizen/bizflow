@@ -1,7 +1,7 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 
 export function getSupabaseAdmin(fetcher?: typeof fetch): SupabaseClient {
-  const url = process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
   if (!url || !serviceKey) {
@@ -10,6 +10,18 @@ export function getSupabaseAdmin(fetcher?: typeof fetch): SupabaseClient {
     );
   }
 
+  // Keep public object URLs canonical when server requests use a private gateway.
+  const internal = process.env.SUPABASE_INTERNAL_URL;
+  if (internal && !fetcher) {
+    const prefix = url.replace(/\/$/, "") + "/";
+    fetcher = (input, init) => {
+      const target = input.toString();
+      if (!target.startsWith(prefix)) throw Error("Unexpected Supabase destination");
+      return fetch(internal.replace(/\/$/, "") + "/" + target.slice(prefix.length), {
+        ...init, redirect: "error",
+      });
+    };
+  }
   return createClient(url, serviceKey, {
     ...(fetcher ? { global: { fetch: fetcher } } : {}),
     auth: {

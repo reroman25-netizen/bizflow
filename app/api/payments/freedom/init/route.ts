@@ -93,9 +93,14 @@ export async function POST(req: NextRequest) {
     const returnOrigin = consumerOrigin(req) ?? baseUrl;
     const encodedSlug = encodeURIComponent(biz.slug);
     const isInvoice = order.order_code.toUpperCase().startsWith("INV-");
-    const returnBase = isInvoice
-      ? `${returnOrigin}/pay/${encodeURIComponent(order.order_code.toUpperCase())}`
-      : `${returnOrigin}/${encodedSlug}`;
+    const returnBase =
+      order.order_code.startsWith("PWA-") &&
+      typeof body.appId === "string" &&
+      /^[a-f0-9-]{36}$/.test(body.appId)
+        ? process.env.TIYIN_APPS_ORIGIN + "/apps/" + body.appId
+        : isInvoice
+          ? `${returnOrigin}/pay/${encodeURIComponent(order.order_code.toUpperCase())}`
+          : `${returnOrigin}/${encodedSlug}`;
     const salt = crypto.randomBytes(12).toString("hex");
 
     const params: Record<string, string> = {

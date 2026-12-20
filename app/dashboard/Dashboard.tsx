@@ -3272,6 +3272,14 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                               <div className="text-lg font-extrabold text-neutral-950">
                                 {formatKZT(ord.total_price)}
                               </div>
+                              {!preview && ord.order_code?.startsWith("PWA-") && ord.payment_provider === "cash" &&
+                                payStatus === "unpaid" && ["new", "in_progress", "done"].includes(ord.status) && (
+                                <button type="button" className="ui-primary px-3 py-2 rounded-xl text-xs"
+                                  onClick={() => {
+                                    if (window.confirm("Подтвердить получение наличных " + formatKZT(ord.total_price) + "?"))
+                                      void updateOrderPaymentStatus(ord.id, "paid");
+                                  }}>Подтвердить наличные</button>
+                              )}
                               {preview?.isolatedOrder && ord.payment_status === "unpaid" && ord.status !== "cancelled" && (
                                 <button onClick={() => updateOrderPaymentStatus(ord.id, "paid")}>Тест оплаты</button>
                               )}

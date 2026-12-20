@@ -7,6 +7,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { entries } from "@/lib/auth/entry.server";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { normalizeKzPhoneForCashback } from "@/lib/phoneCheckout";
+import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
 import checkout from "@/lib/pwaCheckout.server.cjs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ key: string; file: string }> };
@@ -81,7 +82,9 @@ async function handle(req: Request, { params }: Context) {
       google,
       undefined,
       {
-        url: (process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL) + "/auth/v1",
+        url:
+          (process.env.SUPABASE_INTERNAL_URL ||
+            process.env.NEXT_PUBLIC_SUPABASE_URL) + "/auth/v1",
         key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
       },
     );
@@ -124,6 +127,7 @@ async function handle(req: Request, { params }: Context) {
     try {
       const result = await checkout({
         live: true,
+        recipients: resolveOrderRecipientChatIds,
         owner: false,
         business: row.business,
         pool,
@@ -199,10 +203,19 @@ async function handle(req: Request, { params }: Context) {
     `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512"><rect width="512" height="512" fill="${color}"/><text x="256" y="350" text-anchor="middle" font-size="270" fill="white">${initial}</text></svg>`,
   );
   if (logo) {
-    const r = await fetch(logo.url, {
-      redirect: "error",
-      signal: AbortSignal.timeout(5000),
-    });
+    const internal = process.env.SUPABASE_INTERNAL_URL;
+    const prefix =
+      process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") + "/";
+    if (!logo.url.startsWith(prefix)) return unavailable();
+    const r = await fetch(
+      internal
+        ? internal.replace(/\/$/, "") + "/" + logo.url.slice(prefix.length)
+        : logo.url,
+      {
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      },
+    );
     if (
       !r.ok ||
       !/^image\/(webp|png|jpeg|gif|avif)$/.test(
