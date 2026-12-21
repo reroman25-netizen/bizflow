@@ -131,10 +131,12 @@ export function Visual({
   );
 }
 export function Library({
+  direct = false,
   model,
   add,
   initial,
 }: {
+  direct?: boolean;
   initial: "cover" | "image" | "slide";
   model: ReturnType<typeof useMedia>;
   add: (block: Block) => void;
@@ -175,6 +177,12 @@ export function Library({
               show("");
               if (result.mediaType === "video") choose("slide");
               model.refresh();
+              if (direct && result.url) {
+                const media =
+                  (result.mediaType === "video" ? "v_" : "s_") +
+                  result.url.split("/").pop()!.split("?")[0].replace(".", "_");
+                add({ kind: "slide", media, text: "" });
+              }
             }
           }}
         />

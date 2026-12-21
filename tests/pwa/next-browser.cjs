@@ -94,13 +94,15 @@ const gateway = require("node:https")
     await tap("Создать черновик");
     await p.locator(".ta-name").waitFor();
     await p.locator(".tb-nav").getByText("Приложение", { exact: true }).click();
-    await p.locator(".ta-shortcuts").getByText("Каталог").click();
+    await p.locator(".ta-studio-bar").getByText("Каталог").click();
+    await p.getByText("Показ товаров в приложении").click();
     await sheet.getByRole("searchbox").fill("Капучино");
     await sheet.getByText("Показать", { exact: true }).first().click();
     await sheet.getByText("Скрыть", { exact: true }).first().waitFor();
     await p.getByLabel("Закрыть").click();
     await sheet.waitFor({ state: "detached" });
     await p.locator(".pw-edbar").last().getByText("Товар",{exact:true}).click();
+    await p.locator("dialog").getByText("Взять из каталога").click();
     await sheet.getByText(/Капучино/).first().click();
     await sheet.getByText(/Добавить на витрину · 1/).click();
     await tap("Сохранить черновик");

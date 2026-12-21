@@ -10,6 +10,8 @@ import type { Block } from "../../lib/appDesign.server";
 import type { Product } from "./Renderer";
 import { Price } from "./Cart";
 export type Editor = {
+  menu?: () => void;
+  extra?: ReactNode;
   settings: (index: number) => void;
   add: (index: number) => void;
   item: (index: number, at: number) => void;
@@ -175,7 +177,7 @@ export function CollectionView({
     g.size
   ];
   const children = g.items
-    .map(({ id, caption }, i) => {
+    .map(({ id, caption, icon, ratio }, i) => {
       const p = category
         ? products.find((x) => x.category === id)
         : products.find((x) => x.id === id);
@@ -199,7 +201,9 @@ export function CollectionView({
             <>
               <div
                 className="pw-shot"
-                style={{ aspectRatio: [2.5, 1.75, 1, 0.8][g.ratio ?? 1] }}
+                style={{
+                  aspectRatio: [2.5, 1.75, 1, 0.8][ratio ?? g.ratio ?? 1],
+                }}
               >
                 {picture(id)}
               </div>
@@ -218,7 +222,9 @@ export function CollectionView({
                     : open(id)
               }
             >
-              <span className="pw-shot">{p ? photo(p) : <Package />}</span>
+              <span className="pw-shot">
+                {icon ? picture(icon) : p ? photo(p) : <Package />}
+              </span>
               {category ? (
                 <span>{id}</span>
               ) : p ? (
@@ -272,16 +278,34 @@ export function CollectionView({
         style={{ "--cells": cols, "--width": width + "%" } as CSSProperties}
       >
         {children}
-        {editor && (
-          <button
-            type="button"
-            className="pw-empty"
-            onClick={() => editor.add(index)}
-          >
-            <Plus />
-            {!children.length ? "Добавить · " + single[k] : null}
-          </button>
-        )}
+        {editor &&
+          Array.from(
+            {
+              length: Math.max(1, (wide || category ? 4 : 2) - children.length),
+            },
+            (_, j) => (
+              <button
+                key={"empty" + j}
+                type="button"
+                className="pw-empty"
+                style={{
+                  aspectRatio: wide ? [2.5, 1.85, 1, 0.8][g.ratio ?? 1] : 1,
+                }}
+                onClick={() => editor.add(index)}
+              >
+                <Plus />
+                {wide
+                  ? (k === "slides" ? "Слайд " : "Медиа ") +
+                    (children.length + j + 1)
+                  : category
+                    ? "Категория"
+                    : k === "services"
+                      ? "Добавить услугу"
+                      : "Добавить товар"}
+                {wide && g.size !== 0 && <small>Фото или видео</small>}
+              </button>
+            ),
+          )}
       </div>
     </div>
   );

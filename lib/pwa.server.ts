@@ -82,6 +82,8 @@ export async function published(
   const raw = r.document as View["design"];
   for (const p of raw?.pages ?? [])
     for (const b of p.blocks ?? []) {
+      if (b.group?.type === "categories")
+        for (const item of b.group.items) if (item.icon) refs.add(item.icon);
       if (b.group && b.group.type !== "categories") {
         const target = ["products", "services"].includes(b.group.type)
           ? ids
@@ -168,9 +170,14 @@ export async function published(
     p.blocks = p.blocks.filter((b) => {
       if (b.group) {
         const g = b.group;
-        g.items = g.items.filter(({ id }) => {
-          if (g.type === "categories")
-            return visible.some((p) => p.category === id);
+        g.items = g.items.filter((item) => {
+          const { id } = item;
+          if (g.type === "categories") {
+            if (!visible.some((p) => p.category === id)) return false;
+            if (item.icon && assets.has(item.icon)) used.add(item.icon);
+            else delete item.icon;
+            return true;
+          }
           if (g.type === "gallery" || g.type === "slides") {
             if (!assets.has(id)) return false;
             used.add(id);

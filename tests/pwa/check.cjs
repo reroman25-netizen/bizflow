@@ -172,14 +172,14 @@ module.exports = async ({
       await e.getByLabel("Клиентский предпросмотр").click();
       const preview = e.locator("dialog .pw");
       await preview.waitFor();
-      const content = (loc) => loc.evaluate((n) => n.textContent);
+      const content = (loc) => loc.evaluate((n) => n.textContent.replace(/Профиль/g,""));
       assert.equal(
         await content(preview),
         await content(p.locator(".pw")),
         slug,
       );
       if (view.shop) {
-        await p.locator(".pw-nav button").last().click();
+        await p.locator(".pw-nav button").nth(1).click();
         await p.getByText(view.profile.address).waitFor();
         await p.locator(".pw-nav button").first().click();
         await p.locator(".pw-tabs button").last().click();

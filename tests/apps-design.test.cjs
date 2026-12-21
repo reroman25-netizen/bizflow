@@ -164,3 +164,13 @@ test("Published collections keep only placed products of the right type and owne
     [file],
   );
 });
+test('Menu labels, category icon ownership and slide ratios',()=>{
+ const group={type:'categories',layout:'rail',size:1,hideTitle:false,items:[{id:'Шины',icon:'s_safe'}]}
+ const shortcuts={cart:true,catalog:false,labels:['Каталог','Корзина','Профиль']}
+ const parse=()=>validateDesign(JSON.stringify({version:1,theme:'ocean',menu:true,shortcuts,pages:[{title:'Главная',blocks:[{kind:'section',text:'Категории',group}]}]}),new Set(['s_safe']))
+ assert.deepEqual(parse().shortcuts,shortcuts)
+ group.items[0].icon='s_foreign';assert.throws(parse)
+ group.type='slides';group.items=[{id:'s_safe',ratio:2}];parse()
+ group.items[0].ratio=8;assert.throws(parse)
+ group.items[0].ratio=1;shortcuts.labels[0]='<img>';assert.throws(parse)
+})

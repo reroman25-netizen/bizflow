@@ -579,3 +579,12 @@
 .ta-sheet .ui-segments:has(>button:nth-child(3)){grid-template-columns:repeat(3,minmax(0,1fr))}
 .ta-sheet .ui-segments button{font-size:13px;overflow-wrap:anywhere;min-width:0;padding-inline:4px}
 .ta-sheet .ui-segments button svg{display:inline;vertical-align:middle}
+.ta-space .ta-publish,.ta-space .ta-save{background:#096bf2;color:#fff;padding:11px 12px;border-radius:14px;font-size:13px;font-weight:600}
+.ta-space .ta-save{background:var(--tiyin-surface);color:var(--accent)}
+.ta-space .ta-studio-bar{flex-wrap:nowrap;gap:6px}
+.ta-space .ta-studio-bar button{background:var(--tiyin-surface);color:var(--accent);font-size:13px;min-height:39px;padding:7px 9px;border-radius:13px}
+.ta-space .ta-studio-bar button:last-child{letter-spacing:1px}
+.ta-space .ta-choices video{width:100%;aspect-ratio:1.85}
+.ta-space>.tb-row>.tb-grow{min-width:0}
+@media(max-width:380px){.ta-space .ta-studio-bar button{font-size:12px;gap:3px;padding:6px}.ta-space .ta-publish{padding:10px 7px;font-size:12px}.ta-space>.tb-row{gap:5px}.ta-space>.tb-row small{font-size:10px}}
+.ta-space>.tb-row>.tb-grow>small{font-size:10px;line-height:1.1}.ta-space .ta-studio-bar button:first-child{color:var(--accent)}

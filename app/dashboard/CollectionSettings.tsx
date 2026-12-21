@@ -10,9 +10,11 @@ export function collection(type: Collection["type"]): Block {
     text: names[type],
     group: {
       type,
-      layout: type === "gallery" ? "grid" : "rail",
-      size: type === "slides" ? 2 : 1,
-      hideTitle: type === "slides" || type === "gallery",
+      layout: ["gallery", "products", "services"].includes(type)
+        ? "grid"
+        : "rail",
+      size: 1,
+      hideTitle: false,
       items: [],
     },
   };
@@ -125,7 +127,11 @@ export function CollectionSettings({
             className="ta-input"
             value={g.ratio ?? 1}
             onChange={(e) =>
-              set({ ...g, ratio: +e.target.value as Collection["ratio"] })
+              set({
+                ...g,
+                items: g.items.map(({ ratio, ...rest }) => rest),
+                ratio: +e.target.value as Collection["ratio"],
+              })
             }
           >
             {["Широкий", "Обычный", "Квадрат", "Портрет"].map((v, i) => (

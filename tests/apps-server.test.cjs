@@ -66,6 +66,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     "02_history",
     "02_orders",
     "02_management",
+    "catalog_sections",
   ])
     await exec(read("apps/" + file));
   assert.deepEqual(await query(read("apps/queries/check")), [
@@ -127,6 +128,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     rpc: async (fn, args) => {
       assert.ok(
         [
+          "tiyin_catalog_sections",
           "tiyin_apps_workspace",
           "tiyin_apps_catalog",
           "tiyin_apps_history",
@@ -139,7 +141,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
       try {
         const [{ data }] = await query(
           "select public." + fn + "($1,$2,$3,$4) as data",
-          [args.p_actor, args.p_action, args.p_id, args.p_args],
+          fn==="tiyin_catalog_sections"?[args.p_actor,args.p_business,args.p_expected,args.p_sections?JSON.stringify(args.p_sections):null]:[args.p_actor, args.p_action, args.p_id, args.p_args],
         );
         if (inTransaction) await exec("release savepoint request");
         return { data };
@@ -163,7 +165,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   ).outputText;
   const api = {};
   new Function("exports", "require", code)(api, (n) =>
-    n === "@/lib/appMedia.server" ? require("../lib/appMedia.server.ts") : n === "@/lib/supabaseAdmin"
+    n==="@/lib/catalogSections"?require("../lib/catalogSections.ts"):n === "@/lib/appMedia.server" ? require("../lib/appMedia.server.ts") : n === "@/lib/supabaseAdmin"
       ? { getSupabaseAdmin: () => admin }
       : require("../lib/appDesign.server.ts"),
   );
@@ -173,7 +175,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     token = "one",
     business = token === "two" ? b : a,
   ) {
-    const read = [
+    const read = (action==="sections"&&!options.sections)||[
       "management",
       "orders",
       "history",
@@ -210,6 +212,15 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
   }
   assert.equal((await call("list", {}, "bad")).status, 401);
   assert.equal((await call("list", {}, "two", a)).status, 403);
+  const sheet={name:"Автозапчасти",categories:["Фильтры"],products:[],slides:[]}
+  const write={expected:0,sections:[sheet]}
+  assert.equal((await call("sections",write,"two",a)).status,403)
+  assert.equal((await call("sections",write)).status,200)
+  assert.equal((await call("sections",write)).status,409)
+  assert.deepEqual((await call("sections")).data.sections,[sheet])
+  assert.deepEqual((await call("sections",{},"two")).data.sections,[])
+  assert.equal((await call("sections",{expected:1,sections:[{...sheet,products:[uuid()]}]})).status,403)
+  assert.equal((await call("sections",{expected:1,sections:[{...sheet,slides:[{id:"foreign",title:"",price:"",ratio:1}]}]})).status,400)
   const list = await call("list");
   assert.equal(list.status, 200);
   assert.equal(list.data.length, 1);

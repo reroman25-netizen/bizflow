@@ -9,7 +9,7 @@ export function ProductLibrary({
   query,
   search,
   edit,
-  storefront,
+
   placement,
   error,
   preview,
@@ -18,7 +18,7 @@ export function ProductLibrary({
   query: string;
   search: (q: string) => void;
   edit: (id?: string) => void;
-  storefront?: () => void;
+
   placement?: {
     selected: string[];
     busy: boolean;
@@ -52,7 +52,7 @@ export function ProductLibrary({
             {placement ? "В приложении" : "На витрине"} · {shown}   Скрыто ·{" "}
             {products.length - shown}
           </Summary>
-          {(!preview || storefront) && (
+          {!preview && (
             <div className="tb-card tb-menu">
               {!preview && (
                 <MenuRow
@@ -60,13 +60,6 @@ export function ProductLibrary({
                   title="Добавить позицию"
                   description="Товар или услуга"
                   onClick={() => edit()}
-                />
-              )}
-              {storefront && (
-                <MenuRow
-                  icon={<Store />}
-                  title="Прежняя витрина и категории"
-                  onClick={storefront}
                 />
               )}
             </div>
@@ -93,7 +86,8 @@ export function ProductLibrary({
               const description = [
                 formatKZT(p.price),
                 p.category,
-                !p.is_available && (placement ? "Включите доступность в карточке" : "Скрыто"),
+                !p.is_available &&
+                  (placement ? "Включите доступность в карточке" : "Скрыто"),
               ]
                 .filter(Boolean)
                 .join(" · ");

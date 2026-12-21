@@ -258,7 +258,8 @@ module.exports = async ({ routes, get, query, call, req, entry, base, b }) => {
     await e.goto(base + entry);
     await e.getByText("Tamyr Coffee", { exact: true }).click();
     await e.locator("nav").getByText("Приложение", { exact: true }).click();
-    await e.locator(".ta-shortcuts").getByText("Каталог").click();
+    await e.locator(".ta-studio-bar").getByText("Каталог").click();
+    await e.getByText("Показ товаров в приложении").click();
     const dlg = e.locator("dialog");
     const edit = async (price, availability) => {
       await e.bringToFront();

@@ -6,7 +6,12 @@ export type Collection = {
   size: 0 | 1 | 2;
   hideTitle: boolean;
   ratio?: 0 | 1 | 2 | 3;
-  items: { id: string; caption?: string }[];
+  items: {
+    id: string;
+    icon?: string;
+    ratio?: 0 | 1 | 2 | 3;
+    caption?: string;
+  }[];
 };
 export type Block = {
   group?: Collection;
@@ -21,6 +26,7 @@ export type AppDesign = {
   menu: boolean;
   accent?: string;
   catalog?: boolean;
+  shortcuts?: { catalog: boolean; cart: boolean; labels: string[] };
   pages: { title: string; hidden?: boolean; label?: string; blocks: Block[] }[];
 };
 export function validateDesign(
@@ -53,7 +59,27 @@ export function validateDesign(
     )
       fail();
   }
-  shape(root, ["version", "theme", "menu", "pages", "accent", "catalog"]);
+  shape(root, [
+    "version",
+    "theme",
+    "menu",
+    "pages",
+    "accent",
+    "catalog",
+    "shortcuts",
+  ]);
+  if (root.shortcuts !== undefined) {
+    const v = root.shortcuts;
+    shape(v, ["catalog", "cart", "labels"]);
+    if (
+      typeof v.catalog !== "boolean" ||
+      typeof v.cart !== "boolean" ||
+      !Array.isArray(v.labels) ||
+      v.labels.length !== 3
+    )
+      fail();
+    for (const t of v.labels) plain(t, 16);
+  }
   if (
     root.version !== 1 ||
     (root.accent !== undefined &&
@@ -94,7 +120,21 @@ export function validateDesign(
           fail();
         const seen = new Set<string>();
         for (const item of g.items) {
-          shape(item, ["id", "caption"]);
+          shape(item, ["id", "caption", "icon", "ratio"]);
+          if (
+            item.icon !== undefined &&
+            (g.type !== "categories" ||
+              typeof item.icon !== "string" ||
+              !/^s_[a-zA-Z0-9_-]{1,62}$/.test(item.icon) ||
+              !allowed.has(item.icon))
+          )
+            fail();
+          if (
+            item.ratio !== undefined &&
+            (!["slides", "gallery"].includes(g.type) ||
+              ![0, 1, 2, 3].includes(item.ratio))
+          )
+            fail();
           plain(item.id, 160);
           if (seen.has(item.id)) fail();
           seen.add(item.id);

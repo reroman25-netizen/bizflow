@@ -2,7 +2,7 @@
 import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
 import { Finance } from "./Finance";
 import { confirmed } from "./finance";
-import { ProductLibrary } from "./ProductLibrary";
+import { SectionLibrary } from "./SectionLibrary";
 import { PayOverview, type PaymentPanel } from "./PayOverview";
 import type { PaymentSettingsPublic } from "@/lib/types";
 import { ServiceGrid, Summary } from "@/components/business-ui/Services";
@@ -99,7 +99,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { TiyinLogo } from "@/components/ui/TiyinLogo";
 import { TiyinAiCenter } from "@/components/TiyinAiCenter";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
-import { VisualStorefrontEditor } from "@/components/VisualStorefrontEditor";
+
 import { YandexDeliverySettings } from "@/components/YandexDeliverySettings";
 import { canActivateFreeProTrial, hasActiveProAccess, getProPlanLabel, SAAS_BASE_MONTHLY_PRICE, SAAS_BASE_TRIAL_MONTHS, SAAS_PRO_MONTHLY_PRICE } from "@/lib/proPlan";
 import { OrderDeliveryControl } from "@/components/OrderDeliveryControl";
@@ -358,9 +358,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
   const [bonusModalSaving, setBonusModalSaving] = useState(false);
   const [activatingPro, setActivatingPro] = useState(false);
   const [paymentSaveError, setPaymentSaveError] = useState("");
-  const [productQuery,setProductQuery] = useState("");
-  const [editProductId,setEditProductId] = useState<string>();
-  const [addProductOpen, setAddProductOpen] = useState(false);
 
   const [origin, setOrigin] = useState("https://tiyin.kz");
   const [copied, setCopied] = useState(false);
@@ -1498,7 +1495,6 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
       setNewProdDuration("");
       setNewProdImageUrl("");
       setNewProdGallery([]);
-      setAddProductOpen(false);
       showNotice("Позиция добавлена в каталог.");
     }
   };
@@ -2701,16 +2697,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             } else openSettings(key);
           }}/>
         </div>}
-        {activeTab === "products" && <ProductLibrary products={products} query={productQuery}
-          preview={!!preview} search={setProductQuery} error={dataErrors.products}
-          storefront={() => {remember();setCatalogPanel("editor");setActiveTab("catalog");}}
-          edit={id => {
-            remember();
-            setEditProductId(id);
-            setAddProductOpen(!id);
-            setCatalogPanel("editor");
-            setActiveTab("catalog");
-          }}/>}
+        {(activeTab === "products" || (activeTab==="catalog"&&catalogPanel==="editor")) && (dataErrors.products?<p role="alert">Не удалось загрузить каталог</p>:<SectionLibrary key={business.id} library={{business,products,onProductsChange:setProducts}} preview={!!preview} apps={()=>{remember();setActiveTab("services");apps.openList()}}/>)}
         {activeTab === "analytics" && <div className="tb-stack">
           <h1>Аналитика</h1>
           {dataErrors.orders ? <p role="alert">Не удалось загрузить заказы.</p> : <>
@@ -2817,7 +2804,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
               </div>
             </section>
             <div className="workspace-actions">
-              <button type="button" onClick={() => { remember(); setCatalogPanel("editor"); setActiveTab("catalog"); setAddProductOpen(true); }}><PlusCircle/>Добавить</button>
+              <button type="button" onClick={() => { remember(); setActiveTab("products"); }}><PlusCircle/>Добавить</button>
               <button type="button" onClick={() => { remember(); setCatalogPanel("links"); setActiveTab("catalog"); }}><QrCode/>Мой QR</button>
               <button type="button" onClick={() => openSettings("cashback")}><Gift/>Бонусы</button>
               <button type="button" onClick={() => openSettings("payments")}><CreditCard/>Оплата</button>
@@ -2853,9 +2840,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
                       type="button"
                       onClick={() => {
                         remember();
-                        setActiveTab("catalog");
-                        setCatalogPanel("editor");
-                        setAddProductOpen(true);
+                        setActiveTab("products");
                       }}
                       className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
                     >
@@ -3744,29 +3729,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         )}
         {activeTab === "connect" && preview && <div data-testid="demo-connect"><ConnectWorkspace embedded /></div>}
 
-        {activeTab === "catalog" && <>
-          <div className="tb-stack mb-3 ui-screen">
-            <h1>{catalogPanel === "editor" ? "Витрина" : "Ссылки и QR"}</h1>
-            {catalogPanel === "editor" && <Summary kind="catalog" title={business.name}>
-              {dataErrors.products ? "Каталог недоступен" : `Доступно позиций · ${products.filter(p=>p.is_available).length}`}
-            </Summary>}
-          </div>
-          <div className="tb-card tb-menu mb-4">
-            {catalogPanel === "editor" && <MenuRow icon={<Package/>} title="Каталог" description="Товары и услуги"
-              onClick={() => {if (trail.at(-1)?.activeTab === "products") goBack(); else {remember();setActiveTab("products");}}}/>}
-            <MenuRow icon={<QrCode />} title={catalogPanel === "editor" ? "Ссылки и QR" : "Вернуться к редактору витрины"}
-              onClick={() => { if (trail.at(-1)?.activeTab === "catalog") goBack(); else { remember(); setCatalogPanel(catalogPanel === "editor" ? "links" : "editor"); } }} />
-          </div>
-          {catalogPanel === "editor" && <div className="tb-native-editor">
-            {preview ? <p className="tb-muted">В рабочем кабинете здесь открывается существующий редактор витрины.</p> : (
-              <VisualStorefrontEditor business={business} products={products}
-                onProductsChange={setProducts} onNotice={showNotice} onError={setUploadError}
-                initialEditId={editProductId} initialOpenAddProduct={addProductOpen}
-                onConsumedInitialAdd={() => {setAddProductOpen(false);setEditProductId(undefined);}} />
-            )}
-          </div>}
-        </>}
-
+        {activeTab === "catalog" && catalogPanel==="links" && <h1>Ссылки и QR</h1>}
         {/* TAB 5: SETTINGS */}
         {activeTab === "settings" && (
           <div key={settingsSection} className="space-y-4">

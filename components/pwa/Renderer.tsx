@@ -1,6 +1,9 @@
 "use client";
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
+  LayoutGrid,
+  Pencil,
+  UserRound,
   Home,
   Layers,
   Info,
@@ -110,6 +113,8 @@ export function Renderer({
     [info, show] = useState(false);
   const [query, search] = useState(""),
     [panel, open] = useState("");
+  const accountRef = useRef<HTMLSpanElement>(null);
+  const [extra, display] = useState("");
   const basket = useCart(view, mode === "public");
   const pages = d.pages.map((p, i) => ({ ...p, i })).filter((p) => !p.hidden);
   const at =
@@ -153,7 +158,7 @@ export function Renderer({
         type="button"
         className="pc-open"
         aria-label={p.name}
-        onClick={() => open(p.id)}
+        onClick={() => (display(""), open(p.id))}
       />
       {getProductPhotos(p).length > 0 && (
         <div>
@@ -197,7 +202,11 @@ export function Renderer({
           <b>{name.slice(0, 1)}</b>
         )}
         <strong>{name}</strong>
-        {mode === "public" && account}
+        {mode === "public" && account && (
+          <span className="pw-account" ref={accountRef}>
+            {account}
+          </span>
+        )}
         {view.shop && (
           <button
             className="pc-cart"
@@ -296,7 +305,9 @@ export function Renderer({
           <p role="status">Загрузка…</p>
         ) : error ? (
           <p role="alert">{error}</p>
-        ) : at === 0 && (d.catalog ?? view.shop) ? (
+        ) : at === 0 &&
+          (d.catalog ?? view.shop) &&
+          !(editor && blocks.some((b) => b.group)) ? (
           <section className="ta-assortment pw-list">
             <h2>Каталог</h2>
             <label className="pc-search">
@@ -339,25 +350,104 @@ export function Renderer({
           <ChevronRight size={18} />
         </button>
       )}
-      {dock && (
-        <Navigation
-          className={pages.length > 5 ? "pw-nav pw-many" : "pw-nav"}
-          label="Страницы приложения"
-          items={pages.map((p, i) => ({
-            id: String(p.i),
-            label: p.label || p.title,
-            icon:
-              i === 0 ? (
-                <Home />
-              ) : i === pages.length - 1 ? (
-                <Info />
-              ) : (
-                <Layers />
-              ),
-          }))}
-          current={String(at)}
-          onSelect={(v) => select(+v)}
-        />
+      {editor?.extra}
+      {(dock || editor) && (
+        <div className="pw-menuline">
+          {dock && (
+            <Navigation
+              className="pw-nav pw-many"
+              label="Страницы приложения"
+              items={[
+                ...pages.map((p, i) => ({
+                  id: String(p.i),
+                  label: p.label || p.title,
+                  icon: i === 0 ? <Home /> : <Layers />,
+                })),
+                ...(view.shop && d.shortcuts?.catalog !== false
+                  ? [
+                      {
+                        id: "catalog",
+                        label: d.shortcuts?.labels[0] || "Каталог",
+                        icon: <LayoutGrid />,
+                      },
+                    ]
+                  : []),
+                ...(view.shop && d.shortcuts?.cart !== false
+                  ? [
+                      {
+                        id: "cart",
+                        label: d.shortcuts?.labels[1] || "Корзина",
+                        icon: <ShoppingBag />,
+                      },
+                    ]
+                  : []),
+                ...(account || mode !== "public"
+                  ? [
+                      {
+                        id: "profile",
+                        label: d.shortcuts?.labels[2] || "Профиль",
+                        icon: <UserRound />,
+                      },
+                    ]
+                  : []),
+              ]}
+              current={String(at)}
+              onSelect={(v) => {
+                if (editor?.menu) {
+                  editor.menu();
+                  return;
+                }
+                if (v === "cart") {
+                  open("cart");
+                  void basket.update();
+                } else if (v === "profile") {
+                  if (account)
+                    accountRef.current?.querySelector("button")?.click();
+                  else display(v);
+                } else if (v === "catalog") {
+                  setFilter("");
+                  search("");
+                  display(v);
+                } else select(+v);
+              }}
+            />
+          )}
+          {editor?.menu && (
+            <button
+              className="pw-menuedit"
+              aria-label="Меню клиента"
+              onClick={editor.menu}
+            >
+              <Pencil size={17} />
+              {!dock && "Включить меню"}
+            </button>
+          )}
+        </div>
+      )}
+      {extra && (
+        <Sheet
+          title={extra === "profile" ? "Профиль" : "Каталог"}
+          close={() => display("")}
+        >
+          {extra === "profile" ? (
+            <p>
+              Вход доступен в опубликованном приложении с включённой
+              регистрацией.
+            </p>
+          ) : (
+            <div className="pw-list">
+              <input
+                type="search"
+                aria-label="Поиск товаров"
+                placeholder="Поиск по каталогу"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              {matches.map((p) => row(p))}
+              {!matches.length && <p>Нет товаров</p>}
+            </div>
+          )}
+        </Sheet>
       )}
       {panel && (
         <Commerce

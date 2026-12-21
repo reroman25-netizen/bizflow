@@ -22,11 +22,12 @@ async function bundle(business, orders) {
  import './components/business-ui/services.css'
  import {AppsWorkspace,useAppsWorkspace} from './app/dashboard/AppsWorkspace'
  function Harness(){
+ const [products,updateProducts]=React.useState([])
  const m=useAppsWorkspace("${business}")
  React.useEffect(()=>{m.openList()},[])
  return <div className="tiyin-business business-workspace"><main className="tb-content">
  <p className="tb-muted">Тестовая база · изолированная сессия</p>
- {m.route==='os'?<button onClick={m.openList}>Мои приложения</button>:<AppsWorkspace library={{business:{id:"${business}",name:"Atelier"},products:[],onProductsChange:()=>{}}} key={m.scope.app_id} model={m} back={()=>m.route==='list'?m.go('os'):m.back()}/>}
+ {m.route==='os'?<button onClick={m.openList}>Мои приложения</button>:<AppsWorkspace library={{business:{id:"${business}",name:"Atelier"},products,onProductsChange:updateProducts}} key={m.scope.app_id} model={m} back={()=>m.route==='list'?m.go('os'):m.back()}/>}
 
  </main></div>
  }
@@ -161,6 +162,24 @@ module.exports = async function (api, business, writeProduct, orders) {
         ),
       );
     }
+    for(const p of [one,two]){
+      assert.equal(await p.locator(".pw-unit").first().locator(".pw-empty").count(),4)
+      for(const title of ["Главная","Каталог","Корзина","Профиль"])await p.locator(".pw-nav").getByText(title,{exact:true}).waitFor()
+    }
+    if(process.env.CAP3){
+      await one.setViewportSize({width:390,height:1080});await one.screenshot({path:process.env.CAP3+"editor.png"});await one.setViewportSize({width:390,height:844})
+      await one.evaluate(()=>window.scrollTo(0,document.body.scrollHeight))
+      await one.screenshot({path:process.env.CAP3+"menu.png"})
+      await one.evaluate(()=>window.scrollTo(0,0))
+    }
+    for(const p of [one,two]){
+      await p.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));await p.waitForTimeout(350)
+      assert(await p.locator(".pw-menuedit").evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector(".ta-dock").getBoundingClientRect().top))
+    }
+    await one.locator(".pw-menuedit").click()
+    await one.locator("dialog").getByText("Корзина",{exact:true}).first().click()
+    await one.locator("dialog").getByText("В нижнем меню").waitFor()
+    await one.locator("dialog").getByRole("button",{name:"Закрыть"}).click()
     await edit(one, "Новый текст");
     await edit(two, "Локальная версия");
     await tap(one, "Сохранить черновик");
@@ -183,7 +202,25 @@ module.exports = async function (api, business, writeProduct, orders) {
     await tap(one, "Alma");
     await one.locator("nav").getByText("Приложение", { exact: true }).click();
     await one.getByText("Новый текст", { exact: true }).waitFor();
-    await one.locator(".ta-shortcuts").getByText("Каталог").click();
+    await one.locator(".ta-studio-bar").getByText("Каталог").click();
+    await one.getByText("Автозапчасти",{exact:false}).first().waitFor();
+    if(process.env.CAP3)await one.screenshot({path:process.env.CAP3+"catalog.png"})
+    await one.locator("dialog").getByText("Добавить раздел").click()
+    await one.getByPlaceholder("Название",{exact:true}).fill("Запчасти")
+    await one.locator("dialog").getByText("Добавить",{exact:true}).last().click()
+    await one.locator(".sc-rail").first().getByText(/Слайд 4/).waitFor()
+    if(process.env.CAP3)await one.screenshot({path:process.env.CAP3+"section.png"})
+    await one.locator(".sc-small .sc-slot").first().click();
+    await one.getByPlaceholder("Название",{exact:true}).fill("Фильтры");
+    await one.locator("dialog").getByText("Добавить",{exact:true}).last().click();
+    await one.locator(".sc-small").getByText("Фильтры").waitFor();
+    await one.locator(".sc-grid").getByText("Добавить товар").first().click();
+    await one.getByPlaceholder(/Масло/).fill("Фильтр T308");
+    await one.getByPlaceholder("15000").fill("4000");
+    await one.getByRole("button",{name:"Добавить",exact:true}).last().click();
+    await one.locator(".sc-grid").getByText(/Фильтр T308/).waitFor();
+    if(process.env.CAP3)await one.screenshot({path:process.env.CAP3+"product.png"})
+    await one.getByText("Показ товаров в приложении").click();
     const sheet = one.locator("dialog");
     await sheet.getByRole("searchbox").fill("нет такой позиции");
     await sheet.getByText(/Ничего не найдено/).waitFor();
@@ -216,6 +253,11 @@ module.exports = async function (api, business, writeProduct, orders) {
       .last()
       .getByText("Товар", { exact: true })
       .click();
+    await sheet.getByText("Взять из каталога").click();
+    await sheet.getByText("Запчасти",{exact:true}).click();
+    await sheet.getByText(/Фильтр T308/).waitFor();
+    assert.equal(await sheet.getByText(/Ваза ручной работы/).count(),0)
+    await sheet.getByText("Все",{exact:true}).click();
     await sheet
       .getByText(/Ваза ручной работы/)
       .first()
@@ -227,6 +269,7 @@ module.exports = async function (api, business, writeProduct, orders) {
       .first()
       .getByText("Слайд", { exact: true })
       .click();
+    await sheet.getByText("Взять из каталога").click();
     await sheet.getByText("В архив", { exact: true }).click();
     await tap(one, "Вернуть");
     await sheet.getByText("Слайд", { exact: true }).click();

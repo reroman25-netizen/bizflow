@@ -1,3 +1,4 @@
+import { validSections } from "@/lib/catalogSections";
 import { manifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { validateDesign } from "@/lib/appDesign.server";
@@ -39,6 +40,9 @@ function references(doc: unknown) {
     .pages) {
     for (const block of page.blocks) {
       if (block.media) media.push(block.media);
+      if (block.group?.type === "categories")
+        for (const item of block.group.items)
+          if (item.icon) media.push(item.icon);
       if (block.group && block.group.type !== "categories") {
         const target = ["products", "services"].includes(block.group.type)
           ? products
@@ -152,6 +156,36 @@ async function handle(req: Request) {
     if (!input || Array.isArray(input) || typeof input !== "object")
       return error(400);
     const { action, id } = input;
+    if (action === "sections") {
+      const business = req.headers.get("x-tiyin-business");
+      if (!business || !uuid.test(business)) return error(400);
+      const owner = await admin.rpc("tiyin_apps_workspace", {
+        p_actor: user.id,
+        p_action: "list",
+        p_id: null,
+        p_args: { business },
+      });
+      if (owner.error) return error(owner.error.code === "42501" ? 403 : 503);
+      const assets = await manifest(admin, business);
+      if (
+        !read &&
+        (!Number.isSafeInteger(input.expected) ||
+          input.expected < 0 ||
+          !validSections(input.sections, new Set(assets.map((a) => a.id))))
+      )
+        return error(400);
+      const r = await admin.rpc("tiyin_catalog_sections", {
+        p_actor: user.id,
+        p_business: business,
+        p_expected: read ? null : input.expected,
+        p_sections: read ? null : input.sections,
+      });
+      if (r.error)
+        return error(
+          r.error.code === "P4090" ? 409 : r.error.code === "42501" ? 403 : 503,
+        );
+      return reply({ ...r.data, assets });
+    }
     if (
       typeof action !== "string" ||
       !(
@@ -260,14 +294,14 @@ async function handle(req: Request) {
             hideTitle,
             layout:
               type === "categories" || type === "slides" ? "rail" : "grid",
-            size: type === "slides" ? 2 : 1,
+            size: 1,
             items: [],
           },
         });
         const blocks =
           template === "store"
             ? [
-                group("slides", "Слайды", true),
+                group("slides", "Слайды"),
                 group("categories", "Категории"),
                 group("products", "Товары"),
               ]

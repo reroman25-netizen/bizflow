@@ -43,7 +43,7 @@ interface VisualStorefrontEditorProps {
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
   // Reuse only the product sheet when the caller owns catalog navigation.
-  productSheet?: { close: () => void; error: string };
+  productSheet?: { service?:boolean; category?:string; created?:(p:Product)=>void; close: () => void; error: string };
   initialEditId?: string;
   initialOpenAddProduct?: boolean;
   onConsumedInitialAdd?: () => void;
@@ -156,7 +156,7 @@ export function VisualStorefrontEditor({
   const openNewProductModal = useCallback(
     (presetCategoryName?: string) => {
       setEditingProd(null);
-      setProdType(isServiceMode ? "service" : "product");
+      setProdType((productSheet?.service??isServiceMode) ? "service" : "product");
       setProdName("");
       setProdPrice("");
       setProdOldPrice("");
@@ -170,7 +170,7 @@ export function VisualStorefrontEditor({
       setProdImageUrl("");
       setProdGallery([]);
       setProdBadges(["in_stock"]);
-      setProdAvailable(!productSheet);
+      setProdAvailable(!productSheet||!!productSheet.created);
       setProdModalOpen(true);
     },
     [isServiceMode, selectedCat, categories, !!productSheet]
@@ -178,7 +178,7 @@ export function VisualStorefrontEditor({
 
   useEffect(() => {
     if (initialOpenAddProduct) {
-      openNewProductModal();
+      openNewProductModal(productSheet?.category);
       onConsumedInitialAdd?.();
     }
   }, [initialOpenAddProduct, openNewProductModal, onConsumedInitialAdd]);
@@ -661,6 +661,7 @@ export function VisualStorefrontEditor({
       }
       if (data) {
         onProductsChange((prev) => [data as Product, ...prev]);
+        productSheet?.created?.(data as Product);
       }
       setProdModalOpen(false);
       onNotice(productSheet ? "Позиция добавлена. Выберите, где её показать." : "Добавлено на витрину!");
