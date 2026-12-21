@@ -29,7 +29,8 @@ begin
  select pg_get_functiondef(oid),proacl into strict src,old_acl from pg_proc
  where oid=f and proowner=current_user::regrole and prosecdef and
  encode(sha256(convert_to(prosrc,'UTF8')),'hex')='83641c11e9968e371fe51b79a01c2f55d391fe1f20dc625c1e58d47a4110a1a0';
- src:=replace(src,'  IF p_order->>''wallet_scope'' = ''buyer-v1'' THEN',$new$
+ -- Use LF for the exact source match and both inserted fragments, even after CRLF paste.
+ src:=replace(src,'  IF p_order->>''wallet_scope'' = ''buyer-v1'' THEN',replace($new$
   IF EXISTS (select from tiyin_apps.checkout_scopes s where s.business_id=p_business and s.session_hash=p_session and s.channel='pwa') THEN
     perform 1 from tiyin_apps.purchase_gate where enabled for share;
     if not found then raise exception 'Disabled'; end if;
@@ -48,16 +49,16 @@ begin
           and c.user_id=p_buyer and c.id=r.client_id for update)) for share) end))
     THEN RAISE EXCEPTION 'Scope mismatch'; END IF;
     -- Never resolve a PWA client by unverified checkout contact.
-  ELSIF p_order->>'wallet_scope' = 'buyer-v1' THEN$new$);
- src:=replace(src,'  INSERT INTO public.order_access_grants (business_id, order_id, session_hash, buyer_id)
-  VALUES (p_business, new_id, p_session, p_buyer);',$new$
+  ELSIF p_order->>'wallet_scope' = 'buyer-v1' THEN$new$,chr(13),''));
+ src:=replace(src,'  INSERT INTO public.order_access_grants (business_id, order_id, session_hash, buyer_id)' || chr(10) ||
+ '  VALUES (p_business, new_id, p_session, p_buyer);',replace($new$
   IF EXISTS(select from tiyin_apps.checkout_scopes s where s.business_id=p_business and s.session_hash=p_session and s.channel='pwa') THEN
     INSERT INTO public.order_access_grants(business_id,order_id,session_hash,buyer_id,pwa_only,actions)
     VALUES(p_business,new_id,p_session,p_buyer,true,'{}');
   ELSE
     INSERT INTO public.order_access_grants(business_id,order_id,session_hash,buyer_id)
     VALUES(p_business,new_id,p_session,p_buyer);
-  END IF;$new$);
+  END IF;$new$,chr(13),''));
  if strpos(src,'Scope mismatch')=0 or strpos(src,'pwa_only')=0 then raise exception 'Patch mismatch';end if;
  execute src;
  if (select proacl from pg_proc where oid=f) is distinct from old_acl then raise exception 'ACL drift';end if;
