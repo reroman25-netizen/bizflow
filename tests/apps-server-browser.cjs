@@ -11,7 +11,7 @@ async function bundle(business, orders) {
  import {createRoot} from 'react-dom/client'
  import './components/ui/system.css'
  import Dashboard from './app/dashboard/Dashboard'
- const preview={${process.env.PWA10==="1"?`isolatedOrder:async(id,action)=>fetch("/pwa51/manage",{method:"POST",headers:{"content-type":"application/json","x-tiyin-csrf":"1"},body:JSON.stringify({id,action})}).then(r=>r.ok,()=>false),`:""}business:{id:"${business}",owner_id:"demo",name:"Atelier",slug:"atelier",city:"Алматы",is_active:true,plan_tier:"pro",paid_until:"2099-01-01",category:"Керамика"},traffic:{links:[],totalVisits:0,directCount:0,qrCount:0,customCounts:{}},orders:${JSON.stringify(orders)},products:[],clients:[]}
+ const preview={${process.env.PWA10 === "1" ? `isolatedOrder:async(id,action)=>fetch("/pwa51/manage",{method:"POST",headers:{"content-type":"application/json","x-tiyin-csrf":"1"},body:JSON.stringify({id,action})}).then(r=>r.ok,()=>false),` : ""}business:{id:"${business}",owner_id:"demo",name:"Atelier",slug:"atelier",city:"Алматы",is_active:true,plan_tier:"pro",paid_until:"2099-01-01",category:"Керамика"},traffic:{links:[],totalVisits:0,directCount:0,qrCount:0,customCounts:{}},orders:${JSON.stringify(orders)},products:[],clients:[]}
  createRoot(document.getElementById('root')).render(<Dashboard preview={preview}/>)
  `
         : `
@@ -99,7 +99,10 @@ module.exports = async function (api, business, writeProduct, orders) {
       await page.route("**/*", async (route) => {
         const r = route.request(),
           url = new URL(r.url());
-        if (url.hostname === "fixture.invalid" && url.pathname.endsWith(".webp"))
+        if (
+          url.hostname === "fixture.invalid" &&
+          url.pathname.endsWith(".webp")
+        )
           return route.fulfill({
             path: require.resolve("./pwa/assets/vase.webp"),
             contentType: "image/webp",
@@ -136,10 +139,9 @@ module.exports = async function (api, business, writeProduct, orders) {
     }
     const tap = (p, s) => p.getByText(s, { exact: true }).last().click();
     async function edit(p, title) {
-      await tap(p, "Редактировать");
-      await tap(p, "Добавить текст");
-      await p.locator("dialog input").fill(title);
-      await tap(p, "Готово");
+      await p.locator(".pw-title").last().click();
+      await p.locator("dialog input:not([type=checkbox])").fill(title);
+      await tap(p, "Сохранить");
     }
     const one = await open(390);
     await one.getByText("Atelier", { exact: true }).waitFor();
@@ -171,7 +173,7 @@ module.exports = async function (api, business, writeProduct, orders) {
       await two.locator("textarea").inputValue(),
       /Локальная версия/,
     );
-    await tap(one, "Публикация");
+    await tap(one, "Опубликовать");
     await tap(one, "Опубликовать версию");
     await one.getByText("Сохранено · версия 3").waitFor();
     await one.locator(".ta-name").click();
@@ -181,7 +183,7 @@ module.exports = async function (api, business, writeProduct, orders) {
     await tap(one, "Alma");
     await one.locator("nav").getByText("Приложение", { exact: true }).click();
     await one.getByText("Новый текст", { exact: true }).waitFor();
-    await one.locator(".ta-tools").getByText("Каталог").click();
+    await one.locator(".ta-shortcuts").getByText("Каталог").click();
     const sheet = one.locator("dialog");
     await sheet.getByRole("searchbox").fill("нет такой позиции");
     await sheet.getByText(/Ничего не найдено/).waitFor();
@@ -209,39 +211,45 @@ module.exports = async function (api, business, writeProduct, orders) {
       .click();
     await sheet.getByRole("button", { name: "Закрыть" }).click();
     await sheet.waitFor({ state: "detached" });
-    assert.equal(
-      await one.locator(".ta-assortment strong").first().innerText(),
-      "Ваза ручной работы",
-    );
-    await one.reload();
-    await tap(one, "Alma");
-    await one.locator("nav").getByText("Приложение", { exact: true }).click();
     await one
-      .locator(".ta-assortment")
-      .getByText("Ваза ручной работы")
-      .waitFor();
-    await tap(one, "Медиатека");
+      .locator(".pw-edbar")
+      .last()
+      .getByText("Товар", { exact: true })
+      .click();
+    await sheet
+      .getByText(/Ваза ручной работы/)
+      .first()
+      .click();
+    await sheet.getByText(/Добавить на витрину · 1/).click();
+    await one.locator(".pw-cell").getByText("Ваза ручной работы").waitFor();
+    await one
+      .locator(".pw-edbar")
+      .first()
+      .getByText("Слайд", { exact: true })
+      .click();
     await sheet.getByText("В архив", { exact: true }).click();
     await tap(one, "Вернуть");
-    await tap(one, "Слайд");
+    await sheet.getByText("Слайд", { exact: true }).click();
     await sheet.locator(".ta-gallery img").first().click();
     await one.waitForFunction(() => {
-      const slide = document.querySelector(".ta-slides img");
+      const slide = document.querySelector(".pw-unit .pw-shot img");
       return slide?.complete && slide.naturalWidth > 0;
     });
-    await tap(one, "Редактировать");
-    const grips = sheet.locator(".ta-grip");
+    if (process.env.TIYIN_EDITOR_CAPTURE)
+      await one.screenshot({
+        path: process.env.TIYIN_EDITOR_CAPTURE,
+        fullPage: true,
+      });
+    const grips = one.locator(".pw-edbar .pw-grip");
     await grips.first().dragTo(grips.nth(1));
-    await sheet.locator(".ta-block").first().getByText("Слайд").waitFor();
-    await sheet.getByRole("button", { name: "Закрыть" }).click();
-    await sheet.waitFor({ state: "detached" });
+    await one.locator(".pw-unit").nth(1).locator("img").waitFor();
     await tap(one, "Сохранить черновик");
     await one.getByText("Сохранено · версия 4").waitFor();
-    await tap(one, "Публикация");
+    await tap(one, "Опубликовать");
     await tap(one, "История версий");
     await tap(one, "Восстановить в черновик");
     await one.getByText("Сохранено · версия 5").waitFor();
-    assert.equal(await one.locator(".ta-slides").count(), 0);
+    assert.equal(await one.locator(".pw-unit .pw-shot img").count(), 0);
     const sharedAssets = await bundle(business, orders);
     const dashboard = await open(390, sharedAssets);
     await require("./apps-orders-browser.cjs")(dashboard, "New");

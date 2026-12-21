@@ -366,6 +366,8 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     ],
   };
   for (const block of [
+    {kind:"section",text:"Товары",group:{type:"products",layout:"rail",size:0,hideTitle:true,items:[{id:foreign}]}},
+    {kind:"section",text:"Фото",group:{type:"gallery",layout:"grid",size:1,hideTitle:false,items:[{id:"p_"+otherPhoto+"_webp"}]}},
     { kind: "product", text: "x", product: foreign },
     { kind: "cover", text: "x", media: "p_" + otherPhoto + "_webp" },
   ]) {

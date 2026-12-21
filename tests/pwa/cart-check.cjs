@@ -244,7 +244,7 @@ module.exports = async ({ routes, get, query, call, req, entry, base, b }) => {
     await e.goto(base + entry);
     await e.getByText("Tamyr Coffee", { exact: true }).click();
     await e.locator("nav").getByText("Приложение", { exact: true }).click();
-    await e.getByText("Предпросмотр", { exact: true }).click();
+    await e.getByLabel("Клиентский предпросмотр").click();
     await e
       .locator("dialog .pw-list")
       .getByRole("button", { name: product.name })
@@ -258,7 +258,7 @@ module.exports = async ({ routes, get, query, call, req, entry, base, b }) => {
     await e.goto(base + entry);
     await e.getByText("Tamyr Coffee", { exact: true }).click();
     await e.locator("nav").getByText("Приложение", { exact: true }).click();
-    await e.locator(".ta-tools").getByText("Каталог").click();
+    await e.locator(".ta-shortcuts").getByText("Каталог").click();
     const dlg = e.locator("dialog");
     const edit = async (price, availability) => {
       await e.bringToFront();

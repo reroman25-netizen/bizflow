@@ -1,6 +1,15 @@
 // JSON input only. Media references are opaque IDs resolved against a server-owned
 // manifest for this business/app. Never render strings as markup or URL attributes.
+export type Collection = {
+  type: "products" | "services" | "categories" | "slides" | "gallery";
+  layout: "grid" | "rail";
+  size: 0 | 1 | 2;
+  hideTitle: boolean;
+  ratio?: 0 | 1 | 2 | 3;
+  items: { id: string; caption?: string }[];
+};
 export type Block = {
+  group?: Collection;
   kind: "cover" | "text" | "product" | "section" | "image" | "slide";
   text: string;
   product?: string;
@@ -65,8 +74,40 @@ export function validateDesign(
     plain(p.title, 40);
     if (!Array.isArray(p.blocks) || p.blocks.length > 32) fail();
     for (const b of p.blocks) {
-      shape(b, ["kind", "text", "media", "product"]);
+      shape(b, ["kind", "text", "media", "product", "group"]);
       plain(b.text, 160);
+      if (b.group !== undefined) {
+        if (b.kind !== "section") fail();
+        const g = b.group;
+        shape(g, ["type", "layout", "size", "hideTitle", "ratio", "items"]);
+        if (
+          !["products", "services", "categories", "slides", "gallery"].includes(
+            g.type,
+          ) ||
+          !["rail", "grid"].includes(g.layout) ||
+          ![0, 1, 2].includes(g.size) ||
+          typeof g.hideTitle !== "boolean" ||
+          (g.ratio !== undefined && ![0, 1, 2, 3].includes(g.ratio)) ||
+          !Array.isArray(g.items) ||
+          g.items.length > 80
+        )
+          fail();
+        const seen = new Set<string>();
+        for (const item of g.items) {
+          shape(item, ["id", "caption"]);
+          plain(item.id, 160);
+          if (seen.has(item.id)) fail();
+          seen.add(item.id);
+          if (item.caption !== undefined) plain(item.caption, 160);
+          if (g.type === "products" || g.type === "services") {
+            if (!products.has(item.id)) fail();
+          } else if (
+            g.type !== "categories" &&
+            (!/^[-a-zA-Z0-9_]{1,64}$/.test(item.id) || !allowed.has(item.id))
+          )
+            fail();
+        }
+      }
       if (b.kind === "product") {
         if (
           b.media !== undefined ||

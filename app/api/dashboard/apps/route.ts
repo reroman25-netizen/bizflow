@@ -39,6 +39,12 @@ function references(doc: unknown) {
     .pages) {
     for (const block of page.blocks) {
       if (block.media) media.push(block.media);
+      if (block.group && block.group.type !== "categories") {
+        const target = ["products", "services"].includes(block.group.type)
+          ? products
+          : media;
+        for (const item of block.group.items) target.push(item.id);
+      }
       if (block.product) products.push(block.product);
     }
   }
@@ -237,13 +243,50 @@ async function handle(req: Request) {
         return error(400);
       args.name = input.name.trim();
       args.shop = input.shop;
-      if (action === "create")
+      if (action === "create") {
+        fields.push("starter");
+        const template = input.starter;
+        if (
+          template !== undefined &&
+          (!["products", "services", "store", "company"].includes(template) ||
+            input.shop !== (template !== "company"))
+        )
+          return error(400);
+        const group = (type: string, text: string, hideTitle = false) => ({
+          kind: "section",
+          text,
+          group: {
+            type,
+            hideTitle,
+            layout:
+              type === "categories" || type === "slides" ? "rail" : "grid",
+            size: type === "slides" ? 2 : 1,
+            items: [],
+          },
+        });
+        const blocks =
+          template === "store"
+            ? [
+                group("slides", "Слайды", true),
+                group("categories", "Категории"),
+                group("products", "Товары"),
+              ]
+            : template === "products"
+              ? [group("products", "Товары", true)]
+              : template
+                ? [
+                    group("gallery", "Фото и видео", true),
+                    group("services", "Услуги"),
+                  ]
+                : [];
         args.document = design({
           version: 1,
           theme: "ocean",
           menu: input.shop,
-          pages: [{ title: "Главная", blocks: [] }],
+          pages: [{ title: "Главная", blocks }],
+          ...(template ? { catalog: false } : {}),
         });
+      }
     }
     if (action === "save" || action === "publish") {
       fields.push("expected");

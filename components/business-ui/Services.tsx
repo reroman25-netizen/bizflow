@@ -21,7 +21,7 @@ export function ServiceGrid({
 }) {
   return (
     <div className="service-grid">
-      {(Object.keys(services) as Service[]).filter(key=>key!=="products").map((key) => {
+      {(Object.keys(services) as Service[]).filter(key=>key!=="catalog").map((key) => {
         const [title, brand, description] = services[key];
         return (
           <button

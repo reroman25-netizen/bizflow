@@ -82,6 +82,12 @@ export async function published(
   const raw = r.document as View["design"];
   for (const p of raw?.pages ?? [])
     for (const b of p.blocks ?? []) {
+      if (b.group && b.group.type !== "categories") {
+        const target = ["products", "services"].includes(b.group.type)
+          ? ids
+          : refs;
+        for (const item of b.group.items) target.add(item.id);
+      }
       if (typeof b.media === "string") refs.add(b.media);
       if (typeof b.product === "string") ids.add(b.product);
     }
@@ -160,6 +166,24 @@ export async function published(
       continue;
     }
     p.blocks = p.blocks.filter((b) => {
+      if (b.group) {
+        const g = b.group;
+        g.items = g.items.filter(({ id }) => {
+          if (g.type === "categories")
+            return visible.some((p) => p.category === id);
+          if (g.type === "gallery" || g.type === "slides") {
+            if (!assets.has(id)) return false;
+            used.add(id);
+            return true;
+          }
+          const p = visible.find((x) => x.id === id);
+          if (!p || (p.item_type === "service") !== (g.type === "services"))
+            return false;
+          selected.add(id);
+          return true;
+        });
+        return !!g.items.length;
+      }
       if (b.kind === "product") {
         if (!visible.some((x) => x.id === b.product)) return false;
         selected.add(b.product!);

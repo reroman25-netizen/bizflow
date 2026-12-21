@@ -2,7 +2,7 @@
 import { QRCodeSVG } from "qrcode.react";
 import { Renderer } from "@/components/pwa/Renderer";
 import { AppManagement, sections, pending } from "./AppManagement";
-import { Library, History, BlockList, PageEditor, useMedia } from "./AppStudio";
+import { Library, History, PageEditor, useMedia } from "./AppStudio";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -30,8 +30,8 @@ import {
   UserCheck,
   Megaphone,
   QrCode,
-  ArrowUp,
   Trash2,
+  Undo2,
   Check,
 } from "lucide-react";
 import {
@@ -56,6 +56,10 @@ import {
   type LibraryContext,
 } from "./AppCatalog";
 import "./apps.css";
+import { CollectionSettings, collection } from "./CollectionSettings";
+import { names } from "@/components/pwa/Collections";
+import type { Collection } from "@/lib/appDesign.server";
+import { getProductPhotos } from "@/lib/storeProduct";
 
 const tabs = [
   { id: "home", label: "Главная", icon: <Home /> },
@@ -296,9 +300,20 @@ export function useAppsWorkspace(
       enter(key);
     else void request("get", { id: key });
   }
-  async function create(name: string, shop: boolean) {
-    if (!demo) return request("create", { name, shop });
+  async function create(name: string, shop: boolean, starter: string) {
+    if (!demo) return request("create", { name, shop, starter });
     const item = sample("demo-" + crypto.randomUUID(), name, shop);
+    item.draft.catalog = false;
+    item.draft.pages[0].blocks =
+      starter === "store"
+        ? [
+            collection("slides"),
+            collection("categories"),
+            collection("products"),
+          ]
+        : starter === "products"
+          ? [collection("products")]
+          : [collection("gallery"), collection("services")];
     setItems([...items, item]);
     enter(item.id);
     return true;
@@ -335,14 +350,6 @@ export function useAppsWorkspace(
     warning,
   };
 }
-const tools = [
-  ["Каталог", Store],
-  ["Медиатека", Images],
-  ["Страницы", Files],
-  ["Блоки", Layers],
-  ["Дизайн", Palette],
-  ["Клиентское меню", Menu],
-] as const;
 const management = [
   ["Информация о приложении", Info, "Название и тип"],
   ["Оплата", WalletCards, "TIYIN PAY и оплата при получении"],
@@ -417,7 +424,10 @@ export function AppsWorkspace({
     true,
   );
   const [mediaMode, setMode] = useState<"cover" | "image" | "slide">("cover");
-  const [newKind, setKind] = useState<"text" | "section">("text");
+  const [newBlock, setNewBlock] = useState(() => collection("products"));
+  const [cell, setCell] = useState(0);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [starter, setStarter] = useState("store");
   const [form, edit] = useState<string | null>(null);
   const [notice, notify] = useState("");
   const catalog = useAppCatalog(
@@ -446,7 +456,12 @@ export function AppsWorkspace({
     const time = Date.parse(o.created_at);
     return time >= data.bins[0].time && time <= now;
   });
+  const [undo, setUndo] = useState<{ draft: AppDesign; page: number }[]>([]);
+  useEffect(() => {
+    setUndo([]);
+  }, [x.revision, x.id]);
   function change(patch: Partial<AppDesign>) {
+    setUndo((last) => [...last.slice(-14), { draft: d, page: at }]);
     update({ draft: { ...d, ...patch } });
   }
   function changePage(patch: Partial<typeof active>) {
@@ -494,11 +509,88 @@ export function AppsWorkspace({
   function tool(title: string) {
     input("");
     if (title === "Медиатека") setMode("cover");
+    if (title === "Каталог") pick(-1);
     open(title);
   }
+  const group = blocks[index]?.group;
+  function startFill(i: number) {
+    pick(i);
+    input("");
+    setChosen([]);
+    notify("");
+    open("Наполнить блок");
+  }
+  function append(ids: string[]) {
+    if (!group) return;
+    const extra = ids.filter((id) => !group.items.some((it) => it.id === id));
+    if (!extra.length || extra.length + group.items.length > 80) {
+      notify("Уже добавлено или достигнут лимит 80 карточек.");
+      return;
+    }
+    patchBlock({
+      group: {
+        ...group,
+        items: [...group.items, ...extra.map((id) => ({ id }))],
+      },
+    });
+    close();
+  }
+  const options = Array.from(
+    new Map(
+      (group?.type === "categories"
+        ? catalog.visible
+        : catalog.products.filter((p) => p.is_available)
+      ).flatMap((p) => {
+        const category = group?.type === "categories";
+        if (
+          !category &&
+          (p.item_type === "service") !== (group?.type === "services")
+        )
+          return [];
+        const id = category ? p.category : p.id;
+        if (!id) return [];
+        const src = media.assets.find(
+          (a) => a.kind === "image" && a.url === getProductPhotos(p)[0],
+        )?.url;
+        return [
+          [
+            id,
+            {
+              id,
+              src,
+              title: category ? id : p.name + " · " + formatKZT(p.price),
+            },
+          ] as const,
+        ];
+      }),
+    ).values(),
+  );
+  const needsPlacement =
+    group && ["services", "products"].includes(group.type)
+      ? chosen.filter((id) => !catalog.selected.includes(id))
+      : [];
   const preview = (
     <Renderer
       key={x.id}
+      editor={
+        panel === "Предпросмотр" || live
+          ? undefined
+          : {
+              save: (list) => changePage({ blocks: list }),
+              add: (i) => startFill(i),
+              settings: (i) => {
+                pick(i);
+                input(blocks[i].text);
+                open(blocks[i].group ? "Настроить блок" : "Изменить блок");
+              },
+              item: (i, j) => {
+                pick(i);
+                setCell(j);
+                input(blocks[i].group?.items[j]?.caption ?? "");
+                open("Карточка");
+              },
+            }
+      }
       mode={panel === "Предпросмотр" || live ? "preview" : "edit"}
       page={at}
       onPage={select}
@@ -752,41 +844,82 @@ export function AppsWorkspace({
       )}
       {route === "design" && (
         <>
-          <div className="tb-row">
-            <h2 className="tb-grow">Приложение</h2>
-            <button className="ta-action" onClick={() => tool("Предпросмотр")}>
-              Предпросмотр
+          <div className="ta-studio-bar">
+            <button onClick={() => tool("Страницы")}>
+              {active.title}
+              <ChevronsUpDown size={16} />
+            </button>
+            <button onClick={() => tool("Дизайн")}>
+              <Palette size={17} />
+              Дизайн
+            </button>
+            <button
+              disabled={blocks.length >= 32}
+              onClick={() => tool("Добавить блок")}
+            >
+              <Plus size={17} />
+              Блок
             </button>
           </div>
-          <div className="ta-tools">
-            {tools.map(([title, Icon]) => (
-              <button key={title} onClick={() => tool(title)}>
-                <Icon size={21} />
-                {title}
+          <div className="ta-shortcuts">
+            {undo.length > 0 && (
+              <button
+                aria-label="Отменить изменение оформления"
+                disabled={m.busy}
+                onClick={() => {
+                  const step = undo[undo.length - 1];
+                  update({ draft: step.draft });
+                  select(step.page);
+                  setUndo(undo.slice(0, -1));
+                }}
+              >
+                <Undo2 size={17} />
               </button>
-            ))}
+            )}
+            {!m.demo && (
+              <button
+                disabled={m.busy || x.conflict || (!x.dirty && !!x.revision)}
+                onClick={() =>
+                  m.request("save", {
+                    id: x.id,
+                    expected: x.revision,
+                    document: d,
+                  })
+                }
+              >
+                {x.dirty || !x.revision
+                  ? "Сохранить черновик"
+                  : "Сохранено · версия " + x.revision}
+              </button>
+            )}
+            <button onClick={() => tool("Публикация")}>
+              <Globe size={16} />
+              Опубликовать
+            </button>
           </div>
-          <PrimaryButton onClick={() => tool("Блоки")}>
-            Редактировать
-          </PrimaryButton>
-          {!m.demo && (
-            <PrimaryButton
-              disabled={m.busy || x.conflict || (!x.dirty && !!x.revision)}
-              onClick={() =>
-                m.request("save", {
-                  id: x.id,
-                  expected: x.revision,
-                  document: d,
-                })
-              }
-            >
-              {x.dirty || !x.revision
-                ? "Сохранить черновик"
-                : "Сохранено · версия " + x.revision}
-            </PrimaryButton>
-          )}
-          <Card>{publish}</Card>
           {preview}
+          <button
+            className="ta-new-block"
+            disabled={blocks.length >= 32}
+            onClick={() => tool("Добавить блок")}
+          >
+            <Plus size={18} />
+            Добавить блок
+          </button>
+          <div className="ta-shortcuts">
+            <button onClick={() => tool("Каталог")}>
+              <Store size={17} />
+              Каталог
+            </button>
+            <button onClick={() => tool("Клиентское меню")}>
+              <Menu size={17} />
+              Меню клиента
+            </button>
+          </div>
+          <small>
+            Потяните за точки на карточке или у заголовка, чтобы изменить
+            порядок.
+          </small>
         </>
       )}
       {route === "manage" && (
@@ -843,7 +976,11 @@ export function AppsWorkspace({
         <Sheet
           title={panel}
           close={close}
-          busy={configBusy || m.busy || (panel === "Каталог" && catalog.busy)}
+          busy={
+            configBusy ||
+            m.busy ||
+            (["Каталог", "Наполнить блок"].includes(panel) && catalog.busy)
+          }
         >
           <div className="ta-sheet tb-stack store-scroll">
             <h2>{panel}</h2>
@@ -879,21 +1016,32 @@ export function AppsWorkspace({
             {panel === "Создать приложение" && (
               <>
                 {field("Название", name, input)}
-                <div className="ui-segments">
-                  {["Магазин", "Компания"].map((t, i) => (
-                    <button
-                      key={t}
-                      aria-pressed={shop === (i === 0)}
-                      onClick={() => kind(!i)}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
+                <label>
+                  С чего начать
+                  <select
+                    className="ta-input"
+                    value={starter}
+                    onChange={(e) => setStarter(e.target.value)}
+                  >
+                    <option value="store">
+                      Магазин · слайды, категории и товары
+                    </option>
+                    <option value="products">Только товары</option>
+                    <option value="services">Услуги с корзиной</option>
+                    <option value="company">Компания без корзины</option>
+                  </select>
+                </label>
                 <PrimaryButton
                   disabled={m.busy || !name.trim()}
                   onClick={async () => {
-                    if (await m.create(name.trim(), shop)) close();
+                    if (
+                      await m.create(
+                        name.trim(),
+                        starter !== "company",
+                        starter,
+                      )
+                    )
+                      close();
                   }}
                 >
                   Создать черновик
@@ -901,110 +1049,272 @@ export function AppsWorkspace({
               </>
             )}
             {(panel === "Предпросмотр" || live) && preview}
-            {panel === "Блоки" && (
+            {panel === "Добавить блок" && (
               <>
-                <strong>{active.title}</strong>
-                <BlockList
-                  blocks={blocks}
-                  save={(list) => changePage({ blocks: list })}
-                  edit={(i) => {
-                    pick(i);
-                    input(blocks[i].text);
-                    open("Изменить блок");
+                {(
+                  [
+                    "products",
+                    "services",
+                    "slides",
+                    "gallery",
+                    "categories",
+                  ] as const
+                ).map((k, i) => {
+                  const Icon = [ShoppingBag, Gift, Layers, Images, Store][i];
+                  return (
+                    <MenuRow
+                      key={k}
+                      icon={<Icon />}
+                      title={names[k]}
+                      description={
+                        [
+                          "Подборка из каталога",
+                          "Например, стрижки или ремонт",
+                          "Баннер или карусель",
+                          "Фотографии и ролики",
+                          "Иконки с названиями",
+                        ][i]
+                      }
+                      onClick={() => {
+                        pick(blocks.length);
+                        setNewBlock(collection(k));
+                        open("Настроить блок");
+                      }}
+                    />
+                  );
+                })}
+              </>
+            )}
+            {panel === "Настроить блок" &&
+              (blocks[index] ?? newBlock).group && (
+                <CollectionSettings
+                  initial={blocks[index] ?? newBlock}
+                  save={(b) => {
+                    const next = blocks.slice();
+                    next[index] = b;
+                    changePage({ blocks: next });
+                    if (!blocks[index]) startFill(index);
+                    else close();
                   }}
+                  remove={
+                    blocks[index]
+                      ? () => {
+                          changePage({
+                            blocks: blocks.filter((_, i) => i !== index),
+                          });
+                          close();
+                        }
+                      : undefined
+                  }
                 />
-                {blocks.length >= 32 ? (
-                  <p>На странице уже 32 блока</p>
+              )}
+            {panel === "Наполнить блок" && group && (
+              <>
+                <strong>{blocks[index].text}</strong>
+                {group.type === "slides" || group.type === "gallery" ? (
+                  <>
+                    {!m.demo && (
+                      <Library
+                        initial={group.type === "slides" ? "slide" : "image"}
+                        model={media}
+                        add={(b) => {
+                          if (b.media) append([b.media]);
+                        }}
+                      />
+                    )}
+                    {m.demo &&
+                      covers.map((v, i) => (
+                        <button key={v} onClick={() => append([v])}>
+                          <Photo id={String(i)} />
+                          Выбрать
+                        </button>
+                      ))}
+                  </>
                 ) : (
                   <>
-                    <div className="ta-add">
-                      <button
-                        onClick={() => {
-                          setKind("section");
-                          pick(blocks.length);
-                          tool("Изменить блок");
-                        }}
-                      >
-                        Заголовок секции
-                      </button>
-                      <button onClick={() => open("Товарный блок")}>
-                        Товар или услуга
-                      </button>
-                      <button
-                        onClick={() => {
-                          setMode("image");
-                          open("Медиатека");
-                        }}
-                      >
-                        Фото и видео
-                      </button>
-                      <button
-                        onClick={() => {
-                          setMode("slide");
-                          open("Медиатека");
-                        }}
-                      >
-                        Слайд
-                      </button>
+                    <p>
+                      Выберите из общего каталога. Можно отметить несколько
+                      карточек.
+                    </p>
+                    <input
+                      type="search"
+                      className="ta-input"
+                      value={name}
+                      placeholder="Поиск по каталогу"
+                      onChange={(e) => input(e.target.value)}
+                    />
+                    <div className="ta-choices">
+                      {options
+                        .filter((o) =>
+                          o.title.toLowerCase().includes(name.toLowerCase()),
+                        )
+                        .map((o) => (
+                          <button
+                            key={o.id}
+                            disabled={group.items.some((it) => it.id === o.id)}
+                            aria-pressed={chosen.includes(o.id)}
+                            onClick={() =>
+                              setChosen(
+                                chosen.includes(o.id)
+                                  ? chosen.filter((id) => id !== o.id)
+                                  : [...chosen, o.id],
+                              )
+                            }
+                          >
+                            {o.src ? (
+                              <img src={o.src} alt="" />
+                            ) : (
+                              <ShoppingBag />
+                            )}
+                            {o.title}
+                            {group.type !== "categories" &&
+                              !catalog.selected.includes(o.id) && (
+                                <small>Не показано</small>
+                              )}
+                            {chosen.includes(o.id) ||
+                            group.items.some((it) => it.id === o.id) ? (
+                              <Check />
+                            ) : null}
+                          </button>
+                        ))}
                     </div>
+                    {catalog.error && <p role="alert">{catalog.error}</p>}
+                    {!options.length && !catalog.busy && (
+                      <p>
+                        Включите показ в каталоге приложения.
+                        {group.type === "categories"
+                          ? " Категория берётся из карточки товара."
+                          : ""}
+                      </p>
+                    )}
+                    {!!needsPlacement.length && (
+                      <p>
+                        Показ в «{x.name}» включится сразу для{" "}
+                        {needsPlacement.length} поз. Если опубликован весь
+                        каталог, клиенты увидят их до публикации блока.
+                      </p>
+                    )}
                     <PrimaryButton
-                      onClick={() => {
-                        setKind("text");
-                        pick(blocks.length);
-                        tool("Изменить блок");
+                      disabled={
+                        catalog.busy ||
+                        !chosen.length ||
+                        chosen.length + group.items.length > 80
+                      }
+                      onClick={async () => {
+                        if (
+                          needsPlacement.length &&
+                          !(await catalog.include(needsPlacement))
+                        )
+                          return;
+                        append(chosen);
                       }}
                     >
-                      Добавить текст
+                      {needsPlacement.length
+                        ? "Включить показ и добавить"
+                        : "Добавить на витрину"}{" "}
+                      · {chosen.length}
                     </PrimaryButton>
+                    {!m.demo && (
+                      <MenuRow
+                        title="Создать товар или услугу"
+                        icon={<Plus />}
+                        description="Выберите новую позицию после сохранения"
+                        onClick={() => {
+                          input("");
+                          edit("");
+                        }}
+                      />
+                    )}
+                    <MenuRow
+                      title="Общий каталог"
+                      icon={<Store />}
+                      description="Выбрать, что показывать в приложении"
+                      onClick={() => open("Каталог")}
+                    />
                   </>
                 )}
-                <MenuRow
-                  icon={<Store />}
-                  title="Весь каталог на главной"
-                  description={(d.catalog ?? x.shop) ? "Включён" : "Выключен"}
-                  onClick={() => change({ catalog: !(d.catalog ?? x.shop) })}
-                />
+                {notice && <p role="alert">{notice}</p>}
               </>
             )}
-            {panel === "Товарный блок" && (
+            {panel === "Карточка" && group && group.items[cell] && (
               <>
-                <p>Выберите позицию, опубликованную в этом приложении.</p>
-                {catalog.visible.map((p) => (
-                  <button
-                    key={p.id}
-                    onClick={() =>
-                      addBlock({
-                        kind: "product",
-                        text: "Рекомендуем",
-                        product: p.id,
-                      })
-                    }
-                  >
-                    {p.name} · {formatKZT(p.price)}
-                  </button>
-                ))}
-                <button onClick={() => open("Каталог")}>Открыть каталог</button>
-              </>
-            )}
-            {panel === "Изменить блок" && (
-              <>
-                {field("Текст", name, input, 160)}
-                <PrimaryButton
-                  disabled={m.busy || !name.trim()}
+                {group.type === "gallery" || group.type === "slides" ? (
+                  <>
+                    {field("Подпись к фото или видео", name, input, 160)}
+                    <PrimaryButton
+                      onClick={() => {
+                        patchBlock({
+                          group: {
+                            ...group,
+                            items: group.items.map((v, i) =>
+                              i === cell
+                                ? {
+                                    id: v.id,
+                                    ...(name.trim()
+                                      ? { caption: name.trim() }
+                                      : {}),
+                                  }
+                                : v,
+                            ),
+                          },
+                        });
+                        close();
+                      }}
+                    >
+                      Готово
+                    </PrimaryButton>
+                  </>
+                ) : group.type === "categories" ? (
+                  <strong>{group.items[cell].id}</strong>
+                ) : (
+                  !m.demo && (
+                    <MenuRow
+                      title="Изменить в каталоге"
+                      description="Изменения затронут все приложения бизнеса"
+                      icon={<PenLine />}
+                      onClick={() => edit(group.items[cell].id)}
+                    />
+                  )
+                )}
+                <button
+                  className="ta-remove"
                   onClick={() => {
-                    if (blocks[index]) patchBlock({ text: name.trim() });
-                    else
-                      changePage({
-                        blocks: [
-                          ...blocks,
-                          { kind: newKind, text: name.trim() },
-                        ],
-                      });
+                    patchBlock({
+                      group: {
+                        ...group,
+                        items: group.items.filter((_, i) => i !== cell),
+                      },
+                    });
+                    close();
+                  }}
+                >
+                  <Trash2 size={17} /> Убрать из подборки
+                </button>
+              </>
+            )}
+            {panel === "Изменить блок" && blocks[index] && (
+              <>
+                {field("Подпись", name, input, 160)}
+                <PrimaryButton
+                  disabled={!name.trim()}
+                  onClick={() => {
+                    patchBlock({ text: name.trim() });
                     close();
                   }}
                 >
                   Готово
                 </PrimaryButton>
+                <button
+                  className="ta-remove"
+                  onClick={() => {
+                    changePage({
+                      blocks: blocks.filter((_, i) => i !== index),
+                    });
+                    close();
+                  }}
+                >
+                  Убрать с витрины
+                </button>
               </>
             )}
             {panel === "Страницы" && (
@@ -1030,12 +1340,67 @@ export function AppsWorkspace({
                     select(i);
                   }}
                 />
+                {d.pages.length < 12 &&
+                  !d.pages.some((p) => p.title === "Обзор") && (
+                    <MenuRow
+                      icon={<Layers />}
+                      title="Добавить «Обзор»"
+                      description="Слайды, подборка товаров и услуги"
+                      onClick={() => {
+                        const row = (
+                          type: "products" | "services",
+                          text: string,
+                        ) => {
+                          const base = collection(type);
+                          return {
+                            ...base,
+                            text,
+                            group: {
+                              ...base.group!,
+                              items: catalog.visible
+                                .filter(
+                                  (p) =>
+                                    (p.item_type === "service") ===
+                                    (type === "services"),
+                                )
+                                .slice(0, 8)
+                                .map((p) => ({ id: p.id })),
+                            },
+                          };
+                        };
+                        change({
+                          pages: [
+                            ...d.pages,
+                            {
+                              title: "Обзор",
+                              blocks: [
+                                collection("slides"),
+                                row("products", "Рекомендуем"),
+                                row("services", "Услуги"),
+                              ],
+                            },
+                          ],
+                        });
+                        select(d.pages.length);
+                        close();
+                      }}
+                    />
+                  )}
                 {field("Новая страница", name, input)}
                 <PrimaryButton
                   disabled={!name.trim() || d.pages.length >= 12}
                   onClick={() => {
                     change({
-                      pages: [...d.pages, { title: name.trim(), blocks: [] }],
+                      pages: [
+                        ...d.pages,
+                        {
+                          title: name.trim(),
+                          blocks: [
+                            collection("slides"),
+                            collection("products"),
+                          ],
+                        },
+                      ],
                     });
                     select(d.pages.length);
                     close();
@@ -1075,6 +1440,19 @@ export function AppsWorkspace({
             {panel === "Каталог" && (
               <>
                 {notice && <p role="status">{notice}</p>}
+                {group && (
+                  <button
+                    className="ta-action"
+                    onClick={() => startFill(index)}
+                  >
+                    Вернуться к подборке
+                  </button>
+                )}
+                <MenuRow
+                  title="Фото и видео"
+                  icon={<Images />}
+                  onClick={() => tool("Медиатека")}
+                />
                 <AppCatalog
                   catalog={catalog}
                   demo={m.demo}
@@ -1110,6 +1488,22 @@ export function AppsWorkspace({
                   {theme === d.theme ? "✓" : ""}
                 </button>
               ))}
+            {panel === "Клиентское меню" && (
+              <>
+                <MenuRow
+                  icon={<Files />}
+                  title="Страницы"
+                  description="Добавить страницу в меню"
+                  onClick={() => tool("Страницы")}
+                />
+                <MenuRow
+                  icon={<Store />}
+                  title="Весь каталог на главной"
+                  description={(d.catalog ?? x.shop) ? "Включён" : "Выключен"}
+                  onClick={() => change({ catalog: !(d.catalog ?? x.shop) })}
+                />
+              </>
+            )}
             {panel === "Клиентское меню" && (
               <MenuRow
                 icon={<Menu />}
@@ -1159,8 +1553,9 @@ export function AppsWorkspace({
                 <strong>{status(x)}</strong>
                 {!m.demo && (
                   <p>
-                    Публикация сохраняет версию в TIYIN APPS. Действующая
-                    витрина не изменится.
+                    {x.dirty
+                      ? "Сохраните изменения перед публикацией."
+                      : "После публикации новая версия будет доступна по ссылке приложения."}
                   </p>
                 )}
                 {!m.demo && (!x.revision || x.dirty) && (
@@ -1172,7 +1567,6 @@ export function AppsWorkspace({
                         expected: x.revision,
                         document: d,
                       });
-                      close();
                     }}
                   >
                     Сохранить черновик

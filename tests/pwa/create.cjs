@@ -26,13 +26,19 @@ const base = "https://localhost:3433/pwa51/";
     await tap("Создать черновик");
     await p.locator(".ta-name").waitFor();
     await p.locator("nav").getByText("Приложение", { exact: true }).click();
-    await p.locator(".ta-tools").getByText("Каталог").click();
+    await p.locator(".ta-shortcuts").getByText("Каталог").click();
     await sheet.getByRole("searchbox").fill("Капучино");
     await sheet.getByText("Показать", { exact: true }).first().click();
     await sheet.getByText("Скрыть", { exact: true }).first().waitFor();
     await p.getByLabel("Закрыть").click();
     await sheet.waitFor({ state: "detached" });
-    await tap("Публикация");
+    await p.locator(".pw-edbar").last().getByText("Товар",{exact:true}).click();
+    await sheet.getByText(/Капучино/).first().click();
+    await sheet.getByText(/Добавить на витрину · 1/).click();
+    await tap("Сохранить черновик");
+    await p.getByText("Сохранено · версия 2").waitFor();
+    await tap("Опубликовать");
+
     await tap("Опубликовать версию");
     await sheet.waitFor({ state: "detached" });
     await p.locator("nav").getByText("Управление").click();
@@ -42,7 +48,7 @@ const base = "https://localhost:3433/pwa51/";
     await shot("qr");
     await p.goto(link);
     await p
-      .locator(".pw-list")
+      .locator(".pw-cell")
       .getByRole("button", { name: "Капучино", exact: true })
       .first()
       .click();

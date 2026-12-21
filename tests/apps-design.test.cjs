@@ -40,3 +40,127 @@ test("App design accepts only typed blocks and authorized media IDs", () => {
       parse({ ...doc, pages: [{ ...page, blocks: [{ ...block, ...patch }] }] }),
     );
 });
+
+test("Storefront collections accept scoped items and reject invalid layouts and nested references", () => {
+  const group = {
+    type: "products",
+    items: [{ id: "tea" }],
+    hideTitle: true,
+    layout: "rail",
+    size: 0,
+  };
+  const parse = (patch = {}, kind = "section") =>
+    validateDesign(
+      JSON.stringify({
+        version: 1,
+        theme: "ocean",
+        menu: true,
+        pages: [
+          {
+            title: "Обзор",
+            blocks: [{ kind, text: "Акции", group: { ...group, ...patch } }],
+          },
+        ],
+      }),
+      new Set(["asset"]),
+      new Set(["tea"]),
+    );
+  parse();
+  parse({ type: "services", layout: "grid", size: 2 });
+  parse({
+    type: "slides",
+    items: [{ id: "asset", caption: "Лето" }],
+    ratio: 3,
+  });
+  for (const patch of [
+    { layout: "flex" },
+    { size: 3 },
+    { ratio: -1 },
+    { type: "unknown" },
+    { items: [{ id: "foreign" }] },
+    { items: [{ id: "tea", html: "custom" }] },
+    { items: [{ id: "tea" }, { id: "tea" }] },
+    { type: "slides", items: [{ id: "foreign" }] },
+    { type: "categories", items: [{ id: "javascript:bad" }] },
+    { type: "gallery", items: [{ id: "asset", caption: "<script>" }] },
+  ])
+    assert.throws(() => parse(patch));
+  assert.throws(() => parse({}, "text"));
+});
+
+test("Published collections keep only placed products of the right type and owned media", async () => {
+  const ts = require("typescript"),
+    fs = require("node:fs");
+  const mod = { exports: {} };
+  const code = ts.transpileModule(
+    fs.readFileSync("lib/pwa.server.ts", "utf8"),
+    {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2022,
+      },
+    },
+  ).outputText;
+  new Function("exports", "require", code)(mod.exports, (key) =>
+    require("../lib/" + key.slice(2) + ".ts"),
+  );
+  const group = (type, ...ids) => ({
+    kind: "section",
+    text: "Обзор",
+    group: {
+      type,
+      layout: "rail",
+      hideTitle: false,
+      size: 1,
+      items: ids.map((id) => ({ id })),
+    },
+  });
+  const file = "s_11111111-1111-4111-8111-111111111111_webp";
+  const blocks = [
+    group("products", "sold", "ok", "service"),
+    group("services", "service", "ok"),
+    group("slides", file),
+    group("gallery", "unknown"),
+    group("products", "ok"),
+  ];
+  const snapshot = {
+    name: "Test",
+    shop: true,
+    document: {
+      version: 1,
+      theme: "ocean",
+      catalog: false,
+      menu: true,
+      pages: [{ title: "Обзор", blocks }],
+    },
+    products: [
+      { id: "ok", name: "A", price: 200 },
+      { id: "service", item_type: "service", name: "B", price: 300 },
+      { id: "other", name: "C", price: 500 },
+    ],
+  };
+  const view = await mod.exports.published(
+    { enabled: true, business: "biz", app: "app" },
+    async () => [snapshot],
+    [
+      {
+        id: file,
+        url: "/pwa51/files/biz/" + file,
+        business: "biz",
+        kind: "image",
+      },
+    ],
+  );
+  assert.deepEqual(
+    view.products.map((x) => x.id),
+    ["ok", "service"],
+  );
+  assert.deepEqual(
+    view.design.pages[0].blocks.map((x) => x.group.items.map((it) => it.id)),
+    [["ok"], ["service"], [file], ["ok"]],
+  );
+  assert.deepEqual(
+    view.assets.map((a) => a.id),
+    [file],
+  );
+});

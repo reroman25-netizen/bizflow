@@ -164,12 +164,12 @@ module.exports = async ({
       await e.locator(".pw header img").waitFor();
       if (view.shop) await e.locator(".pw-list strong").first().waitFor();
       await e
-        .locator(".ta-tools")
+        .locator(".ta-studio-bar")
         .evaluate((el) => el.scrollIntoView({ block: "start" }));
       await e.waitForTimeout(350);
       await fit(e);
       await shot(e, slug + "-editor");
-      await tap(e, "Предпросмотр");
+      await e.getByLabel("Клиентский предпросмотр").click();
       const preview = e.locator("dialog .pw");
       await preview.waitFor();
       const content = (loc) => loc.evaluate((n) => n.textContent);
@@ -198,14 +198,13 @@ module.exports = async ({
     await e.goto(base + entry);
     await tap(e, original.name);
     await e.locator("nav").getByText("Приложение", { exact: true }).click();
-    await tap(e, "Редактировать");
-    await tap(e, "Добавить текст");
+    await e.locator(".pw-title").first().click();
     await e.locator("dialog input").fill("Черновая строка");
     await tap(e, "Готово");
     await tap(e, "Сохранить черновик");
     await e.getByText("Сохранено · версия 4").waitFor();
     assert.deepEqual(await live("coffee"), original);
-    await tap(e, "Публикация");
+    await tap(e, "Опубликовать");
     await tap(e, "Опубликовать версию");
     await e.getByText("Сохранено · версия 5").waitFor();
     await visit("coffee");

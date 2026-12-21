@@ -10,6 +10,7 @@ import {
   Clock,
   Phone,
 } from "lucide-react";
+import { Editable, CollectionView, type Editor } from "./Collections";
 import { Navigation } from "../ui/Navigation";
 import { Card } from "../ui/Card";
 import { Sheet } from "../ui/Sheet";
@@ -84,6 +85,7 @@ function Media({
   );
 }
 export function Renderer({
+  editor,
   view,
   mode,
   page,
@@ -94,6 +96,7 @@ export function Renderer({
   error,
 }: {
   view: View;
+  editor?: Editor;
   mode: "edit" | "preview" | "public";
   page: number;
   onPage: (n: number) => void;
@@ -233,36 +236,62 @@ export function Renderer({
         </select>
       )}
       <section key={at} className="pw-body">
-        {blocks.map((b, i) => {
-          if (b.kind === "product") {
-            const p = products.find((p) => p.id === b.product);
-            return p ? <div key={i}>{row(p, b.text)}</div> : null;
-          }
-          if (b.kind === "slide") {
-            if (blocks[i - 1]?.kind === "slide") return null;
-            const slides = [];
-            for (let j = i; blocks[j]?.kind === "slide"; j++)
-              slides.push(
-                <figure key={j}>
-                  {picture(blocks[j].media)}
-                  <figcaption>{blocks[j].text}</figcaption>
-                </figure>,
-              );
-            return (
-              <div className="ta-slides pw-slides" key={i}>
-                {slides}
-              </div>
-            );
-          }
-          if (b.kind === "section") return <h2 key={i}>{b.text}</h2>;
-          if (b.kind === "text") return <p key={i}>{b.text}</p>;
-          return (
-            <figure key={i} className={"pw-" + b.kind}>
-              {picture(b.media)}
-              <figcaption>{b.text}</figcaption>
-            </figure>
-          );
-        })}
+        {blocks.map((b, i) => (
+          <Editable key={i} index={i} blocks={blocks} editor={editor}>
+            {b.group ? (
+              <CollectionView
+                blocks={blocks}
+                index={i}
+                products={products}
+                editor={editor}
+                open={open}
+                filter={editor ? "" : category}
+                choose={setFilter}
+                picture={picture}
+                photo={(p) => (
+                  <Media
+                    asset={assets.find(
+                      (a) =>
+                        a.kind === "image" && a.url === getProductPhotos(p)[0],
+                    )}
+                    placeholder={<ShoppingBag size={25} />}
+                  />
+                )}
+              />
+            ) : (
+              (() => {
+                if (b.kind === "product") {
+                  const p = products.find((p) => p.id === b.product);
+                  return p ? <div key={i}>{row(p, b.text)}</div> : null;
+                }
+                if (b.kind === "slide" && !editor) {
+                  if (blocks[i - 1]?.kind === "slide") return null;
+                  const slides = [];
+                  for (let j = i; blocks[j]?.kind === "slide"; j++)
+                    slides.push(
+                      <figure key={j}>
+                        {picture(blocks[j].media)}
+                        <figcaption>{blocks[j].text}</figcaption>
+                      </figure>,
+                    );
+                  return (
+                    <div className="ta-slides pw-slides" key={i}>
+                      {slides}
+                    </div>
+                  );
+                }
+                if (b.kind === "section") return <h2 key={i}>{b.text}</h2>;
+                if (b.kind === "text") return <p key={i}>{b.text}</p>;
+                return (
+                  <figure key={i} className={"pw-" + b.kind}>
+                    {picture(b.media)}
+                    <figcaption>{b.text}</figcaption>
+                  </figure>
+                );
+              })()
+            )}
+          </Editable>
+        ))}
         {busy ? (
           <p role="status">Загрузка…</p>
         ) : error ? (

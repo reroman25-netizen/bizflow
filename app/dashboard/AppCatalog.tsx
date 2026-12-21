@@ -72,6 +72,7 @@ export function useAppCatalog(
         )
           throw Error();
         set(result);
+        return true;
       } catch {
         if (seq === generation.current)
           warn("Не удалось загрузить или сохранить каталог.");
@@ -119,6 +120,14 @@ export function useAppCatalog(
     busy,
     error,
     load,
+    include: async (ids: string[]) => {
+      const next = [...new Set([...data.selected, ...ids])];
+      if (demo) {
+        set({ products: [], selected: next });
+        return true;
+      }
+      return (await load(next)) === true;
+    },
     save: (ids: string[]) =>
       demo ? set({ products: [], selected: ids }) : void load(ids),
   };

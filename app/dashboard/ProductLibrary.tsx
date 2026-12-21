@@ -65,7 +65,7 @@ export function ProductLibrary({
               {storefront && (
                 <MenuRow
                   icon={<Store />}
-                  title="Витрина и категории"
+                  title="Прежняя витрина и категории"
                   onClick={storefront}
                 />
               )}
