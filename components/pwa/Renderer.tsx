@@ -26,6 +26,7 @@ import { getProductPhotos } from "../../lib/storeProduct";
 
 export type Asset = { id: string; kind: "image" | "video"; url: string };
 export type Product = {
+  catalog_variants?: import("../../lib/catalogVariants").VariantConfig | null;
   description?: string | null;
   duration_label?: string | null;
   gallery_urls?: string[] | null;

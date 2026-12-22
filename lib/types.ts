@@ -111,6 +111,8 @@ export interface BusinessChannelsAdmin extends BusinessChannelsPublic {
 }
 
 export interface Product {
+  catalog_pwa_available?: boolean | null;
+  catalog_variants?: import("./catalogVariants").VariantConfig | null;
   id: string;
   business_id: string;
   name: string;

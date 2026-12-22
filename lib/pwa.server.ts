@@ -1,3 +1,5 @@
+import type { Section } from "./catalogSections";
+import { parseVariantConfig } from "./catalogVariants";
 import { quote, parseLines } from "./pwaCart";
 import { validateDesign } from "./appDesign.server";
 import type { Asset, Profile, View } from "../components/pwa/Renderer";
@@ -8,9 +10,9 @@ export type Binding = { business: string; app: string; enabled: boolean };
 export const snapshotSql = `
 select a.name,a.settings->'profile' profile,a.settings->'shop' shop,d.document,
  coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'price',p.price,
- 'description',p.description,'old_price',p.old_price,'badges',p.badges,'duration_label',p.duration_label,'gallery_urls',p.gallery_urls,'category',p.category,'item_type',p.item_type,'image_url',p.image_url) order by m.position,p.id)
+ 'description',p.description,'old_price',p.old_price,'badges',p.badges,'duration_label',p.duration_label,'gallery_urls',p.gallery_urls,'category',p.category,'item_type',p.item_type,'image_url',p.image_url,'catalog_variants',to_jsonb(p)->'catalog_variants') order by m.position,p.id)
  from tiyin_apps.placements m join public.products p on p.business_id=m.business_id and p.id=m.product_id
- where m.business_id=a.business_id and m.app_id=a.id and m.published and p.is_available), '[]') products
+ where m.business_id=a.business_id and m.app_id=a.id and m.published and coalesce((to_jsonb(p)->>'catalog_pwa_available')::boolean,p.is_available)), '[]') products
  from tiyin_apps.apps a join public.businesses b on b.id=a.business_id and b.is_active
  join tiyin_apps.designs d on d.business_id=a.business_id and d.app_id=a.id and d.state='published'
  where a.business_id=$1 and a.id=$2 and not a.legacy order by d.revision desc limit 1`;
@@ -19,6 +21,7 @@ export type Snapshot = {
   profile: Profile | null;
   shop: boolean;
   document: unknown;
+  sections?: Section[] | null;
   products: View["products"];
 };
 const safe = (x: unknown): x is string =>
@@ -129,7 +132,15 @@ export async function published(
     .map((p) => {
       const image =
         p.image_url && images.has(p.image_url) ? p.image_url : undefined;
+      const config = parseVariantConfig(p.catalog_variants);
+      if (config)
+        for (const v of config.variants) {
+          const media = v.photo && images.get(v.photo);
+          if (media) used.add(media);
+          else delete v.photo;
+        }
       return {
+        catalog_variants: config?.parameters.length ? config : undefined,
         id: p.id,
         name: p.name,
         price: p.price,
@@ -161,6 +172,17 @@ export async function published(
           : [],
       };
     });
+  const sections = r.sections ?? [];
+  const slides = new Map(
+    sections.flatMap((s) =>
+      s.slides.flatMap((v) => (v.key ? [[v.key, v] as const] : [])),
+    ),
+  );
+  const icons = new Map(
+    sections.flatMap((s) =>
+      s.categories.map((c) => [c, s.icons?.[c]] as const),
+    ),
+  );
   const selected = new Set<string>();
   for (const [i, p] of d.pages.entries()) {
     if (p.hidden) {
@@ -171,9 +193,16 @@ export async function published(
       if (b.group) {
         const g = b.group;
         g.items = g.items.filter((item) => {
+          if (item.librarySlide && r.sections) {
+            const slide = slides.get(item.librarySlide);
+            if (!slide || !assets.has(slide.id)) return false;
+            item.id = slide.id;
+            if (!item.caption && safe(slide.title)) item.caption = slide.title;
+          }
           const { id } = item;
           if (g.type === "categories") {
             if (!visible.some((p) => p.category === id)) return false;
+            if (icons.has(id)) item.icon = icons.get(id);
             if (item.icon && assets.has(item.icon)) used.add(item.icon);
             else delete item.icon;
             return true;

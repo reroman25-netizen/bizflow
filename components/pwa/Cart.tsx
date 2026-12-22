@@ -1,12 +1,12 @@
 import { Checkout, ContinuePayment } from "./Checkout";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Package, ShoppingBag, Trash2 } from "lucide-react";
+import { ShoppingBag, Trash2 } from "lucide-react";
 import { Sheet } from "../ui/Sheet";
 import { Button } from "../ui/Button";
-import { Gallery } from "../storefront/Controls";
+import { PurchaseDetails } from "./PurchaseDetails";
 import { CartStepper } from "../storefront/CartStepper";
 import { formatKZT } from "../../lib/format";
-import { getProductPhotos, discount, BADGE_META } from "../../lib/storeProduct";
+import { discount, BADGE_META } from "../../lib/storeProduct";
 import {
   parseLines,
   quote,
@@ -197,17 +197,8 @@ export function Commerce({
   open: (s: string) => void;
   demo: boolean;
 }) {
-  const [qty, choose] = useState(1),
-    [broken, hide] = useState<string[]>([]);
   const { cart, update, error, message, busy } = model;
   const p = view.products.find((x) => x.id === current);
-  const photos = p
-    ? getProductPhotos(p).filter(
-        (url) =>
-          !broken.includes(url) &&
-          view.assets.some((a) => a.kind === "image" && a.url === url),
-      )
-    : [];
   const close = () => open("");
   const [checkout, begin] = useState(false);
   const [last, showLast] = useState("");
@@ -254,11 +245,6 @@ export function Commerce({
   }
   const basket = current === "cart";
   const title = basket ? "Корзина" : (p?.name ?? "Позиция недоступна");
-  const pending = cart.items.find((i) => i.id === current)?.quantity ?? 0;
-  const jump = () => {
-    open("cart");
-    void update();
-  };
   return (
     <Sheet title={title} close={close}>
       <div className="pc-panel store-scroll">
@@ -308,7 +294,7 @@ export function Commerce({
                         <ShoppingBag />В корзине пока пусто
                       </p>
                     )}
-                    {cart.items.map(({ id, name, price, quantity }) => (
+                    {cart.items.map(({ id, name, price, quantity, stock }) => (
                       <section key={id} className="pc-line">
                         {price === undefined ? (
                           <>
@@ -334,7 +320,10 @@ export function Commerce({
                                 quantity={quantity}
                                 minus={() => void update({ id, delta: -1 })}
                                 plus={() => void update({ id, delta: 1 })}
-                                limit={quantity >= maxQuantity}
+                                limit={
+                                  quantity >=
+                                  Math.min(maxQuantity, stock ?? maxQuantity)
+                                }
                                 remove={() => void update({ id, delta: 0 })}
                               />
                             </div>
@@ -378,59 +367,22 @@ export function Commerce({
               </>
             ) : p ? (
               <>
-                {photos.length ? (
-                  <div
-                    onErrorCapture={(e) => {
-                      if (e.target instanceof HTMLImageElement) {
-                        const url = e.target.getAttribute("src");
-                        if (url) hide((v) => [...v, url]);
-                      }
-                    }}
-                  >
-                    <Gallery
-                      key={photos.join()}
-                      photos={photos}
-                      name={p.name}
-                    />
-                  </div>
-                ) : (
-                  <Package size={42} />
-                )}
-                <div className="pc-meta">
-                  {[p.category, p.duration_label].filter(Boolean).join(" · ")}{" "}
-                  <Labels p={p} />
-                </div>
-                <Price product={p} />
-                {p.description && <p>{p.description}</p>}
-                {view.shop && (
-                  <>
-                    <div className="pc-step">
-                      <CartStepper
-                        name={p.name}
-                        quantity={qty}
-                        minimum={qty === 1}
-                        limit={qty + pending >= maxQuantity}
-                        minus={() => choose((q) => q - 1)}
-                        plus={() => choose((q) => q + 1)}
-                      />
-                    </div>
-                    <Button
-                      className="pc-main"
-                      disabled={pending + qty > maxQuantity || busy}
-                      onClick={() => {
-                        open("cart");
-                        void update({ id: p.id, delta: qty, seen: p.price });
-                      }}
-                    >
-                      В корзину · {formatKZT(p.price * qty)}
-                    </Button>
-                    {!!cart.items.length && (
-                      <Button className="pc-link" onClick={jump}>
-                        Перейти в корзину
-                      </Button>
-                    )}
-                  </>
-                )}
+                <PurchaseDetails
+                  key={p.id}
+                  product={p}
+                  shop={view.shop}
+                  busy={busy}
+                  allowedPhoto={(url) =>
+                    view.assets.some((a) => a.kind === "image" && a.url === url)
+                  }
+                  quantityInCart={(id) =>
+                    cart.items.find((i) => i.id === id)?.quantity ?? 0
+                  }
+                  onAdd={(id, delta, seen) => {
+                    open("cart");
+                    void update({ id, delta, seen });
+                  }}
+                />
               </>
             ) : (
               <p>Товар больше недоступен в этом приложении.</p>

@@ -11,6 +11,7 @@ export type Collection = {
     icon?: string;
     ratio?: 0 | 1 | 2 | 3;
     caption?: string;
+    librarySlide?: string;
   }[];
 };
 export type Block = {
@@ -120,7 +121,14 @@ export function validateDesign(
           fail();
         const seen = new Set<string>();
         for (const item of g.items) {
-          shape(item, ["id", "caption", "icon", "ratio"]);
+          if (
+            item?.librarySlide !== undefined &&
+            (!["slides", "gallery"].includes(g.type) ||
+              typeof item.librarySlide !== "string" ||
+              !/^[a-f0-9-]{36}$/.test(item.librarySlide))
+          )
+            fail();
+          shape(item, ["id", "caption", "icon", "ratio", "librarySlide"]);
           if (
             item.icon !== undefined &&
             (g.type !== "categories" ||

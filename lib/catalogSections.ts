@@ -1,9 +1,17 @@
-export type Slide = { id: string; title: string; price: string; ratio: number };
+export type Slide = {
+  id: string;
+  title: string;
+  price: string;
+  ratio: number;
+  key?: string;
+  description?: string;
+};
 export type Section = {
   name: string;
   products: string[];
   categories: string[];
   icons?: Record<string, string>;
+  descriptions?: Record<string, string>;
   slides: Slide[];
 };
 export function validSections(input: unknown, assets: Set<string>) {
@@ -21,7 +29,14 @@ export function validSections(input: unknown, assets: Set<string>) {
       (s: Section) =>
         s &&
         Object.keys(s).every((k) =>
-          ["name", "products", "categories", "icons", "slides"].includes(k),
+          [
+            "name",
+            "products",
+            "categories",
+            "icons",
+            "slides",
+            "descriptions",
+          ].includes(k),
         ) &&
         plain(s.name) &&
         unique(s.products) &&
@@ -42,11 +57,32 @@ export function validSections(input: unknown, assets: Set<string>) {
                 assets.has(id) &&
                 id.startsWith("s_"),
             ))) &&
+        (s.descriptions === undefined ||
+          (s.descriptions &&
+            typeof s.descriptions === "object" &&
+            !Array.isArray(s.descriptions) &&
+            Object.entries(s.descriptions).every(
+              ([k, v]) =>
+                s.categories.includes(k) &&
+                typeof v === "string" &&
+                v.length <= 500 &&
+                !/[<>]/u.test(v),
+            ))) &&
         Array.isArray(s.slides) &&
         s.slides.every(
           (v: Slide) =>
             v &&
-            Object.keys(v).length === 4 &&
+            Object.keys(v).every((k) =>
+              ["id", "title", "price", "ratio", "key", "description"].includes(
+                k,
+              ),
+            ) &&
+            (v.key === undefined ||
+              (typeof v.key === "string" && /^[a-f0-9-]{36}$/.test(v.key))) &&
+            (v.description === undefined ||
+              (typeof v.description === "string" &&
+                v.description.length <= 500 &&
+                !/[<>]/u.test(v.description))) &&
             assets.has(v.id) &&
             (v.title === "" || plain(v.title)) &&
             typeof v.price === "string" &&

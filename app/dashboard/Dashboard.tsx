@@ -2,7 +2,7 @@
 import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
 import { Finance } from "./Finance";
 import { confirmed } from "./finance";
-import { SectionLibrary } from "./SectionLibrary";
+import { CatalogV2 } from "./CatalogV2";
 import { PayOverview, type PaymentPanel } from "./PayOverview";
 import type { PaymentSettingsPublic } from "@/lib/types";
 import { ServiceGrid, Summary } from "@/components/business-ui/Services";
@@ -2697,7 +2697,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
             } else openSettings(key);
           }}/>
         </div>}
-        {(activeTab === "products" || (activeTab==="catalog"&&catalogPanel==="editor")) && (dataErrors.products?<p role="alert">Не удалось загрузить каталог</p>:<SectionLibrary key={business.id} library={{business,products,onProductsChange:setProducts}} preview={!!preview} apps={()=>{remember();setActiveTab("services");apps.openList()}}/>)}
+        {(activeTab === "products" || (activeTab==="catalog"&&catalogPanel==="editor")) && (dataErrors.products?<p role="alert">Не удалось загрузить каталог</p>:<CatalogV2 key={business.id} library={{business,products,onProductsChange:setProducts}} preview={!!preview} apps={()=>{remember();setActiveTab("services");apps.openList()}}/>)}
         {activeTab === "analytics" && <div className="tb-stack">
           <h1>Аналитика</h1>
           {dataErrors.orders ? <p role="alert">Не удалось загрузить заказы.</p> : <>

@@ -1,6 +1,7 @@
 "use client";
 import { QRCodeSVG } from "qrcode.react";
-import { SectionLibrary, useSections, SectionTabs } from "./SectionLibrary";
+import { useSections, SectionTabs } from "./SectionLibrary";
+import { CatalogV2 } from "./CatalogV2";
 import { Renderer } from "@/components/pwa/Renderer";
 import { AppManagement, sections, pending } from "./AppManagement";
 import { Library, History, PageEditor, useMedia } from "./AppStudio";
@@ -567,10 +568,16 @@ export function AppsWorkspace({
     setChosen([]);
     notify("");
     sectionAt(-1);
+    setWithCategoryProducts(false);
     sourceAt("");
     open("Наполнить блок");
   }
-  function append(ids: string[], caption?: string, ratio?: number) {
+  function append(
+    ids: string[],
+    caption?: string,
+    ratio?: number,
+    librarySlide?: string,
+  ) {
     if (!group) return;
     const extra = ids.filter((id) => !group.items.some((it) => it.id === id));
     if (!extra.length || extra.length + group.items.length > 80) {
@@ -589,6 +596,7 @@ export function AppsWorkspace({
               ? { icon: categoryIcon(id)!.id }
               : {}),
             ...(caption ? { caption } : {}),
+            ...(librarySlide ? { librarySlide } : {}),
           })),
         ],
       },
@@ -632,10 +640,22 @@ export function AppsWorkspace({
       for (const id of s.categories)
         if (!options.some((o) => o.id === id))
           options.push({ id, title: id, src: undefined });
+  const [withCategoryProducts, setWithCategoryProducts] = useState(false);
+  const attachedCategoryItems =
+    group?.type === "categories" && withCategoryProducts
+      ? catalog.products.filter(
+          (p) =>
+            p.is_available &&
+            chosen.includes(p.category) &&
+            (!chosenSection || chosenSection.products.includes(p.id)),
+        )
+      : [];
   const needsPlacement =
     group && ["services", "products"].includes(group.type)
       ? chosen.filter((id) => !catalog.selected.includes(id))
-      : [];
+      : attachedCategoryItems
+          .map((p) => p.id)
+          .filter((id) => !catalog.selected.includes(id));
   const preview = (
     <Renderer
       key={x.id}
@@ -1278,7 +1298,12 @@ export function AppsWorkspace({
                                   <button
                                     key={i}
                                     onClick={() =>
-                                      append([v.id], caption, v.ratio)
+                                      append(
+                                        [v.id],
+                                        v.key ? undefined : caption,
+                                        v.ratio,
+                                        v.key,
+                                      )
                                     }
                                   >
                                     {a.kind === "video" ? (
@@ -1403,6 +1428,18 @@ export function AppsWorkspace({
                               : ""}
                           </p>
                         )}
+                        {group.type === "categories" && (
+                          <label className="tb-row">
+                            <input
+                              type="checkbox"
+                              checked={withCategoryProducts}
+                              onChange={(e) =>
+                                setWithCategoryProducts(e.target.checked)
+                              }
+                            />{" "}
+                            Подключить текущие товары категории
+                          </label>
+                        )}
                         {!!needsPlacement.length && (
                           <p>
                             Показ в «{x.name}» включится сразу для{" "}
@@ -1417,12 +1454,99 @@ export function AppsWorkspace({
                             chosen.length + group.items.length > 80
                           }
                           onClick={async () => {
+                            let linked = blocks;
+                            if (attachedCategoryItems.length) {
+                              linked = blocks.map((b, i) =>
+                                i === index
+                                  ? {
+                                      ...b,
+                                      group: {
+                                        ...group,
+                                        items: [
+                                          ...group.items,
+                                          ...chosen.map((id) => ({
+                                            id,
+                                            ...(categoryIcon(id)
+                                              ? { icon: categoryIcon(id)!.id }
+                                              : {}),
+                                          })),
+                                        ],
+                                      },
+                                    }
+                                  : b,
+                              );
+                              for (const type of [
+                                "products",
+                                "services",
+                              ] as const) {
+                                const ids = attachedCategoryItems
+                                  .filter(
+                                    (p) =>
+                                      (p.item_type === "service") ===
+                                      (type === "services"),
+                                  )
+                                  .map((p) => p.id);
+                                if (!ids.length) continue;
+                                const i = linked.findIndex(
+                                  (b) => b.group?.type === type,
+                                );
+                                if (i === -1) {
+                                  const b = collection(type);
+                                  linked = [
+                                    ...linked,
+                                    {
+                                      ...b,
+                                      group: {
+                                        ...b.group!,
+                                        items: ids.map((id) => ({ id })),
+                                      },
+                                    },
+                                  ];
+                                } else {
+                                  linked = linked.map((b, j) =>
+                                    j !== i
+                                      ? b
+                                      : {
+                                          ...b,
+                                          group: {
+                                            ...b.group!,
+                                            items: [
+                                              ...b.group!.items,
+                                              ...ids
+                                                .filter(
+                                                  (id) =>
+                                                    !b.group!.items.some(
+                                                      (v) => v.id === id,
+                                                    ),
+                                                )
+                                                .map((id) => ({ id })),
+                                            ],
+                                          },
+                                        },
+                                  );
+                                }
+                              }
+                              if (
+                                linked.length > 32 ||
+                                linked.some(
+                                  (b) => (b.group?.items.length ?? 0) > 80,
+                                )
+                              ) {
+                                notify(
+                                  "Слишком много позиций для одного блока",
+                                );
+                                return;
+                              }
+                            }
                             if (
                               needsPlacement.length &&
                               !(await catalog.include(needsPlacement))
                             )
                               return;
-                            append(chosen);
+                            if (attachedCategoryItems.length) {
+                              changePage({ blocks: linked });
+                              close();
+                            } else append(chosen);
                           }}
                         >
                           {needsPlacement.length
@@ -1658,7 +1782,7 @@ export function AppsWorkspace({
             )}
             {panel === "Общий каталог" && (
               <>
-                <SectionLibrary
+                <CatalogV2
                   library={library}
                   apps={() => {
                     close();

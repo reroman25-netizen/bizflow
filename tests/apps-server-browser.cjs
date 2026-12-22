@@ -205,21 +205,15 @@ module.exports = async function (api, business, writeProduct, orders) {
     await one.locator(".ta-studio-bar").getByText("Каталог").click();
     await one.getByText("Автозапчасти",{exact:false}).first().waitFor();
     if(process.env.CAP3)await one.screenshot({path:process.env.CAP3+"catalog.png"})
-    await one.locator("dialog").getByText("Добавить раздел").click()
-    await one.getByPlaceholder("Название",{exact:true}).fill("Запчасти")
-    await one.locator("dialog").getByText("Добавить",{exact:true}).last().click()
-    await one.locator(".sc-rail").first().getByText(/Слайд 4/).waitFor()
-    if(process.env.CAP3)await one.screenshot({path:process.env.CAP3+"section.png"})
-    await one.locator(".sc-small .sc-slot").first().click();
-    await one.getByPlaceholder("Название",{exact:true}).fill("Фильтры");
-    await one.locator("dialog").getByText("Добавить",{exact:true}).last().click();
-    await one.locator(".sc-small").getByText("Фильтры").waitFor();
-    await one.locator(".sc-grid").getByText("Добавить товар").first().click();
-    await one.getByPlaceholder(/Масло/).fill("Фильтр T308");
-    await one.getByPlaceholder("15000").fill("4000");
-    await one.getByRole("button",{name:"Добавить",exact:true}).last().click();
-    await one.locator(".sc-grid").getByText(/Фильтр T308/).waitFor();
-    if(process.env.CAP3)await one.screenshot({path:process.env.CAP3+"product.png"})
+    const v2=one.locator("dialog .cv2");
+    await v2.getByRole("button",{name:"＋ Раздел",exact:true}).click();
+    await v2.getByLabel("Название раздела",{exact:true}).fill("Запчасти");
+    await v2.getByRole("button",{name:"Создать раздел",exact:true}).click();
+    await v2.getByRole("button",{name:"＋ Создать",exact:true}).click();
+    await v2.getByLabel("Название",{exact:true}).fill("Фильтр T308");
+    await v2.getByLabel("Цена, ₸",{exact:true}).fill("4000");
+    await v2.getByRole("button",{name:"Сохранить",exact:true}).click();
+    await v2.getByText("Фильтр T308",{exact:true}).waitFor();
     await one.getByText("Показ товаров в приложении").click();
     const sheet = one.locator("dialog");
     await sheet.getByRole("searchbox").fill("нет такой позиции");
