@@ -81,14 +81,37 @@ export async function POST(req: NextRequest) {
       return await replayOrder(req, previous.order_id, businessId, session, requestId);
     }
 
-    const productIds = items.map((i: { productId: string }) => i.productId);
+    const productIds = items.map(
+      (i: { productId?: unknown } | null) => i?.productId,
+    );
+    if (productIds.some((id) => typeof id !== "string" || !uuid.test(id)))
+      return accessJson({ error: "Проверьте позиции заказа" }, 400);
+    const requiresPwa = await admin.rpc("tiyin_catalog_requires_pwa", {
+      p_business: business.id,
+      p_products: productIds,
+    });
+    if (requiresPwa.error) throw requiresPwa.error;
+    if (requiresPwa.data === true)
+      return accessJson(
+        {
+          error: "Выберите вариант товара на PWA-витрине и оформите заказ там.",
+        },
+        409,
+      );
     const [prodRes, bizRes, chanRes] = await Promise.all([
       admin
         .from("products")
         .select("id, name, price")
-        .eq("business_id", businessId)
+        .eq("business_id", business.id)
+        .eq("is_available", true)
         .in("id", productIds),
-      admin.from("businesses").select("name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_api_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge, cashback_enabled, cashback_percent, cashback_max_redeem_percent, cashback_expire_days, courier_dispatch_mode").eq("id", businessId).maybeSingle(),
+      admin
+        .from("businesses")
+        .select(
+          "name, halyk_api_enabled, freedom_api_enabled, delivery_enabled, delivery_api_enabled, delivery_pricing_mode, delivery_fixed_price, delivery_free_from, delivery_min_order, delivery_show_included_badge, cashback_enabled, cashback_percent, cashback_max_redeem_percent, cashback_expire_days, courier_dispatch_mode",
+        )
+        .eq("id", businessId)
+        .maybeSingle(),
       admin
         .from("business_channels")
         .select("owner_telegram_chat_id, telegram_order_recipients")
@@ -96,11 +119,14 @@ export async function POST(req: NextRequest) {
         .maybeSingle(),
     ]);
 
+    if (prodRes.error) throw prodRes.error;
     const productMap = new Map(
-      (prodRes.data || []).map((p: { id: string; name: string; price: number }) => [
-        p.id,
-        { name: p.name, price: p.price },
-      ])
+      (prodRes.data || []).map(
+        (p: { id: string; name: string; price: number }) => [
+          p.id,
+          { name: p.name, price: p.price },
+        ],
+      ),
     );
 
     const verifiedItems = items
@@ -117,7 +143,7 @@ export async function POST(req: NextRequest) {
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
 
-    if (verifiedItems.length === 0) {
+    if (verifiedItems.length !== items.length) {
       return NextResponse.json({ error: "Товары не найдены" }, { status: 400 });
     }
 

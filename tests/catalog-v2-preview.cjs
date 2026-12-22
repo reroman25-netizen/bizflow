@@ -1,7 +1,7 @@
 // Isolated QA server only. Mounted behind the existing Cloud test gateway.
 const { createServer } = require("node:http");
-const {Readable}=require("node:stream");
-const checkout=require("../lib/pwaCheckout.server.cjs");
+const { Readable } = require("node:stream");
+const checkout = require("../lib/pwaCheckout.server.cjs");
 const { randomUUID } = require("node:crypto");
 const { build, buildSync } = require("esbuild");
 const { readFileSync } = require("node:fs");
@@ -178,7 +178,7 @@ module.exports = async function ({ api, catalogApi, admin, a, u, query, t }) {
   }).outputFiles[0].text;
   const pwaServer = {};
   new Function("module", serverCode)(pwaServer);
-  const { published, checkCart } = pwaServer.exports;
+  const { published, checkCart, buyerProducts } = pwaServer.exports;
   const files = new Map(
     [...workspace, ...pwa].map((f) => [
       f.path.split("/").pop(),
@@ -235,31 +235,68 @@ module.exports = async function ({ api, catalogApi, admin, a, u, query, t }) {
     if (view) for (const f of view.assets) f.url = reverse.get(f.url) ?? f.url;
     return view;
   }
-  // Use the real checkout handler and variant reservation. The unrelated
+  // Use the real checkout handler. The unrelated
   // identity/delivery/payment adapters and receipt persistence are isolated fixtures.
-  let checkoutQueue=Promise.resolve();
-  const pool={connect:async()=>({
-    release(){},
-    async query(sql,args=[]){
-      if(/^(begin|commit|rollback|set local statement_timeout)/.test(sql))return {rows:await query(sql,args)};
-      if(sql.includes("runtime_api.shop"))return {rows:[{owner_id:u}]};
-      if(sql.includes("runtime_api.management"))return {rows:[{m:{payments:{cash:true},delivery:{pickup:true},bonuses:{},caps:{cash:"ready",pickup:"ready"},defaults:{},revision:1}}]};
-      if(sql.includes("runtime_api.channels"))return {rows:[{cfg:{}}]};
-      if(sql.includes("runtime_api.consume_variant"))return {rows:await query(sql,args)};
-      if(sql.includes("runtime_api.receipt")){
-        const [r]=await query("select receipt||jsonb_build_object('fingerprint',fingerprint) item from catalog_v2_test_orders where business=$1 and session=$2 and request=$3 and app=$4",args.slice(0,4));
-        return {rows:[r??{item:null}]};
-      }
-      if(sql.includes("runtime_api.place_order")){
-        const [biz,session,id,fingerprint,order,,app]=args;
-        const receipt={order_code:order.order_code,total_price:order.total_price,payment_status:"unpaid",status:"new",items:order.items,delivery_method:order.delivery_method,payment_method:order.payment_method};
-        await query("insert into catalog_v2_test_orders values($1,$2,$3,$4,$5,$6)",[biz,app,session,id,fingerprint,receipt]);
-        return {rows:[{id,created:true}]};
-      }
-      if(/runtime_api\.(business_lock|products_lock|reserve_guest|reserve_scope)\(/.test(sql))return {rows:[]};
-      throw Error("Not implemented in isolated checkout");
-    }
-  })};
+  let checkoutQueue = Promise.resolve();
+  const pool = {
+    connect: async () => ({
+      release() {},
+      async query(sql, args = []) {
+        if (/^(begin|commit|rollback|set local statement_timeout)/.test(sql))
+          return { rows: await query(sql, args) };
+        if (sql.includes("runtime_api.shop"))
+          return { rows: [{ owner_id: u }] };
+        if (sql.includes("runtime_api.management"))
+          return {
+            rows: [
+              {
+                m: {
+                  payments: { cash: true },
+                  delivery: { pickup: true },
+                  bonuses: {},
+                  caps: { cash: "ready", pickup: "ready" },
+                  defaults: {},
+                  revision: 1,
+                },
+              },
+            ],
+          };
+        if (sql.includes("runtime_api.channels"))
+          return { rows: [{ cfg: {} }] };
+        if (sql.includes("runtime_api.receipt")) {
+          const [r] = await query(
+            "select receipt||jsonb_build_object('fingerprint',fingerprint) item from catalog_v2_test_orders where business=$1 and session=$2 and request=$3 and app=$4",
+            args.slice(0, 4),
+          );
+          return { rows: [r ?? { item: null }] };
+        }
+        if (sql.includes("runtime_api.place_order")) {
+          const [biz, session, id, fingerprint, order, , app] = args;
+          const receipt = {
+            order_code: order.order_code,
+            total_price: order.total_price,
+            payment_status: "unpaid",
+            status: "new",
+            items: order.items,
+            delivery_method: order.delivery_method,
+            payment_method: order.payment_method,
+          };
+          await query(
+            "insert into catalog_v2_test_orders values($1,$2,$3,$4,$5,$6)",
+            [biz, app, session, id, fingerprint, receipt],
+          );
+          return { rows: [{ id, created: true }] };
+        }
+        if (
+          /runtime_api\.(business_lock|products_lock|reserve_guest|reserve_scope)\(/.test(
+            sql,
+          )
+        )
+          return { rows: [] };
+        throw Error("Not implemented in isolated checkout");
+      },
+    }),
+  };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://127.0.0.1:3451");
     const path = url.pathname.slice(root.length);
@@ -350,27 +387,69 @@ module.exports = async function ({ api, catalogApi, admin, a, u, query, t }) {
         );
         return send(await response.text(), "application/json", response.status);
       }
-      const store = /^\/store\/([a-f0-9-]{36})(?:\/(view|cart|checkout))?$/.exec(path);
+      const store =
+        /^\/store\/([a-f0-9-]{36})(?:\/(view|cart|checkout))?$/.exec(path);
       if (store) {
         const binding = { business: a, app: store[1], enabled: true };
         if (store[2] === "view") {
           const view = await load(binding);
-          return view ? json({...view,checkout:view.shop}) : send("{}", "application/json", 404);
+          return view
+            ? json({
+                ...view,
+                products: buyerProducts(view.products),
+                checkout: view.shop,
+              })
+            : send("{}", "application/json", 404);
         }
         if (store[2] === "cart") {
           const cart = await checkCart(binding, JSON.parse(body), load);
-          return cart ? json(cart) : send("{}", "application/json", 400);
+          return cart
+            ? json({
+                ...cart,
+                items: cart.items.map(({ stock, ...line }) => line),
+              })
+            : send("{}", "application/json", 400);
         }
-        if(store[2]==="checkout"){
-          if(req.headers["sec-fetch-site"]!=="same-origin"||!req.headers.origin)return send("{}","application/json",403);
-          const task=checkoutQueue.then(()=>checkout({
-            live:true,pool,recipients:()=>[],origin:req.headers.origin,binding,load,checkCart,
-            req:Object.assign(Readable.from([body]),{method:req.method,headers:req.headers}),res,
-            delivery:()=>({fee:0}),normalize:v=>v.replace(/[\s()-]/g,""),
-          }));
-          checkoutQueue=task.then(()=>{},()=>{});
-          try{return json(await task);}catch(e){
-            return send(JSON.stringify({error:e.safe?e.message:"Не удалось оформить тестовый заказ"}),"application/json",409);
+        if (store[2] === "checkout") {
+          if (
+            req.headers["sec-fetch-site"] !== "same-origin" ||
+            !req.headers.origin
+          )
+            return send("{}", "application/json", 403);
+          const task = checkoutQueue.then(() =>
+            checkout({
+              live: true,
+              pool,
+              recipients: () => [],
+              origin: req.headers.origin,
+              binding,
+              load,
+              checkCart,
+              req: Object.assign(Readable.from([body]), {
+                method: req.method,
+                headers: req.headers,
+              }),
+              res,
+              delivery: () => ({ fee: 0 }),
+              normalize: (v) => v.replace(/[\s()-]/g, ""),
+            }),
+          );
+          checkoutQueue = task.then(
+            () => {},
+            () => {},
+          );
+          try {
+            return json(await task);
+          } catch (e) {
+            return send(
+              JSON.stringify({
+                error: e.safe
+                  ? e.message
+                  : "Не удалось оформить тестовый заказ",
+              }),
+              "application/json",
+              409,
+            );
           }
         }
         return send(page("Тестовая витрина", "buyer"), "text/html");
@@ -387,7 +466,11 @@ module.exports = async function ({ api, catalogApi, admin, a, u, query, t }) {
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(3451, "127.0.0.1", resolve);
+    server.listen(
+      Number(process.env.TIYIN_CATALOG_PREVIEW_PORT || 3451),
+      "127.0.0.1",
+      resolve,
+    );
   });
   console.log("CATALOG PREVIEW READY " + root + "/");
   await new Promise((resolve) => server.once("close", resolve));

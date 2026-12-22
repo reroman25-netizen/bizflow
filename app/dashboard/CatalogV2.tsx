@@ -208,6 +208,10 @@ export function CatalogV2({
     [busy, lock] = useState(false);
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [publishTo, setPublishTo] = useState<string[]>([]);
+  const [optionsReady, setOptionsReady] = useState(false);
+  const [productOptions, setProductOptions] = useState<
+    Record<string, Partial<Product>>
+  >({});
   const [placementDirty, markPlacement] = useState(false),
     [placementReady, placementLoaded] = useState(false);
   const [activeMedia, setActiveMedia] = useState<{
@@ -276,6 +280,17 @@ export function CatalogV2({
       .catch(() => {
         if (live) setTemplateError("Библиотека параметров недоступна");
       });
+    request("catalog?action=products", business.id)
+      .then((options: Product[]) => {
+        if (!live) return;
+        const index = new Map(options.map((o) => [o.id, o]));
+        setProductOptions(Object.fromEntries(index));
+        setOptionsReady(true);
+      })
+      .catch(() => {
+        if (live)
+          fail("Не удалось загрузить параметры товаров. Обновите каталог.");
+      });
     request("apps?action=list", business.id)
       .then(async (list) => {
         const entries = Array.isArray(list) ? list : [];
@@ -304,6 +319,11 @@ export function CatalogV2({
   }, [business.id, preview]);
 
   function startProduct(p?: Product) {
+    if (!optionsReady && !preview) {
+      fail("Дождитесь загрузки параметров товаров.");
+      return;
+    }
+    if (p) p = { ...p, ...productOptions[p.id] };
     setMaterial(null);
     setFolder(
       p && sectionFor(p.id) !== unfiled
@@ -380,7 +400,10 @@ export function CatalogV2({
       throw Error("Прежняя цена должна быть выше текущей");
     const vars = parseVariantConfig(config);
     if (!vars) throw Error("Проверьте параметры и варианты");
-    const old = products.find((p) => p.id === draft.id);
+    const original = products.find((p) => p.id === draft.id);
+    const old = original
+      ? { ...original, ...productOptions[original.id] }
+      : undefined;
     const { id, business_id, ...rest } = draft;
     const payload = {
       name: rest.name.trim(),
@@ -399,24 +422,23 @@ export function CatalogV2({
       catalog_variants: vars.parameters.length ? vars : null,
       business_id,
     };
-    const table = getSupabaseClient().from("products");
-    let write = id
-      ? table.update(payload).eq("business_id", business.id).eq("id", id)
-      : table.insert(payload);
-    if (id)
-      write = old?.catalog_variants
-        ? write.filter(
-            "catalog_variants",
-            "eq",
-            JSON.stringify(old.catalog_variants),
-          )
-        : write.is("catalog_variants", null);
-    const result = await write.select().maybeSingle();
-    if (result.error || !result.data)
-      throw Error(
-        "Карточку не удалось сохранить. Проверьте поля или обновите каталог, если изменились остатки.",
-      );
-    const saved = result.data as Product;
+    if (!optionsReady) throw Error("Дождитесь загрузки параметров товаров");
+    const saved = (await request("catalog", business.id, {
+      action: "product",
+      id: id || null,
+      card: {
+        ...payload,
+        expected_variants: old?.catalog_variants ?? null,
+        expected_available: old?.catalog_pwa_available ?? null,
+      },
+    })) as Product;
+    setProductOptions((old) => ({
+      ...old,
+      [saved.id]: {
+        catalog_variants: saved.catalog_variants,
+        catalog_pwa_available: saved.catalog_pwa_available,
+      },
+    }));
     onProductsChange((list) => [
       saved,
       ...list.filter((p) => p.id !== saved.id),
@@ -814,8 +836,11 @@ export function CatalogV2({
                     <strong>{p.name}</strong>
                     <span className="cv-price">{formatKZT(p.price)}</span>
                     <span className="cv-muted">
-                      {p.catalog_variants?.parameters.length ?? 0} параметров ·{" "}
-                      {productStatus(p.id)}
+                      {(
+                        productOptions[p.id]?.catalog_variants ??
+                        p.catalog_variants
+                      )?.parameters.length ?? 0}{" "}
+                      параметров · {productStatus(p.id)}
                     </span>
                   </CardButton>
                 ))}

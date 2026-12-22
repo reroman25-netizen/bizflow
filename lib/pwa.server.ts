@@ -10,9 +10,9 @@ export type Binding = { business: string; app: string; enabled: boolean };
 export const snapshotSql = `
 select a.name,a.settings->'profile' profile,a.settings->'shop' shop,d.document,
  coalesce((select jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'price',p.price,
- 'description',p.description,'old_price',p.old_price,'badges',p.badges,'duration_label',p.duration_label,'gallery_urls',p.gallery_urls,'category',p.category,'item_type',p.item_type,'image_url',p.image_url,'catalog_variants',to_jsonb(p)->'catalog_variants') order by m.position,p.id)
+ 'description',p.description,'old_price',p.old_price,'badges',p.badges,'duration_label',p.duration_label,'gallery_urls',p.gallery_urls,'category',p.category,'item_type',p.item_type,'image_url',p.image_url) order by m.position,p.id)
  from tiyin_apps.placements m join public.products p on p.business_id=m.business_id and p.id=m.product_id
- where m.business_id=a.business_id and m.app_id=a.id and m.published and coalesce((to_jsonb(p)->>'catalog_pwa_available')::boolean,p.is_available)), '[]') products
+ where m.business_id=a.business_id and m.app_id=a.id and m.published and p.is_available), '[]') products
  from tiyin_apps.apps a join public.businesses b on b.id=a.business_id and b.is_active
  join tiyin_apps.designs d on d.business_id=a.business_id and d.app_id=a.id and d.state='published'
  where a.business_id=$1 and a.id=$2 and not a.legacy order by d.revision desc limit 1`;
@@ -264,4 +264,22 @@ export async function checkCart(
   )
     return null;
   return quote(lines, view.products);
+}
+
+// Internal limits are used for the cart quote. Buyers only need availability.
+export function buyerProducts(products: View["products"]) {
+  return products.map((p) =>
+    !p.catalog_variants
+      ? p
+      : {
+          ...p,
+          catalog_variants: {
+            ...p.catalog_variants,
+            variants: p.catalog_variants.variants.map(({ stock, ...v }) => ({
+              ...v,
+              available: v.available !== false && stock !== 0,
+            })),
+          },
+        },
+  );
 }

@@ -89,17 +89,18 @@ test("Catalog variants inherit defaults, preserve IDs and reject unavailable qua
   ];
   assert.equal(model.combinations(big).length, 0);
 });
-test("Catalog SQL separates templates and reserves a variant only for a placed product", async (t) => {
+test("Catalog SQL protects business options and separates the legacy checkout", async (t) => {
   const db = new PGlite();
   t.after(() => db.close());
   const migration = readFileSync("supabase/apps/catalog_v2.sql", "utf8");
   await db.exec(`
- create role anon;create role authenticated;create role service_role;create role tiyin_runtime;
+ create role anon;create role authenticated;create role service_role bypassrls;create role tiyin_runtime;
  create schema tiyin_apps;create schema tiyin_runtime_api;
  grant usage on schema tiyin_runtime_api to tiyin_runtime;
  create table public.businesses(id uuid primary key,owner_id uuid,is_active boolean default true);
  create table public.products(id uuid primary key,business_id uuid,is_available boolean default true,name text,price integer,created_at timestamptz,cashback_percent integer,
- description text,old_price integer,badges text[],duration_label text,gallery_urls jsonb,category text,item_type text,image_url text);
+ description text,old_price integer,badges text[],duration_label text,gallery_urls jsonb,category text,item_type text,image_url text, unique(business_id,id));
+ grant usage on schema tiyin_apps to service_role;
  create table tiyin_apps.apps(id uuid,business_id uuid,name text,settings jsonb,legacy boolean default false);
  create table tiyin_apps.placements(app_id uuid,business_id uuid,product_id uuid,published boolean,position integer,unique(app_id,product_id));
  create table tiyin_apps.catalog_sections(business_id uuid,sections jsonb);
@@ -123,8 +124,8 @@ test("Catalog SQL separates templates and reserves a variant only for a placed p
   const v = config.variants[0];
   v.stock = 2;
   await db.query(
-    "insert into products(id,business_id,price,catalog_variants) values($1,$2,3000,$3),($4,$2,500,null)",
-    [prod, a, config, old],
+    "insert into products(id,business_id,price) values($1,$2,3000),($3,$2,500)",
+    [prod, a, old],
   );
   await db.query(
     "insert into tiyin_apps.apps(id,business_id,name,settings) values($1,$2,'TITAN','{\"shop\":true}')",
@@ -138,9 +139,42 @@ test("Catalog SQL separates templates and reserves a variant only for a placed p
     "insert into tiyin_apps.designs values($1,$2,'published',1,'{}')",
     [app, a],
   );
-  await db.query(
-    "update products set is_available=false,catalog_pwa_available=true where id=$1",
-    [prod],
+  const card = {
+    name: "Худи",
+    price: 3000,
+    catalog_pwa_available: true,
+    catalog_variants: config,
+    expected_variants: null,
+    expected_available: null,
+  };
+  const save = (actor, business, payload) =>
+    db.query("select public.tiyin_catalog_product($1,$2,$3,$4) data", [
+      actor,
+      business,
+      prod,
+      payload,
+    ]);
+  await db.exec("set role service_role");
+  await assert.rejects(save(other, a, card), { code: "42501" });
+  await assert.rejects(save(other, b, card), { code: "P0002" });
+  const result = await save(owner, a, card);
+  assert.deepEqual(result.rows[0].data.catalog_variants, config);
+  await assert.rejects(save(owner, a, card), { code: "P4090" });
+  assert.deepEqual((await save(other, b, null)).rows[0].data, []);
+  const guarded = async (ids) =>
+    (
+      await db.query(
+        "select public.tiyin_catalog_requires_pwa($1,$2) blocked",
+        [a, ids],
+      )
+    ).rows[0].blocked;
+  assert.equal(await guarded([prod]), true);
+  assert.equal(await guarded([old]), false);
+  await db.exec("set role anon");
+  await assert.rejects(save(owner, a, null), { code: "42501" });
+  await assert.rejects(
+    db.query("select variants from tiyin_apps.catalog_product_options"),
+    { code: "42501" },
   );
   const templates = (actor, business, expected, parameters) =>
     db.query("select public.tiyin_parameter_templates($1,$2,$3,$4) data", [
@@ -163,35 +197,26 @@ test("Catalog SQL separates templates and reserves a variant only for a placed p
   });
   await assert.rejects(templates(owner, a, 0, []), { code: "P4090" });
   await db.exec("set role tiyin_runtime");
-  const reserve = async (business, qty) =>
-    (
-      await db.query(
-        "select tiyin_runtime_api.consume_variant($1,$2,$3,$4,$5) ok",
-        [business, app, prod, v.id, qty],
-      )
-    ).rows[0].ok;
   const snapshot = async () =>
     (await db.query("select tiyin_runtime_api.snapshot($1,$2) data", [a, app]))
       .rows[0].data.products;
+  const items = await snapshot();
+  assert.equal(items.find((x) => x.id === old).catalog_variants, null);
   assert.equal(
-    (await snapshot()).find((x) => x.id === old).catalog_variants,
+    items.find((x) => x.id === prod).catalog_variants.variants[0].stock,
+    2,
+  );
+  assert.equal(
+    (
+      await db.query(
+        "select to_regprocedure('tiyin_runtime_api.consume_variant(uuid,uuid,uuid,uuid,integer)') id",
+      )
+    ).rows[0].id,
     null,
   );
-  assert.equal(await reserve(b, 1), false);
-  assert.equal(await reserve(a, 3), false);
-  await db.exec("begin");
-  assert.equal(await reserve(a, 1), true);
-  assert.equal(
-    (await snapshot()).find((x) => x.id === prod).catalog_variants.variants[0]
-      .stock,
-    1,
-  );
-  await db.exec("rollback");
-  assert.equal(await reserve(a, 2), true);
-  assert.equal(await reserve(a, 1), false);
 });
 
-test("PWA checkout records the selected option and rolls back a failed stock reservation", async () => {
+test("PWA checkout records the selected option without mutating stock", async () => {
   const checkout = require("../lib/pwaCheckout.server.cjs");
   const { Readable } = require("node:stream");
   const [business, app, productId, variantId, id] = Array.from(
@@ -201,9 +226,6 @@ test("PWA checkout records the selected option and rolls back a failed stock res
   const origin = "https://checkout.example.test";
   const records = new Map();
   let pending,
-    remaining = 1,
-    failStock = false,
-    stockChange = 0,
     writes = 0;
   const scopedCart = {
     items: [
@@ -229,13 +251,10 @@ test("PWA checkout records the selected option and rolls back a failed stock res
           let rows = [];
           if (sql === "begin") {
             pending = null;
-            stockChange = 0;
           } else if (sql === "commit") {
             if (pending) records.set(pending.id, pending);
-            remaining -= stockChange;
           } else if (sql === "rollback") {
             pending = null;
-            stockChange = 0;
           } else if (sql.includes("runtime_api.shop"))
             rows = [{ owner_id: "owner" }];
           else if (sql.includes("runtime_api.management"))
@@ -265,12 +284,11 @@ test("PWA checkout records the selected option and rolls back a failed stock res
             };
             writes++;
             rows = [{ id: "order", created: true }];
-          } else if (sql.includes("runtime_api.consume_variant")) {
-            assert.deepEqual(args, [business, app, productId, variantId, 1]);
-            const ok = remaining > 0 && !failStock;
-            if (ok) stockChange = 1;
-            rows = [{ ok }];
           }
+          assert(
+            !sql.includes("consume_variant") &&
+              !sql.includes("update public.products"),
+          );
           return { rows };
         },
       };
@@ -318,18 +336,12 @@ test("PWA checkout records the selected option and rolls back a failed stock res
     receive: "pickup",
     use: false,
   };
-  failStock = true;
-  await assert.rejects(call(body), /Остаток изменился/);
-  assert.equal(records.size, 0);
-  assert.equal(remaining, 1);
-  failStock = false;
   const { receipt } = await call(body);
   assert.equal(receipt.items[0].id, productId);
   assert.equal(receipt.items[0].variantId, variantId);
   assert.equal(receipt.items[0].price, 13900);
   assert.deepEqual(receipt.items[0].values, ["Чёрный"]);
-  assert.equal(remaining, 0);
   const retry = await call(body);
   assert.equal(retry.receipt.total_price, 13900);
-  assert.equal(writes, 2);
+  assert.equal(writes, 1);
 });

@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import sharp from "sharp";
-import { published, checkCart } from "@/lib/pwa.server";
+import { published, checkCart, buyerProducts } from "@/lib/pwa.server";
 import { appsPool } from "@/lib/appsPool.server.cjs";
 import { manifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -154,13 +154,19 @@ async function handle(req: Request, { params }: Context) {
   }
   if (file === "cart") {
     const cart = await checkCart(binding, JSON.parse(body), load);
-    return cart ? Response.json(cart) : unavailable();
+    return cart
+      ? Response.json({
+          ...cart,
+          items: cart.items.map(({ stock, ...line }) => line),
+        })
+      : unavailable();
   }
   const v = await load(binding);
   if (!v) return unavailable();
   if (file === "view")
     return Response.json({
       ...v,
+      products: buyerProducts(v.products),
       checkout: enabled && v.shop,
       account: account ? { key, endpoint: base, google } : undefined,
     });

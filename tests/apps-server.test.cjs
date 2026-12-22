@@ -130,6 +130,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
         [
           "tiyin_catalog_sections",
           "tiyin_parameter_templates",
+          "tiyin_catalog_product",
           "tiyin_apps_workspace",
           "tiyin_apps_catalog",
           "tiyin_apps_history",
@@ -142,7 +143,7 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
       try {
         const [{ data }] = await query(
           "select public." + fn + "($1,$2,$3,$4) as data",
-          fn==="tiyin_parameter_templates"?[args.p_actor,args.p_business,args.p_expected,args.p_parameters?JSON.stringify(args.p_parameters):null]:fn==="tiyin_catalog_sections"?[args.p_actor,args.p_business,args.p_expected,args.p_sections?JSON.stringify(args.p_sections):null]:[args.p_actor, args.p_action, args.p_id, args.p_args],
+          fn==="tiyin_catalog_product"?[args.p_actor,args.p_business,args.p_product,args.p_card]:fn==="tiyin_parameter_templates"?[args.p_actor,args.p_business,args.p_expected,args.p_parameters?JSON.stringify(args.p_parameters):null]:fn==="tiyin_catalog_sections"?[args.p_actor,args.p_business,args.p_expected,args.p_sections?JSON.stringify(args.p_sections):null]:[args.p_actor, args.p_action, args.p_id, args.p_args],
         );
         if (inTransaction) await exec("release savepoint request");
         return { data };
@@ -174,14 +175,14 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     await exec("reset role; create role tiyin_runtime; create schema tiyin_runtime_api; grant usage on schema tiyin_runtime_api to tiyin_runtime");
     await exec(read("apps/catalog_v2"));
     await exec("create table public.catalog_v2_test_orders (business uuid, app uuid, session text, request uuid, fingerprint text, receipt jsonb,primary key(business,app,session,request));grant select,insert on public.catalog_v2_test_orders to service_role");
-    await exec("grant insert,update,delete on public.products to service_role;grant usage on schema tiyin_runtime_api to service_role;grant execute on function tiyin_runtime_api.snapshot(uuid,uuid),tiyin_runtime_api.consume_variant(uuid,uuid,uuid,uuid,integer) to service_role; set role service_role");
+    await exec("grant insert,update,delete on public.products to service_role;grant usage on schema tiyin_runtime_api to service_role;grant execute on function tiyin_runtime_api.snapshot(uuid,uuid) to service_role; set role service_role");
     const access=async header=>header==="Bearer one" ? {
       ok:true,user:{id:u},business:{id:a,is_active:true},admin,
     }:{ok:false,error:"Недействительная сессия"};
     const catalogApi={};
     new Function("exports","require",ts.transpileModule(readFileSync("app/api/dashboard/catalog/route.ts","utf8"),{
       compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
-    }).outputText)(catalogApi,n=>n==="@/lib/supabaseAdmin"?{verifyBusinessOwnerRequest:access}:require("../lib/catalogVariants.ts"));
+    }).outputText)(catalogApi,n=>n==="@/lib/supabaseAdmin"?{verifyBusinessOwnerRequest:access}:n==="@/lib/appMedia.server"?require("../lib/appMedia.server.ts"):require("../lib/catalogVariants.ts"));
     return require("./catalog-v2-preview.cjs")({api,catalogApi,admin,a,u,query,t});
   }
   async function call(
