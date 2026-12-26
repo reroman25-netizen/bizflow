@@ -98,6 +98,8 @@ export function Renderer({
   placeholder,
   busy,
   error,
+  initialProduct,
+  apiBase,
 }: {
   view: View;
   editor?: Editor;
@@ -108,15 +110,17 @@ export function Renderer({
   placeholder?: (id: string) => ReactNode;
   busy?: boolean;
   error?: string;
+  initialProduct?: string;
+  apiBase?: string;
 }) {
   const { name, profile, design: d, products, assets } = view;
   const [filter, setFilter] = useState(""),
     [info, show] = useState(false);
   const [query, search] = useState(""),
-    [panel, open] = useState("");
+    [panel, open] = useState(() => mode === "public" && products.some(p => p.id === initialProduct) ? initialProduct! : "");
   const accountRef = useRef<HTMLSpanElement>(null);
   const [extra, display] = useState("");
-  const basket = useCart(view, mode === "public");
+  const basket = useCart(view, mode === "public", apiBase);
   const pages = d.pages.map((p, i) => ({ ...p, i })).filter((p) => !p.hidden);
   const at =
     mode === "edit"
@@ -456,6 +460,7 @@ export function Renderer({
           current={panel}
           open={open}
           model={basket}
+          apiBase={apiBase}
           view={view}
           demo={mode !== "public"}
         />

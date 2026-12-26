@@ -1,4 +1,5 @@
-/* TIYIN OS PWA Service Worker — Background Web Push & App Shell */
+/* TIYIN OS business Web Push. This worker does not intercept navigation or app data. */
+const isBusiness = (pathname) => ["/dashboard", "/business", "/business/launch"].includes(pathname);
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });
@@ -49,7 +50,7 @@ self.addEventListener("push", (event) => {
         .then((clientList) => {
           for (const client of clientList) {
             const path = new URL(client.url).pathname;
-            if (path !== "/dashboard" && !path.startsWith("/dashboard/")) continue;
+            if (!isBusiness(path)) continue;
             client.postMessage({
               type: "TIYIN_PUSH_RECEIVED",
               payload: data,
@@ -71,7 +72,7 @@ self.addEventListener("notificationclick", (event) => {
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((clientList) => {
         for (const client of clientList) {
-          if ("focus" in client && client.url.includes("/dashboard")) {
+          if ("focus" in client && isBusiness(new URL(client.url).pathname)) {
             client.navigate(targetUrl);
             return client.focus();
           }
