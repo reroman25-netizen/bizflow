@@ -1,319 +1,284 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpRight, Bell, Check, Grid2X2, Home, Inbox, Package, Search, Settings, ShoppingBag, Store, UserRound, Wallet } from "lucide-react";
 import {
-  ShoppingBag,
-  Sparkles,
-  Truck,
-  Store,
-  ChevronRight,
-  Plus,
-  Minus,
-  Check,
-  CreditCard,
-  QrCode,
-} from "lucide-react";
-import {
-  TiyinLogo,
-  Button,
-  Card,
-  Badge,
-  SegmentedControl,
-  BottomSheet,
-  Toast,
+  Badge, BottomSheet, Button, Card, Checkbox, CompanyCard, EmptyState,
+  ErrorState, Header, Input, Loading, MetricCard, ModuleCard, Navigation,
+  OfflineBanner, ProductCard, Progress, Radio, SearchInput, SegmentedControl,
+  Select, ServiceCard, Sheet, Switch, Tabs, Textarea, TiyinLogo, Toast,
+  type ButtonVariant, type ToastProps,
 } from "@/components/ui";
+import "./studio.css";
 
-const PALETTE = [
-  { name: "TIYIN Ink", token: "--tiyin-ink", text: "text-white" },
-  { name: "Electric Blue", token: "--tiyin-blue", text: "text-white" },
-  { name: "Soft Blue", token: "--tiyin-blue-soft", text: "text-[#0B6FD6]" },
-  { name: "Canvas BG", token: "--tiyin-bg", text: "text-tiyin-ink" },
-  { name: "Muted Gray", token: "--tiyin-muted", text: "text-white" },
+const sections = ["Foundations", "Typography", "Buttons", "Icons", "Forms", "Cards",
+  "Navigation", "Overlays", "Feedback", "Motion", "Themes", "Playground"] as const;
+type Section = (typeof sections)[number];
+const colors = [
+  ["Carbon", "carbon", "#08090D"], ["Graphite", "graphite", "#202124"],
+  ["Soft Gray", "soft-gray", "#F3F4F6"], ["Pure White", "white", "#FFFFFF"],
+  ["Muted", "muted-color", "#858B98"], ["Electric Blue", "electric-blue", "#168BFF"],
+  ["Success", "success", "#259B69"], ["Error", "error", "#D64545"],
+  ["Warning", "warning", "#C78116"],
 ];
+const typeSamples = [
+  ["Display", "display", "32 / 700"], ["H1", "h1", "26 / 700"], ["H2", "h2", "22 / 600"],
+  ["H3", "h3", "18 / 600"], ["Body", "body", "16 / 400"], ["Button", "button", "15 / 600"],
+  ["Secondary", "secondary", "14 / 400"], ["Caption", "caption", "12 / 400"],
+  ["Navigation", "navigation", "11 / 500"],
+];
+const buttonVariants: ButtonVariant[] = ["primary", "secondary", "outline", "ghost", "danger", "success"];
+const tabs = [{ id: "home", label: "Главная" }, { id: "catalog", label: "Каталог" }, { id: "profile", label: "Профиль" }] as const;
+const destinations = [
+  { ...tabs[0], icon: <Home />, activeIcon: <Home fill="currentColor" strokeWidth={1} /> },
+  { ...tabs[1], icon: <Grid2X2 />, activeIcon: <Grid2X2 fill="currentColor" strokeWidth={1} /> },
+  { ...tabs[2], icon: <UserRound />, activeIcon: <UserRound fill="currentColor" strokeWidth={1} /> },
+];
+const screenNames = ["Кабинет бизнеса", "Витрина", "TIYIN App"] as const;
+type Screen = (typeof screenNames)[number];
+
+function Example({ name, code, use, children }: {
+  name: string; code: string; use: string; children: ReactNode;
+}) {
+  return (
+    <section className="studio-example">
+      <h3 data-ui-type="h3">{name}</h3>
+      <div className="studio-demo">{children}</div>
+      <details><summary>Применение и код</summary><p>{use}</p><pre><code>{code}</code></pre></details>
+    </section>
+  );
+}
 
 export default function DesignSystemPage() {
-  const [deliveryMode, setDeliveryMode] = useState<"delivery" | "pickup">(
-    "delivery"
-  );
-  const [qty, setQty] = useState<number>(1);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [section, navigate] = useState<Section>("Foundations");
+  const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("home");
+  const [nav, setNav] = useState<"compact" | "standard" | "floating" | "capsule">("compact");
+  const [tabStyle, setTabStyle] = useState<"underline" | "solid" | "pill">("underline");
+  const [header, setHeader] = useState<"brand" | "page" | "action" | "store">("page");
+  const [screen, setScreen] = useState<Screen>("Кабинет бизнеса");
+  const [formState, setFormState] = useState("normal");
+  const [buttonVariant, setButtonVariant] = useState<ButtonVariant>("primary");
+  const [buttonSize, setButtonSize] = useState<"md" | "lg" | "icon">("md");
+  const [loading, setLoading] = useState(false);
+  const [mode, setMode] = useState<"auto" | "half" | "large" | "full">("half");
+  const [overlay, setOverlay] = useState<"sheet" | "dialog" | null>(null);
+  const [nested, setNested] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [guard, setGuard] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: ToastProps["tone"]; persist?: boolean }>();
+  const closeToast = useCallback(() => setToast(undefined), []);
+  const [motion, setMotion] = useState(0);
+  const [delivery, setDelivery] = useState("pickup");
+  const [cardLayout, setCardLayout] = useState<"grid" | "horizontal" | "compact">("grid");
+  const pending = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  function save() {
+    if (pending.current) return;
+    pending.current = true;
+    setLoading(true);
+    timer.current = setTimeout(() => {
+      pending.current = false;
+      setLoading(false);
+      setToast({ tone: "success", message: "Пример сохранён" });
+    }, 700);
+  }
+  function closeOverlay() {
+    setDirty(false);
+    setGuard(false);
+    setOverlay(null);
+  }
+  function canDismiss() {
+    if (dirty) setGuard(true);
+    return !dirty;
+  }
 
-  const [palette, setPalette] = useState(PALETTE.map(c => ({...c, hex: ""})));
-  useEffect(() => {
-    const theme = getComputedStyle(document.documentElement);
-    setPalette(PALETTE.map(c => ({...c, hex: theme.getPropertyValue(c.token).trim()})));
-  }, []);
-
-  const copyHex = (hex: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(hex).catch(() => {});
-    }
-    setToastMsg(`Цвет ${hex} скопирован`);
+  const fieldState = {
+    disabled: formState === "disabled",
+    loading: formState === "loading",
+    readOnly: formState === "readonly",
+    error: formState === "error" ? "Проверьте значение" : undefined,
   };
 
   return (
-    <main className="min-h-dvh bg-tiyin-bg pb-28">
-      {/* Шапка */}
-      <header className="sticky top-0 z-30 border-b border-[#E9ECF1]/80 tiyin-glass">
-        <div className="mx-auto flex max-w-[480px] items-center justify-between px-4 py-3.5">
-          <TiyinLogo size="sm" />
-          <Badge tone="blue" dot>
-            TIYIN UI
-          </Badge>
+    <main className="studio" data-ui-theme={theme}>
+      <Header variant="brand" action={
+        <Button variant="secondary" onClick={() => setTheme(theme === "light" ? "dark" : "light")}>
+          {theme === "light" ? "Тёмная тема" : "Светлая тема"}
+        </Button>
+      }>
+        <TiyinLogo variant="icon" size="sm" /> TIYIN UI Studio
+      </Header>
+      <div className="studio-workspace">
+        <nav aria-label="Разделы UI Studio" className="studio-sections">
+          {sections.map(name => <button key={name} type="button" aria-current={name === section ? "page" : undefined}
+            onClick={() => navigate(name)}>{name}</button>)}
+        </nav>
+        <div className="studio-content">
+          <h1 data-ui-type="display">{section}</h1>
+          {section === "Foundations" && <Example name="Палитра и геометрия" code={'<main data-ui-theme="light">…</main>'} use="Назначайте цвета по смыслу через токены выбранной темы.">
+            <div className="studio-swatches">{colors.map(([name, token, hex]) =>
+              <button key={token} type="button" aria-label={name + " " + hex} onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(hex);
+                  setToast({ tone: "info", message: "Скопировано " + hex });
+                } catch {
+                  setToast({ tone: "info", message: hex });
+                }
+              }}>
+                <i style={{ background: "var(--ui-" + token + ")" }} /><strong>{name}</strong><small>{hex}</small>
+              </button>)}</div>
+            <dl className="studio-spec">
+              <div><dt>Сетка</dt><dd>4 px</dd></div><div><dt>Край экрана</dt><dd>12 px</dd></div>
+              <div><dt>Между элементами</dt><dd>8 px</dd></div><div><dt>Карточки</dt><dd>6 px</dd></div>
+              <div><dt>Поля и Dialog</dt><dd>12 px</dd></div><div><dt>Кнопки и Sheet</dt><dd>16 px</dd></div>
+            </dl>
+          </Example>}
+          {section === "Typography" && <Example name="Onest" code={'<h1 data-ui-type="display">Қазақстан</h1>'} use="Выбирайте стиль по роли текста.">
+            <ul className="studio-type">{typeSamples.map(([name, token, values]) =>
+              <li key={token}><small>{name} · {values}</small><span data-ui-type={token}>Қазақстан · Покупки · Orders · 1 250 000 ₸</span></li>)}</ul>
+          </Example>}
+          {section === "Buttons" && <Example name="Действия" code={`<Button variant="${buttonVariant}" size="${buttonSize}" loading={saving}>Сохранить</Button>`} use="Для основной операции используйте Primary, для необратимой — Destructive.">
+            <div className="studio-stack">
+              {buttonVariants.map(variant => <Button key={variant} variant={variant} onClick={() => setButtonVariant(variant)}>{variant}</Button>)}
+              <Button disabled>Disabled</Button><Button loading>Loading</Button>
+            </div>
+            <div className="studio-stack"><Select label="Размер" value={buttonSize} onChange={e => setButtonSize(e.target.value as typeof buttonSize)}>
+              <option value="md">48 px</option><option value="lg">56 px</option><option value="icon">Icon Button</option>
+            </Select>
+            <Button variant={buttonVariant} size={buttonSize} onClick={save} loading={loading} aria-label="Сохранить пример"
+              leftIcon={<Check />}>{buttonSize === "icon" ? null : "Сохранить"}</Button></div>
+          </Example>}
+          {section === "Icons" && <Example name="Интерфейс и бренд" code={'<Button size="icon" leftIcon={<Search />} aria-label="Поиск" />'} use="Иконка без текста должна иметь доступное название кнопки.">
+            <div className="studio-stack">
+              {[[Home, "Главная"], [Search, "Поиск"], [Store, "Компания"], [Bell, "Уведомления"], [ShoppingBag, "Корзина"]].map(([Icon, label]) => {
+                const Glyph = Icon as typeof Home;
+                return <Button key={String(label)} variant="secondary" size="icon" aria-label={String(label)}
+                  leftIcon={<Glyph />} onClick={() => setToast({tone:"info", message:String(label)})} />;
+              })}
+              <TiyinLogo variant="icon" size="lg" />
+            </div>
+          </Example>}
+          {section === "Forms" && <Example name="Поля и переключатели" code={'<Input label="Название" error={error} />\n<Switch label="Включить уведомления" />'} use="Указывайте подпись и сообщение рядом с полем.">
+            <Select label="Состояние" value={formState} onChange={e => setFormState(e.target.value)}>
+              <option value="normal">Обычное / Focus при выборе поля</option><option value="error">Error</option>
+              <option value="disabled">Disabled</option><option value="readonly">Readonly</option><option value="loading">Loading</option>
+            </Select>
+            <div className="studio-form">
+              <Input label="Название" defaultValue="Qazaq Coffee · Алматы" {...fieldState} />
+              <SearchInput label="Поиск" placeholder="Товары и услуги" {...fieldState} />
+              <Textarea label="Описание" rows={2} defaultValue="Қала орталығындағы шағын дүкен" {...fieldState} />
+              <Select label="Город" disabled={fieldState.disabled || fieldState.readOnly} loading={fieldState.loading} error={fieldState.error}>
+                <option>Алматы</option><option>Астана</option><option>Қарағанды</option>
+              </Select>
+              <Checkbox label="Показывать на витрине" defaultChecked disabled={fieldState.disabled || fieldState.readOnly} loading={fieldState.loading} />
+              <Switch label="Принимать заказы" defaultChecked disabled={fieldState.disabled || fieldState.readOnly} loading={fieldState.loading} />
+              <fieldset disabled={fieldState.disabled || fieldState.readOnly || fieldState.loading}>
+                <legend>Получение заказа</legend>
+                <Radio label="Самовывоз" name="delivery" defaultChecked /><Radio label="Доставка" name="delivery" />
+              </fieldset>
+              <SegmentedControl options={[{ value: "pickup", label: "Самовывоз" }, { value: "courier", label: "Курьер" }]}
+                value={delivery} onChange={setDelivery} />
+            </div>
+          </Example>}
+          {section === "Cards" && <Example name="Карточки" code={`<ProductCard title="Кофе" detail="8 900 ₸" layout="${cardLayout}" />`} use="Используйте карточку с подходящей семантикой и пропорциями.">
+            <Select label="Компоновка товара" value={cardLayout} onChange={e => setCardLayout(e.target.value as typeof cardLayout)}>
+              <option value="grid">Сетка 4:3</option><option value="horizontal">Горизонтальная</option><option value="compact">Компактная</option>
+            </Select>
+            <div className="studio-cards">
+              <ProductCard title="Кофе «Алатау»" detail="8 900 ₸" layout={cardLayout} media={<Package />} />
+              <ServiceCard title="Дегустация" detail="45 минут" media={<Wallet />} />
+              <CompanyCard title="Qazaq Coffee" detail="Алматы · Кофейня" media={<Store />} />
+              <ModuleCard title="Каталог" detail="12 позиций" media={<Grid2X2 />} />
+              <MetricCard title="1 285 000 ₸" detail="Оборот за месяц" />
+            </div>
+          </Example>}
+          {section === "Navigation" && <Example name="Навигация и вкладки" code={`<Navigation variant="${nav}" items={items} current={tab} onSelect={setTab} label="Разделы" />`} use="В основном меню оставляйте доступные названия. Для вкладок одного экрана используйте Tabs.">
+            <div className="studio-form">
+              <Select label="Нижнее меню" value={nav} onChange={e => setNav(e.target.value as typeof nav)}>
+                {["compact","standard","floating","capsule"].map(item => <option key={item}>{item}</option>)}
+              </Select>
+              <Select label="Вкладки" value={tabStyle} onChange={e => setTabStyle(e.target.value as typeof tabStyle)}>
+                {["underline","solid","pill"].map(item => <option key={item}>{item}</option>)}
+              </Select>
+              <Select label="Шапка" value={header} onChange={e => setHeader(e.target.value as typeof header)}>
+                {["brand","page","action","store"].map(item => <option key={item}>{item}</option>)}
+              </Select>
+            </div>
+            <div className="studio-device">
+              <Header variant={header} action={header === "action" ? <Button size="icon" aria-label="Настройки" leftIcon={<Settings />} /> : null}>
+                {(header === "brand" || header === "store") && <TiyinLogo variant="icon" size="sm" />}
+                {tabs.find(item => item.id === tab)?.label}
+              </Header>
+              <Tabs items={tabs} value={tab} onChange={setTab} variant={tabStyle} label="Вкладки" />
+              <Navigation items={destinations} current={tab} onSelect={setTab} label="Пример нижнего меню" variant={nav} />
+            </div>
+          </Example>}
+          {section === "Overlays" && <Example name="Bottom Sheet и Dialog" code={`<BottomSheet mode="${mode}" open={open} title="Настройки" onClose={close} />`} use="Используйте Sheet для контекстных действий. Для компактного подтверждения используйте Dialog.">
+            <Select label="Высота панели" value={mode} onChange={e => setMode(e.target.value as typeof mode)}>
+              {["auto", "half", "large", "full"].map(item => <option key={item}>{item}</option>)}
+            </Select>
+            <div className="studio-stack"><Button onClick={() => setOverlay("sheet")}>Открыть Bottom Sheet</Button>
+              <Button variant="outline" onClick={() => setOverlay("dialog")}>Открыть Dialog</Button></div>
+          </Example>}
+          {section === "Feedback" && <Example name="Состояния и уведомления" code={'<Toast tone="warning" placement="top" duration={null} … />\n<Loading variant="skeleton" label="Загрузка" />'} use="Критичные уведомления сохраняйте до закрытия. При загрузке сохраняйте геометрию содержимого.">
+            <div className="studio-stack">{(["success","error","warning","info"] as const).map(tone =>
+              <Button key={tone} variant="outline" onClick={() => setToast({ tone, message: "Уведомление · " + tone, persist: tone === "error" })}>{tone}</Button>)}</div>
+            <div className="studio-form">
+              {(["skeleton","pulse","spinner"] as const).map(variant => <div key={variant}><p>{variant}</p><Loading variant={variant} label={variant} /></div>)}
+              <EmptyState title="Пока нет заказов" icon={<Inbox />} />
+              <ErrorState title="Не удалось обновить" retry={save} />
+              <OfflineBanner>Нет подключения к сети</OfflineBanner>
+              <Progress value={62} label="Загружено 62 процента" />
+              <div className="studio-stack"><Badge tone="success">Готово</Badge><Badge tone="blue">В работе</Badge></div>
+            </div>
+          </Example>}
+          {section === "Motion" && <Example name="Движение" code={'transition: scale var(--ui-action-time) var(--ui-ease);'} use="Учитывайте системное ограничение движения. Переход между страницами по умолчанию мгновенный.">
+            <Button onClick={() => setMotion(value => value + 1)}>Повторить переход</Button>
+            <div key={motion} className="studio-motion"><Card>Появление · 240 мс</Card></div>
+            <dl className="studio-spec"><div><dt>Кнопки</dt><dd>180 мс</dd></div><div><dt>Карточки</dt><dd>200 мс</dd></div><div><dt>Панель</dt><dd>440 мс</dd></div></dl>
+          </Example>}
+          {section === "Themes" && <Example name="Светлая и тёмная темы" code={'<div data-ui-theme="dark"><Button>Действие</Button></div>'} use="Тема меняет семантические цвета, сохраняя структуру интерфейса.">
+            <div className="studio-form">{(["light", "dark"] as const).map(name =>
+              <div className="studio-theme-card" key={name} data-ui-theme={name}><strong>{name === "light" ? "Светлая" : "Тёмная"}</strong><Input label="Поиск" /><Button onClick={() => setTheme(name)}>Применить</Button></div>)}</div>
+          </Example>}
+          {section === "Playground" && <Example name="Экраны TIYIN" code={'<Header variant="store">Qazaq Coffee</Header>\n<ProductCard title="Алатау" detail="8 900 ₸" />'} use="Экраны используют экспортируемые компоненты и демонстрационные данные.">
+            <Tabs items={screenNames.map(name => ({id:name,label:name}))} value={screen} onChange={setScreen} label="Тестовый экран" />
+            <div className="studio-device studio-playground">
+              <Header variant={screen === "Витрина" ? "store" : "brand"} action={
+                <Button size="icon" variant="secondary" onClick={() => setOverlay("sheet")} aria-label="Действия" leftIcon={<ArrowUpRight />} />
+              }>{screen === "Витрина" ? "Qazaq Coffee" : screen}</Header>
+              {tab === "profile" ? <Input label="Имя" defaultValue="Айгүл Әбілова" /> :
+                screen === "Кабинет бизнеса" ? <>
+                  <MetricCard title="1 285 000 ₸" detail="Оборот за месяц" /><ModuleCard title="Каталог" detail="12 позиций" />
+                </> : screen === "Витрина" ? <>
+                  <SearchInput label="Меню" placeholder="Найти товар" /><ProductCard title="Кофе «Алатау»" detail="8 900 ₸" media={<Package />} onClick={() => setOverlay("sheet")} />
+                </> : <>
+                  <CompanyCard title="Qazaq Coffee" detail="Алматы · Кофейня" media={<Store />} /><ModuleCard title="Кабинет бизнеса" detail="Заказы и финансы" />
+                </>}
+              <Navigation items={destinations} current={tab} onSelect={setTab} label="Навигация тестового экрана" variant="compact" />
+            </div>
+          </Example>}
         </div>
-      </header>
-
-      <div className="mx-auto max-w-[480px] space-y-6 px-4 pt-5">
-        {/* 1. Логотипы */}
-        <section className="space-y-3">
-          <h2 className="text-[13px] font-bold uppercase tracking-[0.08em] text-tiyin-muted">
-            01. Бренд и логотип
-          </h2>
-          <div className="grid grid-cols-1 gap-3">
-            <Card className="flex items-center justify-between">
-              <TiyinLogo size="md" subtitle />
-              <TiyinLogo variant="app-icon" size="sm" />
-            </Card>
-            <Card tone="dark" className="flex items-center justify-between">
-              <TiyinLogo theme="dark" size="md" subtitle />
-              <Badge tone="blue">PRO</Badge>
-            </Card>
-          </div>
-        </section>
-
-        {/* 2. Палитра */}
-        <section className="space-y-3">
-          <h2 className="text-[13px] font-bold uppercase tracking-[0.08em] text-tiyin-muted">
-            02. Цвета (нажми, чтобы скопировать)
-          </h2>
-          <div className="grid grid-cols-5 gap-2">
-            {palette.map((c) => (
-              <button
-                key={c.token}
-                type="button"
-                onClick={() => copyHex(c.hex)}
-                className="group flex flex-col items-center gap-1.5 tiyin-press"
-              >
-                <span
-                  className="flex h-14 w-full items-end justify-center rounded-[16px] border border-black/5 p-1.5 shadow-tiyin-card"
-                  style={{ backgroundColor: `var(${c.token})` }}
-                >
-                  <span className={`text-[9px] font-bold ${c.text}`}>
-                    {c.hex}
-                  </span>
-                </span>
-                <span className="text-[11px] font-medium text-[#4E5564] leading-tight text-center">
-                  {c.name}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        {/* 3. Переключатель Wolt-стиля */}
-        <section className="space-y-3">
-          <h2 className="text-[13px] font-bold uppercase tracking-[0.08em] text-tiyin-muted">
-            03. Переключатель (Доставка / Самовывоз)
-          </h2>
-          <Card padding="sm">
-            <SegmentedControl
-              value={deliveryMode}
-              onChange={setDeliveryMode}
-              options={[
-                {
-                  value: "delivery",
-                  label: "Доставка",
-                  subtitle: "20–30 мин",
-                  icon: <Truck className="h-4 w-4" />,
-                },
-                {
-                  value: "pickup",
-                  label: "Самовывоз",
-                  subtitle: "10–15 мин",
-                  icon: <Store className="h-4 w-4" />,
-                },
-              ]}
-            />
-          </Card>
-        </section>
-
-        {/* 4. Кнопки и состояния */}
-        <section className="space-y-3">
-          <h2 className="text-[13px] font-bold uppercase tracking-[0.08em] text-tiyin-muted">
-            04. Кнопки и бейджи
-          </h2>
-          <Card className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              <Badge tone="blue">0 ₸ доставка</Badge>
-              <Badge tone="success" dot>
-                Открыт
-              </Badge>
-              <Badge tone="warning">Готовится</Badge>
-              <Badge tone="danger">-20%</Badge>
-              <Badge tone="dark">TIYIN AI</Badge>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <Button
-                variant="primary"
-                leftIcon={<ShoppingBag className="h-4 w-4" />}
-                onClick={() => setSheetOpen(true)}
-              >
-                Открыть шторку
-              </Button>
-              <Button
-                variant="dark"
-                leftIcon={<Sparkles className="h-4 w-4 text-[#168BFF]" />}
-                onClick={() => setToastMsg("Применено 1 предложение")}
-              >
-                Показать тост
-              </Button>
-              <Button variant="soft" size="sm">
-                Посмотреть все
-              </Button>
-              <Button variant="secondary" size="sm">
-                Настройки
-              </Button>
-            </div>
-          </Card>
-        </section>
-
-        {/* 5. Пример карточки товара + настроек кабинета */}
-        <section className="space-y-3">
-          <h2 className="text-[13px] font-bold uppercase tracking-[0.08em] text-tiyin-muted">
-            05. Живые блоки для Витрины и Кабинета
-          </h2>
-
-          {/* Карточка товара */}
-          <Card className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[16px] bg-[#E8F3FF] text-[#168BFF] font-bold text-[13px]">
-                ФОТО
-              </div>
-              <div>
-                <Badge tone="success" className="mb-1">
-                  Хит продаж
-                </Badge>
-                <div className="text-[15px] font-bold text-tiyin-ink">
-                  Фильтр масляный SB269
-                </div>
-                <div className="mt-0.5 text-[16px] font-extrabold text-tiyin-ink tiyin-price">
-                  2 000 ₸
-                </div>
-              </div>
-            </div>
-
-            {qty === 0 ? (
-              <Button
-                variant="soft"
-                size="icon"
-                aria-label="Добавить"
-                onClick={() => setQty(1)}
-              >
-                <Plus className="h-5 w-5" />
-              </Button>
-            ) : (
-              <div className="flex items-center gap-2 rounded-full bg-[#E8F3FF] p-1">
-                <button
-                  type="button"
-                  onClick={() => setQty((q) => Math.max(0, q - 1))}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-tiyin-ink shadow-sm tiyin-press"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-                <span className="min-w-[18px] text-center text-[14px] font-bold text-[#0B6FD6] tiyin-price">
-                  {qty}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setQty((q) => q + 1)}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-tiyin-blue text-white shadow-sm tiyin-press"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-          </Card>
-
-          {/* Строки настроек кабинета */}
-          <Card padding="none" className="divide-y divide-[#F1F3F6] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setSheetOpen(true)}
-              className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-tiyin-bg"
-            >
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#E8F3FF] text-[#168BFF]">
-                <CreditCard className="h-5 w-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[15px] font-semibold text-tiyin-ink">
-                  Подключение оплаты (Kaspi / Halyk)
-                </div>
-                <div className="text-[13px] text-tiyin-muted">
-                  Авто-оплата и мгновенные чеки
-                </div>
-              </div>
-              <ChevronRight className="h-5 w-5 text-tiyin-muted" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setToastMsg("Ссылка /maksoil скопирована")}
-              className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition-colors hover:bg-tiyin-bg"
-            >
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[14px] bg-[#08090D] text-white">
-                <QrCode className="h-5 w-5" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="text-[15px] font-semibold text-tiyin-ink">
-                  Ссылка и QR-код витрины
-                </div>
-                <div className="text-[13px] text-tiyin-muted">
-                  tiyin.kz/maksoil
-                </div>
-              </div>
-              <ChevronRight className="h-5 w-5 text-tiyin-muted" />
-            </button>
-          </Card>
-        </section>
       </div>
-
-      {/* Выезжающая шторка */}
-      <BottomSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        title="Оформление заказа"
-        subtitle="Пример выезжающей шторки TIYIN OS"
-      >
-        <div className="space-y-4 pb-2">
-          <div className="flex items-center justify-between rounded-[16px] bg-tiyin-bg p-3.5">
-            <span className="text-[14px] text-[#4E5564]">Итого к оплате</span>
-            <span className="text-[18px] font-extrabold text-tiyin-ink tiyin-price">
-              {(qty * 2000).toLocaleString("ru-RU")} ₸
-            </span>
-          </div>
-          <Button
-            variant="primary"
-            size="lg"
-            fullWidth
-            leftIcon={<Check className="h-5 w-5" />}
-            onClick={() => {
-              setSheetOpen(false);
-              setToastMsg("Оплата через Kaspi Pay подтверждена");
-            }}
-          >
-            Оплатить через Kaspi Pay
-          </Button>
+      {overlay === "dialog" && <Sheet title="Подтверждение" close={closeOverlay} mode="auto" presentation="dialog">
+        <div className="studio-dialog"><h2 data-ui-type="h2">Подтверждение</h2><p>Применить изменения в примере?</p><Button onClick={closeOverlay}>Подтвердить</Button></div>
+      </Sheet>}
+      {overlay === "sheet" && <BottomSheet open title="Настройки примера" mode={mode} onModeChange={setMode} canDismiss={canDismiss} onClose={closeOverlay}>
+        <div className="studio-dialog">
+          <Input label="Название" placeholder="Введите название" onChange={() => setDirty(true)} />
+          {guard && <p role="alert">Изменения ещё не сохранены.</p>}
+          <Button onClick={() => setNested(true)}>Открыть вложенную панель</Button>
+          {guard && <Button variant="danger" onClick={closeOverlay}>Выйти без сохранения</Button>}
+          <Button variant="secondary" onClick={closeOverlay}>Готово</Button>
+          {nested && <BottomSheet open title="Дополнительные настройки" mode="half" onClose={() => setNested(false)}>
+            <Switch label="Уведомления" /><Button onClick={() => setNested(false)}>Вернуться</Button>
+          </BottomSheet>}
         </div>
-      </BottomSheet>
-
-      <Toast
-        open={Boolean(toastMsg)}
-        message={toastMsg || ""}
-        tone="blue"
-        onClose={() => setToastMsg(null)}
-      />
+      </BottomSheet>}
+      <Toast open={!!toast} message={toast?.message ?? ""} tone={toast?.tone}
+        duration={toast?.persist ? null : 2000} placement="top" onClose={closeToast} />
     </main>
   );
 }

@@ -8,8 +8,16 @@ export function Sheet({
   close,
   busy,
   children,
+  mode,
+  presentation = "sheet",
+  canDismiss,
+  onModeChange,
 }: {
   title: string;
+  mode?: "auto" | "half" | "large" | "full";
+  presentation?: "sheet" | "dialog";
+  canDismiss?: () => boolean;
+  onModeChange?: (mode: "half" | "large" | "full") => void;
   close: () => void;
   busy?: boolean;
   children: ReactNode;
@@ -33,8 +41,8 @@ export function Sheet({
       }
     | undefined
   >(undefined);
-  const latest = useRef({ close, busy });
-  latest.current = { close, busy };
+  const latest = useRef({ close, busy, canDismiss });
+  latest.current = { close, busy, canDismiss };
   function paint(y: number) {
     const s = state.current;
     s.y = y;
@@ -49,9 +57,18 @@ export function Sheet({
     cancelAnimationFrame(s.frame);
     s.height = panel.current!.offsetHeight + 32;
     const target = exit ? s.height : 0;
+    const origin = s.y;
+    const started = performance.now();
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
     let last = performance.now();
     function tick(now: number) {
+      if (mode || presentation === "dialog") {
+        const progress = reduced ? 1 : Math.min(1, (now - started) / 440);
+        paint(origin + (target - origin) * (1 - (1 - progress) ** 3));
+        if (progress < 1) s.frame = requestAnimationFrame(tick);
+        else if (exit) latest.current.close();
+        return;
+      }
       const dt = Math.min(0.032, (now - last) / 1000);
       last = now;
       // Analytic critically damped spring, velocity in CSS pixels per second.
@@ -75,7 +92,7 @@ export function Sheet({
     s.frame = requestAnimationFrame(tick);
   }
   function dismiss() {
-    if (!latest.current.busy) settle(true);
+    if (!latest.current.busy && latest.current.canDismiss?.() !== false) settle(true);
   }
   useTelegramBack(dismiss);
   useLayoutEffect(() => {
@@ -113,6 +130,8 @@ export function Sheet({
       ref={dialog}
       className="native-dialog"
       aria-label={title}
+      data-ui-sheet={mode}
+      data-ui-overlay={presentation}
       onCancel={(e) => {
         e.preventDefault();
         dismiss();
@@ -163,11 +182,15 @@ export function Sheet({
             drag.current = undefined;
             const s = state.current;
             if (e.timeStamp - d.time > 100) s.velocity = 0;
-            settle(
-              !busy &&
-                (s.y > panel.current!.offsetHeight * 0.24 ||
-                  (s.y > 20 && s.velocity > 650)),
-            );
+            settle();
+            const delta = e.clientY - d.start;
+            if (onModeChange && delta < -45 && mode !== "full") {
+              onModeChange(mode === "large" ? "full" : "large");
+            } else if (onModeChange && delta > 70 && (mode === "large" || mode === "full")) {
+              onModeChange(mode === "full" ? "large" : "half");
+            } else if (s.y > panel.current!.offsetHeight * 0.24 || (s.y > 20 && s.velocity > 650)) {
+              dismiss();
+            }
           }}
         />
         <button
