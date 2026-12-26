@@ -6,6 +6,7 @@ export function isConsumerLogin(hostname: string, from: string | null) {
 const services = [
   "/",
   "/dashboard",
+  "/business",
   "/consumer/home",
   "/delivery",
   "/admin",
@@ -24,7 +25,10 @@ export function destination(host: string, params: URLSearchParams) {
     return host === "id.tiyin.kz" ? shop : "/";
   if (shop === "/auth/security") return shop;
   if (shop?.endsWith("?tiyin=orders")) return shop;
-  if (isConsumerLogin(host, params.get("from"))) return "/consumer/home";
+  if (shop === "/business") return shop;
+  if (isConsumerLogin(host, params.get("from"))) {
+    return host === "app.tiyin.kz" ? "/consumer/home" : "/";
+  }
   return (
     shop ||
     (params.get("mode") === "client"

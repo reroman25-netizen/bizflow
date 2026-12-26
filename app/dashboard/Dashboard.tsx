@@ -7,6 +7,7 @@ import { PayOverview, type PaymentPanel } from "./PayOverview";
 import type { PaymentSettingsPublic } from "@/lib/types";
 import { ServiceGrid, Summary } from "@/components/business-ui/Services";
 import Identity from "@/app/auth/Identity";
+import { BusinessAppActions } from "@/components/BusinessAppActions";
 import { CatalogSettings } from "./CatalogSettings";
 import { Sheet } from "@/components/ui/Sheet";
 import { Loading } from "@/components/ui/Loading";
@@ -193,7 +194,8 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview }: { preview?: BusinessPreviewData }) {
+export default function Dashboard({ preview, unified = false }: { preview?: BusinessPreviewData; unified?: boolean }) {
+  const authEntry = unified ? "/auth?returnTo=/business" : "/auth?returnTo=/dashboard";
   const router = useRouter();
   const [loading, setLoading] = useState(!preview);
   const [userId, setUserId] = useState<string | null>(null);
@@ -624,7 +626,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
       const session = data.session;
 
       if (!session?.user) {
-        router.replace("/auth?returnTo=/dashboard");
+        router.replace(authEntry);
         return;
       }
 
@@ -634,7 +636,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
       if (verifiedUserErr || !verifiedUserData.user || verifiedUserData.user.is_anonymous || verifiedUserData.user.id !== session.user.id) {
         await supabase.auth.signOut({scope:"local"});
-        router.replace("/auth?returnTo=/dashboard");
+        router.replace(authEntry);
         return;
       }
 
@@ -698,7 +700,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
     };
 
     init();
-  }, [router, loadBusinessData, preview]);
+  }, [router, loadBusinessData, preview, authEntry]);
 
   const playOrderChime = useCallback((force = false) => {
     if (!force && !soundEnabledRef.current) return;
@@ -1850,6 +1852,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
         setCreateError("Предпросмотр · данные не отправлены");
       } : undefined}>
         <div className="ui-onboarding tb-content max-w-lg w-full">
+          {unified && <BusinessAppActions />}
           {preview && <a className="tb-muted underline" href="/design-system/business-preview">‹ К предпросмотру кабинета</a>}
           <div className="mb-5">
             <BrandLogo size="sm" />
@@ -2658,6 +2661,7 @@ export default function Dashboard({ preview }: { preview?: BusinessPreviewData }
 
       {/* MAIN CONTENT AREA */}
       <main className="tb-content flex-1 w-full max-w-[960px] mx-auto px-4 pt-4 pb-28 md:py-8 md:px-8">
+        {unified && !inApps && <BusinessAppActions />}
 
         {preview && <p className="tb-preview-label">Предпросмотр · демонстрационные данные <a className="underline" href="/design-system/business-preview?state=create">Первый запуск</a></p>}
         {saveNotice && (

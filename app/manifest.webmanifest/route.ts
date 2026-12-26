@@ -7,8 +7,9 @@ export function GET() {
     short_name: "TIYIN OS",
     description:
       "Управление заказами, счетами на оплату, доставкой и ИИ-ассистентом бизнеса.",
-    start_url: "/dashboard",
-    scope: "/",
+    id: "/dashboard",
+    start_url: "/business",
+    scope: "/business",
     display: "standalone",
     orientation: "portrait",
     background_color: "#F5F5F7",
