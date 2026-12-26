@@ -1,5 +1,7 @@
-import { consumerOrigin } from "@/lib/consumerHost";
+const unifiedHosts = new Set(["tiyin.kz", "app.tiyin.kz"]);
+
 export function GET(req: Request) {
+  const host = req.headers.get("host") ?? "";
   return Response.json(
     {
       id: "/consumer/home",
@@ -7,7 +9,7 @@ export function GET(req: Request) {
       short_name: "TIYIN",
       lang: "ru",
       start_url: "/consumer/home",
-      scope: consumerOrigin(req) ? "/" : "/consumer/",
+      scope: unifiedHosts.has(host.toLowerCase()) ? "/" : "/consumer/",
       display: "standalone",
       background_color: "#f1f3f8",
       theme_color: "#f1f3f8",
