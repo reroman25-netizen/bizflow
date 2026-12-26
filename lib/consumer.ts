@@ -63,6 +63,16 @@ export type Service = {
   permissions: string[];
   widgets: Widget[];
 };
+export const businessService: Service = {
+  name: "Кабинет бизнеса",
+  description: "Каталог, заказы, финансы и управление компанией",
+  icon: "business",
+  route: "/business",
+  category: "Бизнес",
+  status: "active",
+  permissions: [],
+  widgets: ["services"],
+};
 export const services: Service[] = [
   ["earn", "TIYIN EARN", "Оплачиваемые задания", "Доход"],
   ["reward", "TIYIN REWARD", "Награды от брендов", "Доход"],

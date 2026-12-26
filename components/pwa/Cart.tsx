@@ -20,7 +20,7 @@ import "./cart.css";
 
 type Change = { id: string; delta: number; seen?: number } | "clear";
 const empty: Quote = { items: [], total: 0, count: 0 };
-export function useCart(view: View, isPublic: boolean) {
+export function useCart(view: View, isPublic: boolean, apiBase?: string) {
   const key =
     isPublic && view.scope
       ? "tiyin:pwa:cart:1:" + view.scope.business + ":" + view.scope.app
@@ -78,7 +78,7 @@ export function useCart(view: View, isPublic: boolean) {
         let checked: Quote;
         if (isPublic) {
           if (!key) throw Error();
-          const r = await fetch(location.pathname + "/cart", {
+          const r = await fetch((apiBase || location.pathname) + "/cart", {
             method: "POST",
             cache: "no-store",
             credentials: "same-origin",
@@ -142,7 +142,7 @@ export function useCart(view: View, isPublic: boolean) {
         if (task === queue.current) wait(false);
       });
     },
-    [key, isPublic],
+    [key, isPublic, apiBase],
   );
   useEffect(() => {
     if (!view.shop) return;
@@ -190,12 +190,14 @@ export function Commerce({
   current,
   open,
   demo,
+  apiBase,
 }: {
   model: Model;
   view: View;
   current: string;
   open: (s: string) => void;
   demo: boolean;
+  apiBase?: string;
 }) {
   const { cart, update, error, message, busy } = model;
   const p = view.products.find((x) => x.id === current);
@@ -214,7 +216,7 @@ export function Commerce({
   async function checkLast() {
     setPayable(null);
     try {
-      const r = await fetch(location.pathname + "/checkout", {
+      const r = await fetch((apiBase || location.pathname) + "/checkout", {
         method: "POST",
         cache: "no-store",
         headers: { "content-type": "application/json", "x-tiyin-csrf": "1" },
@@ -251,6 +253,7 @@ export function Commerce({
         {checkout ? (
           <Checkout
             app={view.scope?.app}
+            apiBase={apiBase}
             cart={cart}
             clear={() => update("clear")}
             back={() => {

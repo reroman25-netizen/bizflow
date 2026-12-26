@@ -47,3 +47,14 @@ test("Only registered local destinations and single storefront order paths survi
     "/auth/security",
   );
 });
+
+
+test("Unified business entries survive both login contexts", () => {
+  for (const path of ["/business", "/business/launch"]) {
+    assert.equal(out.safeTarget(path), path);
+    for (const host of ["tiyin.kz", "app.tiyin.kz"])
+      assert.equal(out.destination(host, new URLSearchParams({ returnTo: path, from: "consumer" })), path);
+  }
+  assert.equal(out.destination("tiyin.kz", new URLSearchParams({ from: "consumer" })), "/");
+  assert.equal(out.safeTarget("/business?returnTo=//other.test"), null);
+});

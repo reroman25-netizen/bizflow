@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async redirects() {
     return [{source:"/",has:[{type:"host",value:"id[.]tiyin[.]kz"}],destination:"/auth",permanent:false},{source:"/",has:[{type:"host",value:"app[.]tiyin[.]kz"}],destination:"/consumer/home",permanent:false}];
   },
@@ -17,7 +19,7 @@ const nextConfig = {
         { key: "Cache-Control", value: "private, no-store" },
       ],
     }, {
-      source: "/dashboard",
+      source: "/:businessRoute(dashboard|business)/:path*",
       headers: [{ key: "Content-Security-Policy", value: "script-src 'self' 'unsafe-inline'" }],
     }, {
       source: "/track/:path*",

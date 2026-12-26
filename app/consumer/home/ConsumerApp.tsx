@@ -4,6 +4,7 @@ import { BalanceLink } from "./BalanceLink";
 import { consumerAction } from "@/lib/consumerAction";
 import { useEffect, useState, useRef, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   Home,
   Store,
@@ -40,6 +41,7 @@ import {
 } from "lucide-react";
 import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
 import { Sheet } from "@/components/ui/Sheet";
+import { ModuleCard } from "@/components/ui/Compositions";
 import { Loading } from "@/components/ui/Loading";
 
 import { flushSync } from "react-dom";
@@ -49,6 +51,7 @@ import { feedback, useTelegramBack } from "@/components/ui/interaction";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { formatKZT, formatDate } from "@/lib/format";
 import {
+  businessService,
   services,
   widgets,
   type Widget,
@@ -199,6 +202,37 @@ function Space({ id, token }: { id: string; token: string }) {
   const positions = useRef<Record<string, number>>({});
   const target = useScreenPosition(tab);
   const field = useRef<HTMLInputElement>(null);
+  const restoreScroll = useRef<number | null>(null);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(key + ":return");
+      sessionStorage.removeItem(key + ":return");
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      search(saved.query);
+      filter(saved.group);
+      choose(saved.category);
+      chooseSub(saved.sub);
+      restoreScroll.current = saved.top;
+    } catch {}
+  }, [key]);
+  useEffect(() => {
+    if (!data || restoreScroll.current === null) return;
+    const top = restoreScroll.current;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo({ top, behavior: "instant" });
+      restoreScroll.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [data]);
+
+  function rememberScreen() {
+    try {
+      sessionStorage.setItem(key + ":return", JSON.stringify({
+        query, group, category, sub, top: window.scrollY,
+      }));
+    } catch {}
+  }
   useEffect(() => {
     setStandalone(window.matchMedia("(display-mode: standalone)").matches);
     const capture = (e: Event) => {
@@ -405,6 +439,7 @@ function Space({ id, token }: { id: string; token: string }) {
     });
   }
   function visit(c: Company) {
+    rememberScreen();
     if (p.remember)
       save({
         recent: [c.id, ...p.recent.filter((v) => v !== c.id)].slice(0, 12),
@@ -414,7 +449,7 @@ function Space({ id, token }: { id: string; token: string }) {
     select(c);
     show(mode);
   }
-  const link = (c: Company) => "/" + encodeURIComponent(c.slug);
+  const link = (c: Company) => "/company/" + encodeURIComponent(c.slug);
   const avatar = (c: Company) => (
     <span className="ca-avatar">
       {c.logo_url ? (
@@ -451,7 +486,7 @@ function Space({ id, token }: { id: string; token: string }) {
   function item(i: Item) {
     const c = byId.get(i.business_id)!;
     return (
-      <a
+      <Link
         key={i.id}
         className="ca-row"
         href={link(c) + "?product=" + encodeURIComponent(i.id)}
@@ -470,7 +505,7 @@ function Space({ id, token }: { id: string; token: string }) {
             </small>
           )}
         </div>
-      </a>
+      </Link>
     );
   }
   function order(o: Purchase) {
@@ -810,6 +845,13 @@ function Space({ id, token }: { id: string; token: string }) {
           {tab === "services" && (
             <>
               <div className="tb-card tb-menu">
+                <Link className="block" data-ui-theme="light" href={businessService.route} onClick={rememberScreen}>
+                  <ModuleCard
+                    title={businessService.name}
+                    detail={businessService.description}
+                    media={<Store size={20} aria-hidden />}
+                  />
+                </Link>
                 {settings("Каталог компаний", <Store />, () =>
                   companies("Все"),
                 )}
@@ -953,13 +995,13 @@ function Space({ id, token }: { id: string; token: string }) {
                     />
                   )}
                 {orders.filter((o) => o.business_id === shop.id).map(order)}
-                <a
+                <Link
                   className="ui-primary"
                   href={link(shop)}
                   onClick={() => visit(shop)}
                 >
                   Открыть витрину
-                </a>
+                </Link>
                 {account ? (
                   <button
                     className="ca-link"
@@ -974,13 +1016,13 @@ function Space({ id, token }: { id: string; token: string }) {
             )}
             {panel === "conversation" && shop && account && (
               <>
-                <a
+                <Link
                   className="ca-link"
                   href={link(shop)}
                   onClick={() => visit(shop)}
                 >
                   {shop.name} · Витрина <ChevronRight size={16} />
-                </a>
+                </Link>
                 <Connect
                   live={{
                     mode: "buyer",
@@ -1116,7 +1158,7 @@ function Space({ id, token }: { id: string; token: string }) {
                 <strong>{account.name}</strong>
                 <p>{account.id}</p>
                 <a className="ca-link" href="/auth/security?from=consumer"><KeyRound/>TIYIN ID и безопасность</a>
-                <a className="ca-link" href="/dashboard">Кабинет бизнеса</a>
+                <Link className="ca-link" href="/business">Кабинет бизнеса</Link>
                 <button className="ca-link" disabled={busy} onClick={signOut}>
                   <LogOut />
                   Выйти на этом устройстве

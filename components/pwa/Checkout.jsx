@@ -115,7 +115,7 @@ export function ContinuePayment({ receipt, app, intent, onReview }) {
     </>
   );
 }
-export function Checkout({ app, cart, clear, back }) {
+export function Checkout({ app, cart, clear, back, apiBase }) {
   const fixture = location.pathname.startsWith("/pwa51/");
   const key = "tiyin:intent:" + app;
   const [quote, set] = useState(null),
@@ -128,7 +128,7 @@ export function Checkout({ app, cart, clear, back }) {
     [intent, identify] = useState("");
   const lines = cart.items.map(({ id, quantity }) => ({ id, quantity }));
   const send = async (action, id, data = {}) => {
-    const r = await fetch(location.pathname + "/checkout", {
+    const r = await fetch((apiBase || location.pathname) + "/checkout", {
       method: "POST",
       headers: { "content-type": "application/json", "x-tiyin-csrf": "1" },
       cache: "no-store",
