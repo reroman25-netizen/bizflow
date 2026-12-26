@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { Navigation, useScreenPosition } from "@/components/ui/Navigation";
 import { Sheet } from "@/components/ui/Sheet";
+import { ModuleCard } from "@/components/ui/Compositions";
 import { Loading } from "@/components/ui/Loading";
 
 import { flushSync } from "react-dom";
@@ -844,9 +845,12 @@ function Space({ id, token }: { id: string; token: string }) {
           {tab === "services" && (
             <>
               <div className="tb-card tb-menu">
-                <Link className="ca-link" href={businessService.route} onClick={rememberScreen}>
-                  <Store aria-hidden />
-                  <span><strong>{businessService.name}</strong><br /><small>{businessService.description}</small></span>
+                <Link className="block" data-ui-theme="light" href={businessService.route} onClick={rememberScreen}>
+                  <ModuleCard
+                    title={businessService.name}
+                    detail={businessService.description}
+                    media={<Store size={20} aria-hidden />}
+                  />
                 </Link>
                 {settings("Каталог компаний", <Store />, () =>
                   companies("Все"),

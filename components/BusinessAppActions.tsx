@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft, Download } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button } from "./ui/Button";
-import { Sheet } from "./ui/Sheet";
+import { BottomSheet, Button } from "./ui";
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 
@@ -47,7 +46,7 @@ export function BusinessAppActions() {
   }
 
   return (
-    <div className="tb-row flex-wrap justify-between gap-2 px-3 py-2">
+    <div data-ui-theme="light" className="tb-row flex-wrap justify-between gap-2 px-3 py-2">
       <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm">
         <ArrowLeft size={18} aria-hidden /> В TIYIN
       </Link>
@@ -57,13 +56,12 @@ export function BusinessAppActions() {
         </Button>
       )}
       {help && (
-        <Sheet title="Установить приложение" close={() => setHelp(false)}>
-          <div className="space-y-3 px-5 py-4">
-            <h2 className="ui-sheet-title">Установить приложение</h2>
+        <BottomSheet open title="Установить приложение" mode="half" onClose={() => setHelp(false)}>
+          <div className="space-y-3">
             <p>На iPhone откройте эту страницу в Safari. Нажмите «Поделиться», затем «На экран Домой».</p>
             <p>На Android или компьютере откройте меню браузера и выберите «Установить приложение» или «Добавить на главный экран».</p>
           </div>
-        </Sheet>
+        </BottomSheet>
       )}
     </div>
   );

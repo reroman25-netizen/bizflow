@@ -10,6 +10,13 @@ const paths = new Set([
   ...git("diff", "--name-only", "--diff-filter=ACMR", base).split("\n"),
   ...git("ls-files", "--others", "--exclude-standard").split("\n"),
 ]);
+const movedBaselines = new Map();
+for (const entry of git("diff", "--name-status", "-M", "-C", base).trim().split("\n")) {
+  const [status, previous, current] = entry.split("\t");
+  if (/^R\d+$|^C100$/.test(status) && previous && current) {
+    movedBaselines.set(current, previous);
+  }
+}
 const shared = /^(components\/ui\/|app\/design-system\/)/;
 const basis = /^(app|components)\//;
 const uiName = /^(?:[A-Z][a-zA-Z0-9]*)?(?:Button|Card|Dialog|BottomSheet|Sheet|Input|Select|Checkbox|Radio|Switch|Navigation)$/;
@@ -45,7 +52,8 @@ let failed = false;
 for (const file of paths) {
   if (!basis.test(file) || shared.test(file) || !/\.(tsx|jsx|css)$/.test(file)) continue;
   let before = "";
-  if (git("ls-tree", "--name-only", base, "--", file).trim()) before = git("show", base + ":" + file);
+  const previous = movedBaselines.get(file) ?? file;
+  if (git("ls-tree", "--name-only", base, "--", previous).trim()) before = git("show", base + ":" + previous);
   const baseline = findings(file, before);
   for (const [key, count] of findings(file, readFileSync(file, "utf8"))) {
     if (count > (baseline.get(key) ?? 0)) {
