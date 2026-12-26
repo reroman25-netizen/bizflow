@@ -9,6 +9,9 @@ interface BottomSheetProps {
   title?: string;
   subtitle?: string;
   children: React.ReactNode;
+  mode?: React.ComponentProps<typeof Sheet>["mode"];
+  onModeChange?: React.ComponentProps<typeof Sheet>["onModeChange"];
+  canDismiss?: () => boolean;
 }
 
 export function BottomSheet({
@@ -17,10 +20,14 @@ export function BottomSheet({
   title,
   subtitle,
   children,
+  mode,
+  onModeChange,
+  canDismiss,
 }: BottomSheetProps) {
   if (!open) return null;
   return (
-    <Sheet title={title || subtitle || "Действия"} close={onClose}>
+    <Sheet title={title || subtitle || "Действия"} close={onClose} mode={mode}
+      onModeChange={onModeChange} canDismiss={canDismiss}>
       {title && <h2 className="ui-sheet-title">{title}</h2>}
       <div className="overflow-y-auto px-5 py-4">
         {subtitle && (

@@ -7,6 +7,7 @@ type Destination<T> = {
   id: T;
   label: string;
   icon: ReactNode;
+  activeIcon?: ReactNode;
   badge?: number;
   caption?: string;
   accessibleName?: string;
@@ -18,12 +19,14 @@ export function Navigation<T extends string>({
   onSelect,
   label,
   className = "",
+  variant,
 }: {
   items: readonly Destination<T>[];
   current: T;
   onSelect: (id: T) => void;
   label: string;
   className?: string;
+  variant?: "compact" | "standard" | "floating" | "capsule";
 }) {
   const dock = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -47,6 +50,7 @@ export function Navigation<T extends string>({
     <nav
       ref={dock}
       aria-label={label}
+      data-ui-navigation={variant}
       className={`ui-dock ${className}`}
       style={{ gridTemplateColumns: `repeat(${items.length},minmax(0,1fr))` }}
     >
@@ -71,7 +75,7 @@ export function Navigation<T extends string>({
             onSelect(item.id);
           }}
         >
-          {item.icon}
+          {current === item.id ? item.activeIcon ?? item.icon : item.icon}
           <span>{item.caption ?? item.label}</span>
           {!!item.badge && <b key={item.badge}>{item.badge}</b>}
         </button>

@@ -6,7 +6,9 @@ export type ButtonVariant =
   | "soft"
   | "secondary"
   | "ghost"
-  | "danger";
+  | "danger"
+  | "outline"
+  | "success";
 
 export type ButtonSize = "sm" | "md" | "lg" | "icon";
 
@@ -21,6 +23,8 @@ export interface ButtonProps
 }
 
 const variantClasses: Record<ButtonVariant, string> = {
+  outline: "border border-current bg-transparent",
+  success: "bg-green-700 text-white",
   primary:
     "bg-tiyin-blue text-white disabled:opacity-50",
   dark:
@@ -57,6 +61,9 @@ export function Button({
   return (
     <button
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      data-ui-button={variant}
+      data-ui-size={size}
       className={[
         "inline-flex items-center justify-center font-semibold tracking-[-0.01em] tiyin-press select-none whitespace-nowrap",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#168BFF]/40",
