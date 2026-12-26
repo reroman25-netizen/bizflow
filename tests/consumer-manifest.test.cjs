@@ -1,6 +1,15 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { GET } = require("../app/consumer/manifest.webmanifest/route.ts");
+const { readFileSync } = require("node:fs");
+const ts = require("typescript");
+
+const manifestModule = {};
+const manifestSource = readFileSync("app/consumer/manifest.webmanifest/route.ts", "utf8");
+const { outputText } = ts.transpileModule(manifestSource, {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+});
+new Function("exports", outputText)(manifestModule);
+const { GET } = manifestModule;
 
 async function manifest(host) {
   const response = GET(new Request("https://" + host + "/consumer/manifest.webmanifest", {

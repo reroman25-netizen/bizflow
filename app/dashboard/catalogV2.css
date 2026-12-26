@@ -1,16 +1,15 @@
 .cv2 {
-  --cv-bg: #f0f2f7;
-  --cv-paper: #fff;
-  --cv-blue: #0876ef;
-  --cv-muted: #697284;
-  --cv-line: #e0e4eb;
+  --cv-bg: var(--ui-soft);
+  --cv-paper: var(--ui-paper);
+  --cv-blue: var(--ui-focus);
+  --cv-muted: var(--ui-secondary-text);
+  --cv-line: var(--ui-border);
   width: min(100%, 480px);
   margin: auto;
   min-width: 0;
   color: #151820;
   font:
-    14px/1.42 system-ui,
-    sans-serif;
+    14px/1.42 var(--ui-font, system-ui), sans-serif;
 }
 .cv2 h1 {
   font-size: 28px;
@@ -28,12 +27,12 @@
 .cv2 button {
   border: 0;
   cursor: pointer;
-  border-radius: 12px;
+  border-radius: var(--ui-button-radius, 16px);
   padding: 11px 12px;
-  background: #e7f1ff;
-  color: #0867c8;
+  background: var(--cv-bg);
+  color: inherit;
   font-weight: 600;
-  min-height: 40px;
+  min-height: 44px;
 }
 .cv2 button:disabled {
   opacity: 0.55;
@@ -44,8 +43,9 @@
   outline-offset: 3px;
 }
 .cv2 button.cv-primary {
-  background: var(--cv-blue);
-  color: white;
+  background: var(--ui-action);
+  color: var(--ui-on-action, white);
+  min-height: 48px;
 }
 .cv2 .cv-row {
   display: flex;
@@ -69,8 +69,9 @@
 .cv2 .cv-card,
 .cv2 .cv-panel {
   background: var(--cv-paper);
-  border-radius: 18px;
-  padding: 15px;
+  border-radius: var(--ui-card-radius, 6px);
+  border: 1px solid var(--cv-line);
+  padding: 12px;
   color: inherit;
   text-align: left;
   min-width: 0;
@@ -148,8 +149,9 @@
   width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--cv-line);
-  background: #f7f8fa;
-  border-radius: 11px;
+  background: var(--cv-bg);
+  border-radius: var(--ui-input-radius, 12px);
+  min-height: 44px;
   min-width: 0;
   color: #151820;
 }

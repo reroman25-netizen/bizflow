@@ -41,7 +41,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="ru" className={onest.variable}>
+    <html lang="ru" className={onest.variable} data-ui-theme="light">
       <body>
         <TelegramMiniAppInit />
         {children}

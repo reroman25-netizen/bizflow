@@ -46,8 +46,8 @@ export function BusinessAppActions() {
   }
 
   return (
-    <div data-ui-theme="light" className="tb-row flex-wrap justify-between gap-2 px-3 py-2">
-      <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm">
+    <div className="tb-row ui-app-toolbar">
+      <Link href="/" className="ui-app-back">
         <ArrowLeft size={18} aria-hidden /> В TIYIN
       </Link>
       {!installed && (

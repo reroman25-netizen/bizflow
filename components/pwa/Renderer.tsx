@@ -361,6 +361,7 @@ export function Renderer({
           {dock && (
             <Navigation
               className="pw-nav pw-many"
+              variant={mode === "edit" ? "floating" : "compact"}
               label="Страницы приложения"
               items={[
                 ...pages.map((p, i) => ({

@@ -211,14 +211,14 @@
 .pc-note {
   display: block;
   min-height: 48px;
-  border-radius: var(--ui-control);
+  border-radius: var(--ui-button-radius);
   font: 600 15px var(--ui-font);
   white-space: normal;
   padding: 10px;
 }
 .pc-panel .pc-main {
-  background: var(--pw-color);
-  color: var(--pw-on-color);
+  background: var(--ui-action);
+  color: var(--ui-on-action);
 }
 .pc-panel .pc-link,
 .pc-note {

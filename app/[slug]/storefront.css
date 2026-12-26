@@ -2,7 +2,7 @@
   --canvas: var(--tiyin-bg);
   --ink: var(--tiyin-ink);
   --quiet: var(--tiyin-muted);
-  --paper: white;
+  --paper: var(--ui-paper);
   --tint: #edf0f5;
   --ease: var(--ui-ease);
   --bottom: var(--ui-bottom);
@@ -38,6 +38,7 @@
   transform: none;
 }
 .tiyin-store > header {
+  min-height: var(--ui-header-height);
   background: var(--canvas);
   padding-top: max(
     env(safe-area-inset-top),
@@ -61,8 +62,8 @@
   color: var(--on-brand);
 }
 .tiyin-store > header svg {
-  width: 22px;
-  height: 22px;
+  width: var(--ui-glyph);
+  height: var(--ui-glyph);
 }
 .store-chat {
   display: grid;
@@ -70,16 +71,16 @@
   color: var(--accent);
 }
 .store-search {
-  margin: 0 14px;
-  width: calc(100% - 28px);
-  background: white;
+  margin: 0 var(--ui-page-gutter);
+  width: calc(100% - 2 * var(--ui-page-gutter));
+  background: var(--ui-paper);
   color: var(--quiet);
   display: flex;
   align-items: center;
   gap: 9px;
   padding: 0 14px;
   height: 44px;
-  border-radius: 15px;
+  border-radius: 999px;
   font-size: 16px;
 }
 .store-cats button {
@@ -90,7 +91,7 @@
   width: 62px;
   height: 62px;
   border: 0;
-  border-radius: 20px;
+  border-radius: var(--ui-card-radius);
   box-shadow: none;
 }
 .store-cats button[aria-pressed="true"] > div:first-child {
@@ -116,8 +117,9 @@
   color: var(--quiet);
 }
 .store-card {
-  background: white;
-  border-radius: var(--ui-radius);
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-card-radius);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -134,6 +136,7 @@
 .store-open > div {
   width: 100%;
 }
+.store-card .store-open > div:first-child { aspect-ratio: 4 / 3; }
 .store-open .line-clamp-2 {
   font-weight: 500;
   font-size: 15px;
@@ -164,11 +167,12 @@
   gap: 4px;
   background: var(--tint);
   color: var(--accent);
-  height: 44px;
-  border-radius: 14px;
-  font-size: 14px;
+  min-height: 48px;
+  border-radius: var(--ui-button-radius);
+  font-size: 15px;
   font-weight: 600;
 }
+.store-add { background: var(--ui-action); color: var(--ui-on-action); }
 .store-step {
   justify-content: space-between;
   animation: ui-appear 0.2s var(--ease);

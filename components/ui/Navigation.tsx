@@ -19,7 +19,7 @@ export function Navigation<T extends string>({
   onSelect,
   label,
   className = "",
-  variant,
+  variant = "compact",
 }: {
   items: readonly Destination<T>[];
   current: T;
@@ -69,7 +69,7 @@ export function Navigation<T extends string>({
           key={item.id}
           type="button"
           aria-current={current === item.id ? "page" : undefined}
-          aria-label={item.accessibleName}
+          aria-label={item.accessibleName ?? item.label}
           onClick={() => {
             feedback();
             onSelect(item.id);

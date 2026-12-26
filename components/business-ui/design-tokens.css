@@ -7,7 +7,7 @@
   --line: var(--tiyin-border);
   --r: var(--ui-radius);
   --gap: var(--ui-gap);
-  font-family: Onest, system-ui, sans-serif;
+  font-family: var(--ui-font);
   color: var(--ink);
   background: var(--bg);
   font-size: 14px;
@@ -22,10 +22,11 @@
 }
 .tb-card {
   background: var(--surface);
-  border-radius: var(--r);
+  border-radius: var(--ui-card-radius);
+  border: 1px solid var(--line);
   padding: 12px;
   display: grid;
-  gap: 12px;
+  gap: var(--ui-element-gap);
 }
 .tb-row {
   display: flex;
@@ -75,8 +76,11 @@
   background: var(--ink);
   color: white;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ui-button-radius);
+  min-height: 48px;
   padding: 12px 16px;
+  font-size: 15px;
+  font-weight: 600;
   cursor: pointer;
 }
 .tb-hero {
@@ -426,11 +430,12 @@
   font-size: 19px;
 }
 .workspace-header {
+  min-height: var(--ui-header-height);
   padding: var(--ui-top) 2px 0;
 }
 .workspace-header button.tb-icon {
-  background: white;
-  border-radius: 50%;
+  background: var(--ui-soft);
+  border-radius: var(--ui-button-radius);
   width: 44px;
   height: 44px;
 }
@@ -450,23 +455,25 @@
   overflow-wrap: anywhere;
 }
 .workspace-summary .tb-period {
-  background: #e4e7ef;
-  border-radius: 40px;
-  padding: 3px;
+  background: transparent;
+  gap: var(--ui-element-gap);
+  border-bottom: 1px solid var(--ui-border);
+  padding: 0;
   width: fit-content;
   margin: 6px auto;
 }
 .workspace-summary .tb-period button {
   color: var(--muted);
-  border-radius: 32px;
-  min-width: 55px;
+  border-radius: 0;
+  min-width: 44px;
+  min-height: 44px;
   font-size: 13px;
   padding: 5px 12px;
 }
 .workspace-summary .tb-period button[aria-pressed="true"] {
-  background: white;
+  background: transparent;
   color: var(--ink);
-  box-shadow: 0 1px 4px #242d4614;
+  box-shadow: inset 0 -2px var(--ui-action);
 }
 .tiyin-business .workspace-summary .tb-summary-metrics {
   border: 0;
@@ -495,23 +502,31 @@
 .workspace-actions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 7px;
+  gap: var(--ui-element-gap);
 }
 .workspace-actions button {
   display: grid;
   justify-items: center;
   align-content: center;
   gap: 6px;
-  color: var(--accent);
-  background: var(--surface);
-  border-radius: 18px;
+  color: var(--ui-fg);
+  background: var(--ui-paper);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-card-radius);
   min-height: 74px;
+  transition: scale var(--ui-card-time) var(--ui-ease);
   font-size: clamp(10px, 3.15vw, 14px);
   font-weight: 620;
 }
+.workspace-actions button:active { scale: .98; }
+.workspace-actions button:first-child {
+  background: var(--ui-action);
+  color: var(--ui-on-action);
+  border-color: transparent;
+}
 .workspace-actions svg {
-  width: 24px;
-  height: 24px;
+  width: var(--ui-glyph);
+  height: var(--ui-glyph);
 }
 .tiyin-business .tb-section {
   color: var(--muted);
@@ -529,9 +544,9 @@
   min-height: 62px;
 }
 .tb-link .tb-icon {
-  background: var(--tiyin-blue-soft);
-  color: var(--accent);
-  border-radius: 50%;
+  background: var(--ui-soft);
+  color: var(--ui-fg);
+  border-radius: var(--ui-input-radius);
   width: 38px;
   height: 38px;
 }
@@ -546,16 +561,6 @@
 .tb-link .tb-muted {
   font-size: 13px;
   margin-top: 2px;
-}
-.tb-menu > .tb-link:nth-child(3n + 2) .tb-icon,
-.workspace-services > :nth-child(2) .tb-icon {
-  background: #e7f7f3;
-  color: #008568;
-}
-.tb-menu > .tb-link:nth-child(3n) .tb-icon,
-.workspace-services > :nth-child(3) .tb-icon {
-  background: #f2edff;
-  color: #7650da;
 }
 .tiyin-business .tb-panel,
 .tiyin-business .tb-table-panel {

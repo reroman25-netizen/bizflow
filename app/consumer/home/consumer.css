@@ -1,6 +1,6 @@
 .ca-root {
   min-height: 100dvh;
-  padding: var(--ui-top) 16px calc(100px + var(--ui-bottom));
+  padding: var(--ui-top) var(--ui-page-gutter) calc(100px + var(--ui-bottom));
   font-size: 15px;
 }
 .ca-root main:not(.native-dialog *) {
@@ -26,7 +26,7 @@
   gap: 10px;
 }
 .ca-root main > header {
-  height: 68px;
+  min-height: var(--ui-header-height);
 }
 .ca-city,
 .ca-bell,
@@ -303,11 +303,12 @@
 }
 .ca-services > * {
   padding: 16px;
-  border-radius: var(--r);
+  border-radius: var(--ui-card-radius);
+  border: 1px solid var(--ui-border);
 }
 .ca-services svg {
   margin-bottom: 12px;
-  background: var(--tiyin-blue-soft);
+  background: var(--ui-soft);
   width: 40px;
   height: 40px;
   padding: 9px;

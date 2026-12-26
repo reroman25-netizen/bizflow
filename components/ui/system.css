@@ -508,7 +508,7 @@ body :is(button, a, summary, input, textarea, select):focus-visible {
 .ui-admin-stats {padding:6px;gap:1px;background:var(--tiyin-border);overflow:hidden}
 .ui-admin-stats > div {border-radius:16px}
 
-/* TIYIN UI 1.0 is opt-in through data-ui-theme until individual screens are migrated. */
+/* Shared tokens and component variants used by TIYIN and the Studio. */
 :where([data-ui-theme]) {
   --ui-carbon: #08090d;
   --ui-graphite: #202124;
@@ -644,9 +644,9 @@ body :is(button, a, summary, input, textarea, select):focus-visible {
 [data-ui-theme] [data-ui-navigation="standard"] { border-radius: 0; }
 [data-ui-theme] [data-ui-navigation="floating"] { border-radius: 16px; }
 [data-ui-theme] [data-ui-navigation="capsule"] { border-radius: 999px; }
-[data-ui-theme] .native-dialog[data-ui-sheet] .veil { background: rgb(0 0 0 / .4); }
-[data-ui-theme] .native-dialog[data-ui-sheet] .native-panel { border-radius: var(--ui-sheet-radius) var(--ui-sheet-radius) 0 0; background: var(--ui-paper); color: var(--ui-fg); }
-[data-ui-theme] .native-dialog[data-ui-sheet] .grip::after { width: 36px; height: 4px; }
+[data-ui-theme] .native-dialog .veil { background: rgb(0 0 0 / .4); }
+[data-ui-theme] .native-dialog .native-panel { border-radius: var(--ui-sheet-radius) var(--ui-sheet-radius) 0 0; background: var(--ui-paper); color: var(--ui-fg); }
+[data-ui-theme] .native-dialog .grip::after { width: 36px; height: 4px; }
 [data-ui-theme] [data-ui-sheet="half"] .native-panel { height: 50%; }
 [data-ui-theme] [data-ui-sheet="large"] .native-panel { height: 82%; }
 [data-ui-theme] [data-ui-sheet="full"] .native-panel { height: 100%; max-height: 100%; }
@@ -672,3 +672,88 @@ body :is(button, a, summary, input, textarea, select):focus-visible {
 @media (prefers-reduced-motion: reduce) {
   [data-ui-theme] *, .ui-studio-loading span { animation-duration: .001ms !important; transition-duration: .001ms !important; }
 }
+
+/* Live pages share the Studio palette, geometry and action hierarchy. */
+html[data-ui-theme] {
+  --tiyin-ink: var(--ui-fg);
+  --tiyin-bg: var(--ui-soft);
+  --tiyin-surface: var(--ui-paper);
+  --tiyin-muted: var(--ui-secondary-text);
+  --tiyin-border: var(--ui-border);
+  --tiyin-blue: var(--ui-focus);
+  --ui-font: var(--font-onest), system-ui, sans-serif;
+  --ui-radius: var(--ui-card-radius);
+  --ui-control: var(--ui-input-radius);
+  --ui-gap: var(--ui-element-gap);
+}
+html[data-ui-theme] body { font-family: var(--ui-font); }
+html[data-ui-theme] .ui-panel { border-radius: var(--ui-card-radius); box-shadow: none; }
+html[data-ui-theme] .ui-title { font-size: 26px; font-weight: 700; }
+html[data-ui-theme] .ui-field {
+  min-height: 44px;
+  border-radius: var(--ui-input-radius);
+  background: var(--ui-soft);
+}
+html[data-ui-theme] :where(input:not([type]), input:is([type="text"], [type="email"], [type="tel"], [type="password"], [type="number"], [type="url"], [type="date"], [type="search"]), select, textarea) {
+  min-height: 44px;
+  border-radius: var(--ui-input-radius);
+}
+html[data-ui-theme] :where(input[type="search"]) { border-radius: 999px; }
+html[data-ui-theme] :where(input[type="radio"], input[type="checkbox"]) { accent-color: var(--ui-action); }
+html[data-ui-theme] .ui-primary {
+  min-height: 48px;
+  border-radius: var(--ui-button-radius);
+  font-size: 15px;
+  font-weight: 600;
+  background: var(--ui-action);
+  color: var(--ui-on-action);
+}
+html[data-ui-theme] .ui-primary:active,
+html[data-ui-theme] .ui-app-back:active { scale: .96; transition-duration: var(--ui-action-time); }
+
+html[data-ui-theme] .ui-dock[data-ui-navigation="compact"] {
+  border-radius: 0;
+  border-color: var(--ui-border);
+  backdrop-filter: none;
+  background: var(--ui-paper);
+}
+html[data-ui-theme] .ui-dock[data-ui-navigation="compact"]:not(.pw-nav) {
+  bottom: 0;
+  width: min(100%, 500px);
+  padding-bottom: max(5px, env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
+}
+html[data-ui-theme] .ui-dock[data-ui-navigation="compact"] .ui-selection {
+  background: var(--ui-action);
+  border-radius: var(--ui-button-radius);
+}
+html[data-ui-theme] .ui-dock[data-ui-navigation="compact"]:not(.pw-nav) .ui-selection {
+  bottom: max(5px, env(safe-area-inset-bottom, 0px), var(--tg-content-safe-area-inset-bottom, 0px));
+}
+html[data-ui-theme] .ui-dock[data-ui-navigation="compact"] button[aria-current] { color: var(--ui-on-action); }
+html[data-ui-theme] .native-panel > .dismiss { border-radius: var(--ui-button-radius); background: var(--ui-soft); }
+
+.ui-app-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ui-element-gap);
+  min-height: var(--ui-header-height);
+  padding: 4px var(--ui-page-gutter);
+}
+.ui-company-toolbar {
+  max-width: 880px;
+  margin-inline: auto;
+  padding-top: max(4px, var(--ui-top));
+}
+.ui-app-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: var(--ui-element-gap);
+  padding-inline: 8px;
+  border-radius: var(--ui-button-radius);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ui-app-back svg { width: var(--ui-glyph); height: var(--ui-glyph); }

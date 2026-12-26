@@ -845,7 +845,7 @@ function Space({ id, token }: { id: string; token: string }) {
           {tab === "services" && (
             <>
               <div className="tb-card tb-menu">
-                <Link className="block" data-ui-theme="light" href={businessService.route} onClick={rememberScreen}>
+                <Link className="block" href={businessService.route} onClick={rememberScreen}>
                   <ModuleCard
                     title={businessService.name}
                     detail={businessService.description}

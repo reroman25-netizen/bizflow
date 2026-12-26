@@ -147,14 +147,14 @@
   width: 100%;
   padding: 16px;
   background: var(--id-bg);
-  border-radius: 16px;
+  border-radius: var(--ui-input-radius);
   font-size: 16px;
 }
 .id-window .ui-primary {
-  background: var(--id-blue);
-  color: white;
-  min-height: 50px;
-  border-radius: 18px;
+  background: var(--ui-action);
+  color: var(--ui-on-action);
+  min-height: 48px;
+  border-radius: var(--ui-button-radius);
   justify-content: center;
   gap: 8px;
   font-weight: 600;
