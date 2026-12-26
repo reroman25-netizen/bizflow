@@ -7,6 +7,7 @@ const services = [
   "/",
   "/dashboard",
   "/business",
+  "/business/launch",
   "/consumer/home",
   "/delivery",
   "/admin",
@@ -25,7 +26,7 @@ export function destination(host: string, params: URLSearchParams) {
     return host === "id.tiyin.kz" ? shop : "/";
   if (shop === "/auth/security") return shop;
   if (shop?.endsWith("?tiyin=orders")) return shop;
-  if (shop === "/business") return shop;
+  if (shop === "/business" || shop === "/business/launch") return shop;
   if (isConsumerLogin(host, params.get("from"))) {
     return host === "app.tiyin.kz" ? "/consumer/home" : "/";
   }

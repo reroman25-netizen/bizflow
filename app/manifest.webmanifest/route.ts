@@ -8,20 +8,20 @@ export function GET() {
     description:
       "Управление заказами, счетами на оплату, доставкой и ИИ-ассистентом бизнеса.",
     id: "/dashboard",
-    start_url: "/business",
-    scope: "/business",
+    start_url: "/business/launch",
+    scope: "/business/",
     display: "standalone",
     orientation: "portrait",
     background_color: "#F5F5F7",
     theme_color: "#ffffff",
     icons: [
       {
-        src: "/tiyin-mark-light.png",
+        src: "/business/icon/192",
         sizes: "192x192",
         type: "image/png",
       },
       {
-        src: "/tiyin-mark-light.png",
+        src: "/business/icon/512",
         sizes: "512x512",
         type: "image/png",
       },

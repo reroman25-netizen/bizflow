@@ -1,15 +1,19 @@
 "use client";
 import { Account } from "../../../components/pwa/Account";
 import { useState, useEffect } from "react";
+import { useParams } from "next/navigation";
 
 import "../../../components/ui/system.css";
 import { Renderer } from "../../../components/pwa/Renderer";
-export default function Client() {
+/** @param {{ appKey?: string, initialProduct?: string }} props */
+export default function Client({ appKey, initialProduct }) {
+  const params = useParams();
+  const root = "/apps/" + (appKey || params.key);
   const [data, set] = useState(null),
     [page, select] = useState(0);
   useEffect(() => {
     navigator.serviceWorker
-      ?.register(location.pathname + "/sw.js", { scope: location.pathname })
+      ?.register(root + "/sw.js", { scope: root })
       .catch(() => {});
     let ticket = 0,
       old = "";
@@ -19,7 +23,7 @@ export default function Client() {
         return;
       }
       try {
-        const r = await fetch(location.pathname + "/view", {
+        const r = await fetch(root + "/view", {
           cache: "no-store",
           credentials: "same-origin",
         });
@@ -47,11 +51,13 @@ export default function Client() {
       for (const e of ["pageshow", "focus", "visibilitychange", "pagehide"])
         window.removeEventListener(e, refresh);
     };
-  }, []);
+  }, [root]);
   return data ? (
     <Renderer
       key={data.scope.app}
       mode="public"
+      initialProduct={initialProduct}
+      apiBase={root}
       account={
         data.account && <Account config={data.account} app={data.scope.app} />
       }

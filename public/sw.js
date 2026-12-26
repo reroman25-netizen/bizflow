@@ -1,5 +1,5 @@
 /* TIYIN OS business Web Push. This worker does not intercept navigation or app data. */
-const isBusiness = (pathname) => ["/dashboard", "/business"].includes(pathname);
+const isBusiness = (pathname) => ["/dashboard", "/business", "/business/launch"].includes(pathname);
 self.addEventListener("install", (event) => {
   self.skipWaiting();
 });

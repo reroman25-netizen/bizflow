@@ -194,8 +194,9 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview, unified = false }: { preview?: BusinessPreviewData; unified?: boolean }) {
-  const authEntry = unified ? "/auth?returnTo=/business" : "/auth?returnTo=/dashboard";
+export default function Dashboard({ preview, unified = false, launch = false }: { preview?: BusinessPreviewData; unified?: boolean; launch?: boolean }) {
+  const dashboardPath = launch ? "/business/launch" : unified ? "/business" : "/dashboard";
+  const authEntry = "/auth?returnTo=" + dashboardPath;
   const router = useRouter();
   const [loading, setLoading] = useState(!preview);
   const [userId, setUserId] = useState<string | null>(null);
@@ -1102,7 +1103,7 @@ export default function Dashboard({ preview, unified = false }: { preview?: Busi
     setCreating(true);
 
     const finalSlug = slugify(createSlug || createName);
-    const reserved = ["admin", "dashboard", "auth", "api"];
+    const reserved = ["admin", "dashboard", "auth", "api", "business"];
     if (!finalSlug || finalSlug.length < 2 || reserved.includes(finalSlug)) {
       setCreateError("Укажите другое название или короткую ссылку на латинице.");
       setCreating(false);

@@ -17,7 +17,7 @@ const nextConfig = {
         { key: "Cache-Control", value: "private, no-store" },
       ],
     }, {
-      source: "/:businessRoute(dashboard|business)",
+      source: "/:businessRoute(dashboard|business)/:path*",
       headers: [{ key: "Content-Security-Policy", value: "script-src 'self' 'unsafe-inline'" }],
     }, {
       source: "/track/:path*",
