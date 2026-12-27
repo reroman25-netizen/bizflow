@@ -69,7 +69,7 @@ type Connected = {
   catalog: import("./model").Catalog;
   buyer: import("./model").Catalog;
   save: (plan: Plan) => void;
-  savingFailed: boolean;
+  saveFeedback?: React.ReactNode;
   quote: (cart: CartLine[]) => Promise<number | null>;
   tools: React.ReactNode;
   readOnly?: boolean;
@@ -362,7 +362,7 @@ export default function BlocksStudio({ connected }: { connected?: Connected }) {
           </button>
         )}
       </aside>}
-      {connected?.savingFailed && <div className="studio-save" role="alert">Изменения не сохранены. Откройте витрину повторно и повторите правку.</div>}
+      {connected?.saveFeedback}
       {saveError && (
         <div className="studio-save" role="alert">
           Изменения пока хранятся только в открытой вкладке.

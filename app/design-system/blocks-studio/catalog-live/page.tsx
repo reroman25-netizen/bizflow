@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { enabled } from "./config";
+import { blocksStudioStage } from "@/lib/blocksStudioStage";
 import LiveStudio from "./LiveStudio";
 import "../style.css";
 
@@ -15,7 +14,7 @@ export const metadata: Metadata = {
 export default async function Page({ searchParams }: {
   searchParams: Promise<{ app?: string; buyer?: string }>;
 }) {
-  if (!enabled((await headers()).get("host"))) notFound();
+  if (!blocksStudioStage()) notFound();
   const { app, buyer } = await searchParams;
   return <LiveStudio app={app} guest={buyer === "1"} />;
 }

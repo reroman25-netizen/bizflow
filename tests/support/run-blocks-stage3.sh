@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Local integration environment, for a clean working directory.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+: "${BLOCKS_STAGE3_STATE:?Choose a new local directory for the isolated database}"
+state=$(realpath -m "$BLOCKS_STAGE3_STATE")
+mkdir -p "$state"
+if test -f "$state/initialized"; then
+  echo "Use a fresh isolated state directory for a new run." >&2
+  exit 1
+fi
+touch "$state/initialized"
+runtime="$state"
+pg_native="${BLOCKS_STAGE3_PG_ROOT:?Choose the installation containing bin/initdb and bin/pg_ctl}"
+gotrue="${GOTRUE_BIN:-gotrue}"
+postgrest="${POSTGREST_BIN:-postgrest}"
+mailpit="${MAILPIT_BIN:-mailpit}"
+export BLOCKS_STAGE3_FIXTURE="$state/fixtures.json"
+export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3233
+export TIYIN_BLOCKS_STUDIO_STAGE_3=1 NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_TIYIN_EMAIL_OTP=1
+unset SUPABASE_INTERNAL_URL
+
+export JWT_SECRET
+JWT_SECRET=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(40).toString("hex"))')
+node - <<'JS' > "$state/local.env"
+const {createHmac}=require("node:crypto");
+const b=value=>Buffer.from(JSON.stringify(value)).toString("base64url");
+for(const [key,role] of [["NEXT_PUBLIC_SUPABASE_ANON_KEY","anon"],["SUPABASE_SERVICE_ROLE_KEY","service_role"]]) {
+ const data=b({alg:"HS256",typ:"JWT"})+"."+b({role,iss:"supabase",exp:Math.floor(Date.now()/1000)+604800});
+ const sig=createHmac("sha256",process.env.JWT_SECRET).update(data).digest("base64url");
+ console.log("export "+key+"="+data+"."+sig);
+}
+JS
+. "$state/local.env"
+LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/initdb" --no-sync -D "$runtime/pg" -U postgres --auth=trust >/dev/null
+start_pg() {
+  LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -l "$runtime/pg.log" -o "-h 127.0.0.1 -p 55463 -k $runtime" -w start >/dev/null
+}
+cleanup() {
+  if test -n "${next_pid:-}"; then kill "$next_pid" 2>/dev/null || true; fi
+  for pid in "${auth_pid:-}" "${rest_pid:-}" "${mail_pid:-}" "${gateway_pid:-}" "${template_pid:-}"; do
+    if test -n "$pid"; then kill "$pid" 2>/dev/null || true; fi
+  done
+  LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -w stop >/dev/null || true
+}
+trap cleanup EXIT
+start_pg || { cat "$runtime/pg.log"; exit 1; }
+node - <<'JS'
+const {Client}=require("pg");
+const fs=require("node:fs");
+(async()=>{
+ const maintenance=new Client({connectionString:"postgresql://postgres@127.0.0.1:55463/postgres"});
+ await maintenance.connect();
+ await maintenance.query("create database blocks_stage3");
+ await maintenance.end();
+ const db=new Client({connectionString:"postgresql://postgres@127.0.0.1:55463/blocks_stage3"});
+ await db.connect();
+ for (const file of ["tests/support/blocks-stage3-base.sql","supabase/apps/catalog_sections.sql","supabase/apps/catalog_v2.sql"])
+   await db.query(fs.readFileSync(file,"utf8"));
+ await db.end();
+})().catch(error=>{console.error(error);process.exitCode=1});
+JS
+"$mailpit" --listen 127.0.0.1:8025 --smtp 127.0.0.1:1025 > "$runtime/mail.log" 2>&1 & mail_pid=$!
+export API_EXTERNAL_URL="$NEXT_PUBLIC_SUPABASE_URL/auth/v1"
+export GOTRUE_DB_DRIVER=postgres GOTRUE_DB_DATABASE_URL="postgresql://postgres@127.0.0.1:55463/blocks_stage3?sslmode=disable&options=-csearch_path%3Dauth%2Cpublic"
+export GOTRUE_DB_NAMESPACE=auth GOTRUE_API_HOST=127.0.0.1 GOTRUE_API_PORT=59993
+export GOTRUE_SITE_URL=http://127.0.0.1:3008 GOTRUE_JWT_SECRET="$JWT_SECRET" GOTRUE_JWT_ADMIN_ROLES=service_role
+export GOTRUE_JWT_AUD=authenticated GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated
+export GOTRUE_EXTERNAL_EMAIL_ENABLED=true GOTRUE_MAILER_AUTOCONFIRM=false GOTRUE_DISABLE_SIGNUP=true
+export GOTRUE_SMTP_HOST=127.0.0.1 GOTRUE_SMTP_PORT=1025 GOTRUE_SMTP_MAX_FREQUENCY=1s GOTRUE_SMTP_ADMIN_EMAIL=tiyin@example.test
+export GOTRUE_MAILER_OTP_LENGTH=6 GOTRUE_RATE_LIMIT_EMAIL_SENT=100
+export GOTRUE_MAILER_TEMPLATES_MAGIC_LINK=http://127.0.0.1:3242/otp
+node -e 'require("http").createServer((q,r)=>r.end("<p>Ваш код TIYIN: {{ .Token }}</p>")).listen(3242,"127.0.0.1")' & template_pid=$!
+start_auth() {
+  "$gotrue" >> "$state/auth.log" 2>&1 & auth_pid=$!
+}
+start_auth
+export PGRST_DB_URI=postgresql://postgres@127.0.0.1:55463/blocks_stage3?sslmode=disable
+export PGRST_DB_SCHEMAS=public PGRST_DB_ANON_ROLE=anon PGRST_SERVER_HOST=127.0.0.1 PGRST_SERVER_PORT=59994 PGRST_JWT_SECRET="$JWT_SECRET"
+start_rest() {
+  "$postgrest" >> "$state/rest.log" 2>&1 & rest_pid=$!
+}
+start_rest
+node tests/support/blocks-stage3-gateway.cjs > "$state/gateway.log" 2>&1 & gateway_pid=$!
+for i in $(seq 1 30); do
+  if curl -fsS "$NEXT_PUBLIC_SUPABASE_URL/auth/v1/health" -o /dev/null; then break; fi
+  sleep 1
+done
+node tests/support/blocks-stage3-seed.cjs
+node node_modules/next/dist/bin/next build > "$state/build.log" 2>&1
+start_next() {
+  node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3008 > "$state/next.log" 2>&1 & next_pid=$!
+}
+start_next
+echo "Blocks Studio ready at http://127.0.0.1:3008/design-system/blocks-studio/catalog-live"
+while kill -0 "$next_pid" && kill -0 "$auth_pid" && kill -0 "$rest_pid"; do
+  if test -f "$state/restart"; then
+    rm "$state/restart"
+    kill "$next_pid" "$auth_pid" "$rest_pid"
+    for pid in "$next_pid" "$auth_pid" "$rest_pid"; do wait "$pid" || true; done
+    LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -o "-h 127.0.0.1 -p 55463 -k $runtime" -m fast -w restart -l "$runtime/pg.log" >/dev/null
+    start_auth
+    start_rest
+    start_next
+  fi
+  sleep 1
+done

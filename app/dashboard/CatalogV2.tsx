@@ -502,8 +502,10 @@ export function CatalogV2({
         )
       )
         throw Error("Категория с таким названием уже есть");
+      const categoryId = lib.sections.find((s) => s.name === originalFolder)
+        ?.categoryIds?.[previous ?? ""];
       if (
-        previous &&
+        previous && !categoryId &&
         name !== previous &&
         products.some((p) => p.category === previous)
       )
@@ -511,12 +513,15 @@ export function CatalogV2({
       const clean = lib.sections.map((s) => {
         if (s.name !== originalFolder || !previous) return s;
         const icons = { ...s.icons };
+        const categoryIds = { ...s.categoryIds };
+        delete categoryIds[previous];
         delete icons[previous];
         const descriptions = { ...s.descriptions };
         delete descriptions[previous];
         return {
           ...s,
           categories: s.categories.filter((c) => c !== previous),
+          categoryIds,
           descriptions,
           icons,
         };
@@ -525,6 +530,10 @@ export function CatalogV2({
         arrange(clean, key, (s) => ({
           ...s,
           categories: [...s.categories, name],
+          categoryIds: {
+            ...s.categoryIds,
+            ...(categoryId ? { [name]: categoryId } : {}),
+          },
           descriptions: {
             ...s.descriptions,
             ...(material.description ? { [name]: material.description } : {}),
@@ -589,6 +598,8 @@ export function CatalogV2({
               slides: s.slides.filter((_, i) => i !== material.index),
             };
           const icons = { ...s.icons };
+          const categoryIds = { ...s.categoryIds };
+          delete categoryIds[material.original!];
           delete icons[material.original!];
           const descriptions = { ...s.descriptions };
           delete descriptions[material.original!];
@@ -596,6 +607,7 @@ export function CatalogV2({
             ...s,
             icons,
             categories: s.categories.filter((v) => v !== material.original),
+            categoryIds,
             descriptions,
           };
         }),

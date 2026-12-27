@@ -4,8 +4,9 @@ import { published, buyerProducts, type Snapshot } from "@/lib/pwa.server";
 import { parseLines, quote } from "@/lib/pwaCart";
 import { createBlock, entries, labels, storeDefaults, type Block, type Kind, type StudioPlan } from "../../model";
 import { makeCatalog } from "../catalog.server";
-import { enabled, fixture } from "../config";
-import type { StudioData, StudioScope } from "../model";
+import { createHash } from "node:crypto";
+import { blocksStudioStage } from "@/lib/blocksStudioStage";
+import type { StudioData } from "../model";
 import type { Product } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -17,15 +18,12 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const maxBlocks = 80;
 const kinds = Object.keys(labels) as Kind[];
 type StoredPlan = { plan: StudioPlan; revision: number };
-type Scope = StudioScope & { name: string; kind: string };
-
-async function local(path: string, data?: unknown) {
-  return fetch(fixture + path, {
-    cache: "no-store",
-    headers: { apikey: "blocks-fixture-service", "content-type": "application/json" },
-    method: data ? "POST" : "GET",
-    body: data ? JSON.stringify(data) : undefined,
-  });
+type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null };
+function rpcFailure(code?: string) {
+  const statuses: Record<string, number> = {
+    "42501": 403, "P0002": 404, "P4090": 409, "P4220": 422, "22023": 400,
+  };
+  return fail(statuses[code ?? ""] ?? 503);
 }
 
 const dimensions: Readonly<Record<string, readonly [number, number]>> = {
@@ -91,41 +89,58 @@ function initial(catalog: StudioData["storefront"]): StudioPlan {
 }
 
 async function handle(req: Request) {
-  if (!enabled(req.headers.get("host"))) return fail(404);
+  if (!blocksStudioStage()) return fail(404);
   const url = new URL(req.url);
-  const scopes: Scope[] = await (await local("/scopes")).json();
-  if (req.method === "GET" && url.searchParams.has("scopes")) return reply(scopes);
-  const scope = scopes.find((item) => item.app === url.searchParams.get("app"));
-  if (!scope) return fail(404);
-  const binding = { business: scope.business, app: scope.app, enabled: true };
-  const admin = getSupabaseAdmin();
-  const inventory = (await manifest(admin, scope.business)).flatMap((asset) =>
-    asset.kind === "image" || asset.kind === "video" ? [{ ...asset, kind: asset.kind, business: scope.business } as const] : []);
-  const snapshot: Snapshot | null = await (await local("/snapshot", scope)).json();
-  const view = await published(binding, async () => snapshot ? [snapshot] : [], inventory, fixture);
-  if (!snapshot || !view) return fail(404);
   const mutation = req.method === "PUT";
+  const authorization = req.headers.get("authorization");
+  const listing = req.method === "GET" && url.searchParams.has("scopes");
+  const owner = authorization || mutation || listing
+    ? await verifyBusinessOwnerRequest(authorization) : null;
+  if (owner && !owner.ok) return fail(401);
+  if (owner && owner.business.is_active !== true) return fail(403);
+  const admin = getSupabaseAdmin();
+  if (listing && owner) {
+    const result = await admin.rpc("tiyin_blocks_storefronts", {
+      p_actor: owner.user.id, p_business: owner.business.id,
+    });
+    return result.error ? rpcFailure(result.error.code) : reply(result.data);
+  }
+
+  const app = url.searchParams.get("app");
+  if (!app || !uuid.test(app)) return fail(404);
+  const result = await admin.rpc("tiyin_blocks_snapshot", {
+    p_app: app, p_business: owner?.business.id ?? null,
+  });
+  if (result.error) return rpcFailure(result.error.code);
+  const row = result.data as StorefrontSnapshot | null;
+  if (!row?.snapshot) return fail(404);
+  const { business, snapshot } = row;
+  if (owner && owner.business.id !== business) return fail(403);
+  const binding = { business, app, enabled: true };
+  const inventory = (await manifest(admin, business)).flatMap((asset) =>
+    asset.kind === "image" || asset.kind === "video" ? [{ ...asset, kind: asset.kind, business } as const] : []);
+  const view = await published(binding, async () => [snapshot], inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  if (!view) return fail(404);
+
   if (req.method === "POST") {
-    const lines = parseLines(await req.json());
+    const raw = await req.text();
+    if (Buffer.byteLength(raw) > 12000) return fail(413);
+    const lines = parseLines(JSON.parse(raw));
     if (!lines) return fail(400);
     const result = quote(lines, view.products.filter((item) => item.item_type !== "service"));
     return result.items.every((item) => item.price !== undefined)
       ? reply({ total: result.total }) : fail(409);
   }
-  const authorization = req.headers.get("authorization");
-  const owner = authorization || mutation ? await verifyBusinessOwnerRequest(authorization) : null;
-  if (owner && !owner.ok) return fail(401);
-  if (owner && (owner.business.id !== scope.business || owner.business.is_active !== true)) return fail(403);
+
   const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory);
-  let document: StoredPlan = await (await local("/document", scope)).json() ??
-    { revision: 0, plan: initial(buyer) };
+  let document: StoredPlan = row.document ?? { revision: 0, plan: initial(buyer) };
   let ownerCatalog: StudioData["owner"];
   if (owner) {
-    const { data, error } = await owner.admin.rpc("tiyin_apps_catalog", {
-      p_actor: owner.user.id, p_action: "catalog", p_id: scope.app,
-      p_args: { business: scope.business },
+    const { data, error } = await admin.rpc("tiyin_apps_catalog", {
+      p_actor: owner.user.id, p_action: "catalog", p_id: app,
+      p_args: { business },
     });
-    if (error || !data) return fail(error?.code === "42501" ? 403 : 503);
+    if (error || !data) return rpcFailure(error?.code);
     const products: Product[] = data.products;
     const catalog = makeCatalog(view.name, view.profile, products, snapshot.sections ?? [], inventory);
     ownerCatalog = { business: owner.business, products, catalog };
@@ -141,9 +156,12 @@ async function handle(req: Request) {
         const previous = document.plan.blocks.find((item) => item.id === block.id && item.kind === block.kind);
         if (block.ids.some((id) => !allowed.has(id) && !previous?.ids.includes(id))) return fail(422);
       }
-      const result = await local("/document", { ...scope, actor: owner.user.id, plan, expected: change.revision });
-      if (!result.ok) return fail(result.status);
-      document = await result.json();
+      const saved = await admin.rpc("tiyin_blocks_document", {
+        p_business: business, p_app: app, p_actor: owner.user.id,
+        p_expected: change.revision, p_plan: plan,
+      });
+      if (saved.error || !saved.data) return rpcFailure(saved.error?.code);
+      document = saved.data;
     }
   }
   const blocks = document.plan.blocks.filter((block) => block.visible).map((block): Block => {
@@ -159,12 +177,19 @@ async function handle(req: Request) {
       .map((item) => categories.has(item.id) ? item : { ...item, image: "" }),
     media: buyer.media.filter((item) => media.has(item.id)),
   };
-  return reply({
+  const payload = {
     plan: { ...document.plan, blocks: owner ? document.plan.blocks : blocks },
     revision: document.revision,
     storefront,
     ...(ownerCatalog ? { owner: ownerCatalog } : {}),
-  } satisfies StudioData);
+  } satisfies StudioData;
+  if (owner) return reply(payload);
+  const body = JSON.stringify(payload);
+  const etag = '"' + createHash("sha256").update(body).digest("base64url") + '"';
+  const headers = { "Cache-Control": "private, no-cache", ETag: etag, Vary: "Authorization" };
+  return req.headers.get("if-none-match") === etag
+    ? new Response(null, { status: 304, headers })
+    : new Response(body, { headers: { ...headers, "Content-Type": "application/json" } });
 }
 
 async function route(req: Request) {
@@ -172,7 +197,7 @@ async function route(req: Request) {
     return await handle(req);
   } catch (error) {
     if (error instanceof SyntaxError) return fail(400);
-    console.error("Blocks Studio fixture:", error instanceof Error ? error.message : "request failed");
+    console.error("Blocks Studio:", error instanceof Error ? error.message : "request failed");
     return fail(503);
   }
 }

@@ -1,5 +1,4 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import type { Section } from "@/lib/catalogSections";
 import type { VariantConfig } from "@/lib/catalogVariants";
 import { variantLabel } from "@/lib/catalogVariants";
@@ -35,17 +34,19 @@ export function makeCatalog(
   const media: Media[] = [];
   for (const section of sections) {
     for (const name of section.categories) {
+      const id = section.categoryIds?.[name];
+      if (!id) continue;
       categories.set(name, {
-        id: "category-" + createHash("sha256").update(name).digest("hex"),
+        id,
         name,
         image: inventory.get(section.icons?.[name] ?? "")?.url ?? "",
       });
     }
     for (const slide of section.slides) {
       const asset = inventory.get(slide.id);
-      if (!asset) continue;
+      if (!asset || !slide.key) continue;
       media.push({
-        id: slide.key ?? slide.id,
+        id: slide.key,
         name: slide.title,
         image: asset.kind === "image" ? asset.url : "",
         video: asset.kind === "video" ? asset.url : undefined,

@@ -11,6 +11,7 @@ export type Section = {
   products: string[];
   categories: string[];
   icons?: Record<string, string>;
+  categoryIds?: Record<string, string>;
   descriptions?: Record<string, string>;
   slides: Slide[];
 };
@@ -34,6 +35,7 @@ export function validSections(input: unknown, assets: Set<string>) {
             "products",
             "categories",
             "icons",
+            "categoryIds",
             "slides",
             "descriptions",
           ].includes(k),
@@ -47,6 +49,14 @@ export function validSections(input: unknown, assets: Set<string>) {
         ) &&
         unique(s.categories) &&
         s.categories.every(plain) &&
+        (s.categoryIds === undefined ||
+          (!!s.categoryIds &&
+            typeof s.categoryIds === "object" &&
+            !Array.isArray(s.categoryIds) &&
+            Object.entries(s.categoryIds).every(([name, id]) =>
+              s.categories.includes(name) && typeof id === "string" &&
+              /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id),
+            ))) &&
         (s.icons === undefined ||
           (!!s.icons &&
             typeof s.icons === "object" &&

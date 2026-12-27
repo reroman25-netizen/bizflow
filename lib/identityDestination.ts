@@ -12,6 +12,7 @@ const services = [
   "/delivery",
   "/admin",
   "/auth/security",
+  "/design-system/blocks-studio/catalog-live",
   "/auth/consent",
 ];
 export function safeTarget(value: string | null) {

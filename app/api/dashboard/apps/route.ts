@@ -1,3 +1,4 @@
+import { blocksStudioStage } from "@/lib/blocksStudioStage";
 import { validSections } from "@/lib/catalogSections";
 import { manifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -174,7 +175,7 @@ async function handle(req: Request) {
           !validSections(input.sections, new Set(assets.map((a) => a.id))))
       )
         return error(400);
-      const r = await admin.rpc("tiyin_catalog_sections", {
+      const r = await admin.rpc(blocksStudioStage() ? "tiyin_catalog_sections_stable" : "tiyin_catalog_sections", {
         p_actor: user.id,
         p_business: business,
         p_expected: read ? null : input.expected,
