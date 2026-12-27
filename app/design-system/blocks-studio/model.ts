@@ -279,3 +279,5 @@ export function serviceAction(service: Service) {
     buy: "Купить",
   }[service.action];
 }
+
+export type StudioPlan = { blocks: Block[]; settings: StoreSettings };

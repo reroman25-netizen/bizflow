@@ -64,6 +64,16 @@ type Screen = {
   mode?: "video" | "photo";
 };
 type Plan = { blocks: Block[]; settings: StoreSettings };
+type Connected = {
+  plan: Plan;
+  catalog: import("./model").Catalog;
+  buyer: import("./model").Catalog;
+  save: (plan: Plan) => void;
+  savingFailed: boolean;
+  quote: (cart: CartLine[]) => Promise<number | null>;
+  tools: React.ReactNode;
+  readOnly?: boolean;
+};
 type Plans = Record<DemoKind, Plan>;
 type Dialog =
   | { type: "library" | "settings" }
@@ -124,7 +134,7 @@ function readPlans(raw: string, fallback: Plans) {
   ) as Plans;
 }
 
-export default function BlocksStudio() {
+export default function BlocksStudio({ connected }: { connected?: Connected }) {
   const [kind, setKind] = useState<DemoKind>("food");
   const [plans, setPlans] = useState<Plans>(initialPlans);
   const [editing, setEditing] = useState(false);
@@ -137,13 +147,18 @@ export default function BlocksStudio() {
   const currentPlans = useRef(plans);
   const currentScreen = useRef(screen);
   const pendingScroll = useRef<number | null>(null);
-  const { blocks, settings } = plans[kind];
-  const catalog = useMemo(() => demoCatalog(kind), [kind]);
+  const { blocks, settings } = connected?.plan ?? plans[kind];
+  const sample = useMemo(() => demoCatalog(kind), [kind]);
+  const catalog = connected ? (editing ? connected.catalog : connected.buyer) : sample;
+  const activeOffer = dialog?.type === "details"
+    ? [...catalog.products, ...catalog.services].find((item) => item.id === dialog.p.id)
+    : undefined;
+  const [checking, setChecking] = useState(false);
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
+      const raw = connected ? null : localStorage.getItem(STORAGE_KEY);
+      if (raw && !connected) {
         const parsed = readPlans(raw, currentPlans.current);
         currentPlans.current = parsed;
         setPlans(parsed);
@@ -193,6 +208,10 @@ export default function BlocksStudio() {
   }
 
   function savePlan(patch: Partial<Plan>) {
+    if (connected) {
+      connected.save({ blocks, settings, ...patch });
+      return;
+    }
     const next = {
       ...currentPlans.current,
       [kind]: { ...currentPlans.current[kind], ...patch },
@@ -316,9 +335,10 @@ export default function BlocksStudio() {
       data-ui-theme="light"
       style={{ "--accent": settings.accent } as CSSProperties}
     >
-      <aside className="blocks-toolbar">
+      {!connected?.readOnly && <aside className="blocks-toolbar">
         <strong>TIYIN Blocks Studio 1.0</strong>
-        <select
+        {connected?.tools}
+        {!connected && <select
           aria-label="Демонстрационная витрина"
           value={kind}
           onChange={(e) => switchKind(e.target.value as DemoKind)}
@@ -326,7 +346,7 @@ export default function BlocksStudio() {
           <option value="food">Кафе</option>
           <option value="fashion">Магазин одежды</option>
           <option value="beauty">Салон красоты</option>
-        </select>
+        </select>}
         <button
           type="button"
           onClick={() => {
@@ -341,7 +361,8 @@ export default function BlocksStudio() {
             Настройки витрины
           </button>
         )}
-      </aside>
+      </aside>}
+      {connected?.savingFailed && <div className="studio-save" role="alert">Изменения не сохранены. Откройте витрину повторно и повторите правку.</div>}
       {saveError && (
         <div className="studio-save" role="alert">
           Изменения пока хранятся только в открытой вкладке.
@@ -636,11 +657,26 @@ export default function BlocksStudio() {
               {!!lines.length && (
                 <button
                   className="cta"
-                  onClick={() =>
-                    setNotice("В демо оформление заказа и оплата недоступны.")
-                  }
+                  disabled={checking}
+                  onClick={async () => {
+                    if (!connected) {
+                      setNotice("В демо оформление заказа и оплата недоступны.");
+                      return;
+                    }
+                    setChecking(true);
+                    try {
+                      const amount = await connected.quote(lines.map(({ line }) => line));
+                      setNotice(amount === null
+                        ? "Корзина изменилась. Проверьте доступность позиций."
+                        : "Проверенная сумма · " + money(amount));
+                    } catch {
+                      setNotice("Не удалось проверить корзину.");
+                    } finally {
+                      setChecking(false);
+                    }
+                  }}
                 >
-                  Оформить · {money(total)}
+                  {connected ? "Проверить корзину" : "Оформить"} · {money(total)}
                 </button>
               )}
             </>
@@ -688,8 +724,8 @@ export default function BlocksStudio() {
           settings={settings}
           close={close}
           add={(block) => {
-            savePlan({ blocks: [...blocks, block] });
-            setDialog({ type: "editor", block });
+            if (!connected) savePlan({ blocks: [...blocks, block] });
+            setDialog({ type: "editor", block: connected ? { ...block, ids: [] } : block });
           }}
         />
       )}
@@ -701,9 +737,9 @@ export default function BlocksStudio() {
           close={close}
           save={(block) => {
             savePlan({
-              blocks: blocks.map((item) =>
-                item.id === block.id ? block : item,
-              ),
+              blocks: blocks.some((item) => item.id === block.id)
+                ? blocks.map((item) => item.id === block.id ? block : item)
+                : [...blocks, block],
             });
             close();
           }}
@@ -739,11 +775,11 @@ export default function BlocksStudio() {
           </div>
         </Sheet>
       )}
-      {dialog?.type === "details" && (
+      {dialog?.type === "details" && activeOffer && (
         <ProductDetails
           key={dialog.p.id}
-          p={dialog.p}
-          service={dialog.service}
+          p={activeOffer}
+          service={"duration" in activeOffer ? activeOffer as Service : undefined}
           block={dialog.block}
           companyName={catalog.company.name}
           a={actions}
