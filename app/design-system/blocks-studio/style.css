@@ -800,3 +800,18 @@
 .tiyin-blocks .native-panel {
   width: min(100%, 430px);
 }
+
+/* The business workspace already provides a fixed bottom navigation. */
+.tiyin-blocks[data-embedded] .blocks-nav[data-ui-navigation],
+.tiyin-blocks[data-embedded] .cart-bar {
+  position: static;
+  transform: none;
+  width: 100%;
+}
+
+.tiyin-blocks .app-header .logo img {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}

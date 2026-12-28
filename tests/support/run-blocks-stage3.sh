@@ -58,6 +58,9 @@ const fs=require("node:fs");
  await db.connect();
  for (const file of ["tests/support/blocks-stage3-base.sql","supabase/apps/catalog_sections.sql","supabase/apps/catalog_v2.sql"])
    await db.query(fs.readFileSync(file,"utf8"));
+ if (process.env.TIYIN_BLOCKS_STUDIO_STAGE_4 === "1")
+   for (const file of ["tests/support/blocks-stage4-business.sql","supabase/apps/02_editor.sql","supabase/apps/02_workspace.sql","supabase/apps/02_orders.sql","supabase/apps/02_management.sql","supabase/apps/02_history.sql"])
+     await db.query(fs.readFileSync(file,"utf8"));
  await db.end();
 })().catch(error=>{console.error(error);process.exitCode=1});
 JS
@@ -88,6 +91,11 @@ for i in $(seq 1 30); do
   sleep 1
 done
 node tests/support/blocks-stage3-seed.cjs
+if test "${TIYIN_BLOCKS_STUDIO_STAGE_4:-}" = 1; then
+  export NEXT_PUBLIC_TIYIN_APPS=1
+  export TIYIN_BLOCKS_STUDIO_APPS
+  TIYIN_BLOCKS_STUDIO_APPS=$(node -e 'const f=require(process.env.BLOCKS_STAGE3_FIXTURE);process.stdout.write(f.businesses.map(b=>b.app).join(","))')
+fi
 node node_modules/next/dist/bin/next build > "$state/build.log" 2>&1
 start_next() {
   node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3008 > "$state/next.log" 2>&1 & next_pid=$!

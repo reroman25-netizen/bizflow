@@ -1,7 +1,8 @@
 const { createServer, request } = require("node:http");
-const { createReadStream, readFileSync } = require("node:fs");
+const { createReadStream, readFileSync, statSync } = require("node:fs");
 const { resolve } = require("node:path");
 
+const uploads = new Map();
 const fixture = process.env.BLOCKS_STAGE3_FIXTURE;
 if (!fixture) throw Error("Missing isolated fixture manifest");
 
@@ -42,7 +43,26 @@ createServer(async (req, res) => {
   if (path.startsWith("/auth/v1/")) return proxy(req, res, req.url.slice(8), 59993);
   if (path.startsWith("/rest/v1/")) return proxy(req, res, req.url.slice(8), 59994);
   try {
-    const assets = JSON.parse(readFileSync(fixture, "utf8")).assets;
+    const data = JSON.parse(readFileSync(fixture, "utf8"));
+    const assets = [...data.assets, ...uploads.values()];
+    const upload = /^\/storage\/v1\/object\/(tiyin-media|tiyin-storefront-video)\/([a-f0-9-]{36})\/slides\/([a-f0-9-]{36}\.(?:webp|png|jpg|jpeg|mp4|webm))$/.exec(path);
+    if (upload && req.method === "POST") {
+      if (req.headers.apikey !== process.env.SUPABASE_SERVICE_ROLE_KEY) return json(res,403,{});
+      const [,bucket,business,key] = upload;
+      if (!data.businesses.some((item) => item.id === business)) return json(res,404,{});
+      const parts = [];
+      let size = 0;
+      for await (const part of req) {
+        size += part.length;
+        if (size > 50 * 1024 * 1024) return json(res,413,{});
+        parts.push(part);
+      }
+      const url = [bucket,business,"slides",key].join("/");
+      if (uploads.has(url)) return json(res,409,{});
+      uploads.set(url,{bucket,business,folder:"slides",key,bytes:Buffer.concat(parts),
+        contentType:req.headers["content-type"]});
+      return json(res,200,{ Key:url });
+    }
     if (path.startsWith("/storage/v1/object/list/") && req.method === "POST") {
       if (req.headers.apikey !== process.env.SUPABASE_SERVICE_ROLE_KEY) return json(res,403,{});
       const chunks = [];
@@ -61,8 +81,13 @@ createServer(async (req, res) => {
       const asset = assets.find(item =>
         path === "/storage/v1/object/public/"+[item.bucket,item.business,item.folder,item.key].join("/"));
       if (!asset) return json(res,404,{});
-      res.writeHead(200, { "Content-Type": asset.key.endsWith(".mp4") ? "video/mp4" : "image/webp" });
-      return createReadStream(resolve("public/blocks-studio",asset.file)).pipe(res);
+      const src = asset.file && resolve("public/blocks-studio",asset.file);
+      res.writeHead(200, {
+        "Content-Type": asset.contentType || (asset.key.endsWith(".mp4") ? "video/mp4" : "image/webp"),
+        "Content-Length": asset.bytes?.length ?? statSync(src).size,
+      });
+      if (asset.bytes) return res.end(asset.bytes);
+      return createReadStream(src).pipe(res);
     }
     return json(res,404,{});
   } catch {

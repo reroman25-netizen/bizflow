@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { blocksStudioStage } from "@/lib/blocksStudioStage";
+import { notFound, redirect } from "next/navigation";
+import { blocksStudioStage, blocksWorkspaceStage } from "@/lib/blocksStudioStage";
 import LiveStudio from "./LiveStudio";
 import "../style.css";
 
@@ -16,5 +16,6 @@ export default async function Page({ searchParams }: {
 }) {
   if (!blocksStudioStage()) notFound();
   const { app, buyer } = await searchParams;
+  if (blocksWorkspaceStage() && buyer !== "1") redirect("/business");
   return <LiveStudio app={app} guest={buyer === "1"} />;
 }

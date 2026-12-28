@@ -1,4 +1,4 @@
-import { blocksStudioStage } from "@/lib/blocksStudioStage";
+import { blocksStudioStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import { validSections } from "@/lib/catalogSections";
 import { manifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -377,6 +377,10 @@ async function handle(req: Request) {
                 : 503,
       );
     }
+    if ((action === "save" || action === "publish") && usesBlocksWorkspace(id)) {
+      const own = await call("get");
+      return own.error ? failure(own.error.code) : error(409);
+    }
     if (
       action === "configure" &&
       input.section === "profile" &&
@@ -452,6 +456,10 @@ async function handle(req: Request) {
       const refs = references(doc);
       design(doc, refs.media, refs.products);
     }
+    if (action === "list" && Array.isArray(data))
+      return reply(data.map((row) => ({ ...row, blocksWorkspace: usesBlocksWorkspace(row.id) })));
+    if (action === "get" && data)
+      return reply({ ...data, blocksWorkspace: usesBlocksWorkspace(data.id) });
     return reply(data, action === "create" ? 201 : 200);
   } catch {
     return error(503);

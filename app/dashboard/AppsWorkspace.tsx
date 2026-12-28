@@ -1,4 +1,6 @@
 "use client";
+
+import { Workspace as BlocksWorkspace } from "../design-system/blocks-studio/Workspace";
 import { QRCodeSVG } from "qrcode.react";
 import { useSections, SectionTabs } from "./SectionLibrary";
 import { CatalogV2 } from "./CatalogV2";
@@ -6,7 +8,7 @@ import { Renderer } from "@/components/pwa/Renderer";
 import { AppManagement, sections, pending } from "./AppManagement";
 import { Library, History, PageEditor, useMedia } from "./AppStudio";
 import { getSupabaseClient } from "@/lib/supabaseClient";
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import {
   Home,
   ShoppingBag,
@@ -100,6 +102,7 @@ type Item = ReturnType<typeof sample> & {
   dirty?: boolean;
   conflict?: boolean;
   legacy?: boolean;
+  blocksWorkspace?: boolean;
 };
 type Remote = Omit<Item, "draft"> & {
   business: string;
@@ -145,7 +148,31 @@ export function useAppsWorkspace(
     (row) => demo || ("business" in row && row.business === business),
   );
   const [id, select] = useState(demo ? "demo-shop" : "");
-  const [route, go] = useState<Route>("os");
+  const [route, setRoute] = useState<Route>("os");
+  const offsets = useRef(new Map<string, number>());
+  const screen = id + ":" + route;
+  const navigation = useRef(false);
+  const previewBack = useRef<(() => boolean) | null>(null);
+  const connectPreviewBack = useCallback((handler: (() => boolean) | null) => {
+    previewBack.current = handler;
+  }, []);
+  const integration = items.some((item) => item.blocksWorkspace);
+  function go(next: Route) {
+    if (next === route) return;
+    if (integration) {
+      offsets.current.set(screen, window.scrollY);
+      navigation.current = true;
+    }
+    setRoute(next);
+  }
+  useEffect(() => {
+    if (!navigation.current) return;
+    navigation.current = false;
+    const task = requestAnimationFrame(() => {
+      window.scrollTo({top: offsets.current.get(screen) ?? 0, behavior: "instant"});
+    });
+    return () => cancelAnimationFrame(task);
+  }, [screen]);
   const [busy, setBusy] = useState(false),
     [warning, warn] = useState("");
   const [query, search] = useState("");
@@ -173,7 +200,8 @@ export function useAppsWorkspace(
       running.current = false;
       setBusy(false);
       warn("");
-      go("os");
+      setRoute("os");
+      offsets.current.clear();
       select("");
       setItems([]);
     }
@@ -188,11 +216,15 @@ export function useAppsWorkspace(
     return () => window.removeEventListener("beforeunload", prevent);
   }, [items]);
   function enter(key: string) {
+    if (integration) {
+      offsets.current.set(screen, window.scrollY);
+      navigation.current = true;
+    }
     select(key);
     search("");
     setArchive(false);
     setSource("all");
-    go("home");
+    setRoute("home");
   }
   function update(
     patch: Partial<Pick<Item, "draft" | "live" | "name" | "shop">>,
@@ -321,6 +353,7 @@ export function useAppsWorkspace(
     return true;
   }
   function back() {
+    if (route === "design" && previewBack.current?.()) return;
     go(route === "home" ? "list" : "home");
   }
   function openList() {
@@ -329,6 +362,8 @@ export function useAppsWorkspace(
   }
   return {
     scope,
+    integration,
+    connectPreviewBack,
     current,
     items,
     route,
@@ -396,10 +431,16 @@ export function AppsWorkspace({
   model: m,
   back,
   library,
+  visible = true,
+  finance,
+  clients,
 }: {
   model: ReturnType<typeof useAppsWorkspace>;
   library: LibraryContext;
   back: () => void;
+  visible?: boolean;
+  finance: () => void;
+  clients: () => void;
 }) {
   const previewHost =
     typeof window !== "undefined" && location.pathname.startsWith("/pwa51/");
@@ -411,6 +452,17 @@ export function AppsWorkspace({
       : "";
   const { current: x, route, go, update } = m,
     raw = x.draft;
+  const blocksMode = x.blocksWorkspace === true && !m.demo;
+  const [visited, visit] = useState<string[]>([]);
+  useEffect(() => {
+    if (blocksMode && route === "design")
+      visit((old) => old.includes(x.id) ? old : [...old, x.id]);
+  }, [blocksMode, route, x.id]);
+  useEffect(() => {
+    open("");
+    edit(null);
+    notify("");
+  }, [x.id]);
   const d =
     x.shop &&
     raw.pages.length === 1 &&
@@ -445,7 +497,7 @@ export function AppsWorkspace({
   const media = useMedia(
     context,
     !m.demo &&
-      (route === "design" ||
+      (!blocksMode && route === "design" ||
         panel === "Предпросмотр" ||
         panel === "Опубликованная версия"),
     true,
@@ -461,7 +513,7 @@ export function AppsWorkspace({
     m.scope,
     ["Предпросмотр", "Опубликованная версия", "Каталог"].includes(panel)
       ? panel
-      : route === "design"
+      : !blocksMode && route === "design"
         ? "design"
         : "",
     m.demo,
@@ -727,7 +779,7 @@ export function AppsWorkspace({
         </button>
         <div className="tb-grow">
           <small>
-            {route === "design" && !m.demo && x.revision && !x.dirty
+            {!blocksMode && route === "design" && !m.demo && x.revision && !x.dirty
               ? "Сохранено · версия " + x.revision
               : m.demo
                 ? "TIYIN APPS · ДЕМО"
@@ -742,7 +794,7 @@ export function AppsWorkspace({
             </button>
           )}
         </div>
-        {route === "design" && undo.length > 0 && (
+        {!blocksMode && route === "design" && undo.length > 0 && (
           <button
             className="tb-icon"
             aria-label="Отменить изменение оформления"
@@ -769,12 +821,15 @@ export function AppsWorkspace({
           <button
             className="tb-icon"
             aria-label="Клиентский предпросмотр"
-            onClick={() => tool("Предпросмотр")}
+            onClick={() => {
+              if (blocksMode) go("design");
+              else tool("Предпросмотр");
+            }}
           >
             <Eye />
           </button>
         )}
-        {route === "design" && (
+        {!blocksMode && route === "design" && (
           <button className="ta-publish" onClick={() => tool("Публикация")}>
             Опубликовать
           </button>
@@ -962,14 +1017,22 @@ export function AppsWorkspace({
             />
             <MenuRow
               icon={<PenLine />}
-              title="Редактор приложения"
+              title={blocksMode ? "Витрина" : "Редактор приложения"}
               onClick={() => go("design")}
             />
-            {publish}
+            {blocksMode ? <>
+              <MenuRow icon={<Store />} title="Товары и услуги" onClick={() => tool("Общий каталог")} />
+              <MenuRow icon={<WalletCards />} title="Финансы" description="Финансы бизнеса" onClick={finance} />
+              <MenuRow icon={<Users />} title="Клиенты" description="База бизнеса" onClick={clients} />
+              {management.filter(([title]) => ["Оплата", "Доставка", "Информация о приложении"].includes(title)).map(([title, Icon]) => (
+                <MenuRow key={title} icon={<Icon />} title={title === "Информация о приложении" ? "Настройки PWA" : title}
+                  onClick={() => tool(title)} />
+              ))}
+            </> : publish}
           </Card>
         </div>
       )}
-      {route === "design" && (
+      {!blocksMode && route === "design" && (
         <>
           <div className="ta-studio-bar">
             <button onClick={() => tool("Общий каталог")}>
@@ -1011,6 +1074,18 @@ export function AppsWorkspace({
           {preview}
         </>
       )}
+      {m.items.filter((item) => item.blocksWorkspace && (visited.includes(item.id) ||
+        (item.id === x.id && route === "design"))).map((item) => {
+          const active = visible && item.id === x.id && route === "design";
+          return <div key={item.id} hidden={!active}>
+            <BlocksWorkspace
+              app={item.id} embedded activeScreen={active && !panel}
+              connectBack={active ? m.connectPreviewBack : undefined}
+              openCatalog={() => tool("Общий каталог")}
+              publicHref={"/apps/" + item.id}
+            />
+          </div>;
+      })}
       {route === "manage" && (
         <>
           <h2>Управление</h2>
@@ -1020,7 +1095,7 @@ export function AppsWorkspace({
             </p>
           )}
           <Card>
-            {management.map(([title, Icon, description]) => (
+            {management.filter(([title]) => !blocksMode || title !== "Публикация").map(([title, Icon, description]) => (
               <MenuRow
                 key={title}
                 title={title}
@@ -1044,7 +1119,7 @@ export function AppsWorkspace({
       {route !== "list" && (
         <Navigation
           label="Кабинет приложения"
-          items={tabs}
+          items={blocksMode ? tabs.map((tab) => tab.id === "design" ? { ...tab, label: "Витрина" } : tab) : tabs}
           current={route}
           onSelect={go}
           className="tb-nav ta-dock"
@@ -1786,13 +1861,13 @@ export function AppsWorkspace({
                   library={library}
                   apps={() => {
                     close();
-                    m.openList();
+                    if (!blocksMode) m.openList();
                   }}
                   preview={m.demo}
                 />
-                <button className="ta-action" onClick={() => tool("Каталог")}>
+                {!blocksMode && <button className="ta-action" onClick={() => tool("Каталог")}>
                   Показ товаров в приложении
-                </button>
+                </button>}
               </>
             )}
             {panel === "Каталог" && (
@@ -2028,6 +2103,9 @@ export function AppsWorkspace({
                   {m.demo ? "Опубликовать в демо" : "Опубликовать версию"}
                 </PrimaryButton>
               </>
+            )}
+            {blocksMode && panel === "Информация о приложении" && (
+              <MenuRow title="Ссылки, QR и установка" icon={<QrCode />} onClick={() => tool("Ссылки и QR")} />
             )}
             {sections[panel] && !m.demo && (
               <AppManagement

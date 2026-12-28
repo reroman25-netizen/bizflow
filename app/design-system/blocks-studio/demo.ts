@@ -1,6 +1,6 @@
 import {
   createBlock,
-  entries,
+  blockEntries,
   type Catalog,
   type Product,
   type Service,
@@ -114,16 +114,6 @@ export function demoCatalog(kind: DemoKind): Catalog {
       hours: "Демо · 10:00–22:00",
     },
   };
-}
-
-export function blockEntries(
-  catalog: Catalog,
-  kind: Parameters<typeof entries>[1],
-  mode?: "photo" | "video",
-) {
-  return kind === "media" && mode === "video"
-    ? catalog.media.filter((item) => item.video)
-    : entries(catalog, kind);
 }
 
 export function demoBlocks(c: Catalog, kind: DemoKind) {

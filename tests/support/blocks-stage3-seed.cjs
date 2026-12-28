@@ -15,6 +15,7 @@ const document = { version:1, theme:"ocean", menu:true, catalog:true, pages:[{ti
 
 async function seed() {
   if (!secret || !target) throw Error("Missing isolated Supabase settings");
+  const stage4 = process.env.TIYIN_BLOCKS_STUDIO_STAGE_4 === "1";
   const client = new Client({ connectionString: database });
   await client.connect();
   try {
@@ -46,11 +47,17 @@ async function seed() {
       const business={id,app,second,email,name:sample.name,key:sample.key,products:[]};
       fixture.businesses.push(business);
       await client.query("insert into businesses(id,owner_id,name) values($1,$2,$3)",[id,actor,sample.name]);
+      if (stage4)
+        await client.query("update businesses set slug=$1 where id=$2",[sample.key,id]);
       for(const appId of [app,second].filter(Boolean)) {
         const name=appId===second ? sample.name+" · филиал" : sample.name;
         await client.query("insert into tiyin_apps.apps(id,business_id,name,settings) values($1,$2,$3,$4)",
           [appId,id,name,{shop:true,profile:{address:"Алматы"},independentFlag:true}]);
-        await client.query("insert into tiyin_apps.designs values($1,$2,'published',1,$3)",[appId,id,document]);
+        await client.query("insert into tiyin_apps.designs values($1,$2,'published',1,$3)",[
+          appId,id,stage4 && appId===second
+            ? {...document,pages:[{title:"Главная",blocks:[{kind:"text",text:"Старая витрина филиала"}]}]}
+            : document,
+        ]);
       }
       for(const [index,[file,name]] of sample.items.entries()) {
         const item=randomUUID();

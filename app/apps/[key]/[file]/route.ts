@@ -8,6 +8,10 @@ import { entries } from "@/lib/auth/entry.server";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { normalizeKzPhoneForCashback } from "@/lib/phoneCheckout";
 import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
+import { blocksWorkspaceStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { makeCatalog } from "@/app/design-system/blocks-studio/catalog-live/catalog.server";
+import { blocksSnapshot, initial as initialBlocks, projectBuyer } from "@/app/design-system/blocks-studio/catalog-live/projection.server";
+import type { StorefrontSnapshot } from "@/app/design-system/blocks-studio/catalog-live/data/route";
 import checkout from "@/lib/pwaCheckout.server.cjs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ key: string; file: string }> };
@@ -23,12 +27,13 @@ const authActions = [
 ];
 async function handle(req: Request, { params }: Context) {
   const { key, file } = await params;
+  const stage = blocksWorkspaceStage();
   const base = "/apps/" + key,
-    origin = process.env.TIYIN_APPS_ORIGIN;
+    origin = stage ? "http://127.0.0.1:3008" : process.env.TIYIN_APPS_ORIGIN;
   const post = req.method === "POST";
   if (
     !origin ||
-    !origin.startsWith("https://") ||
+    (!stage && !origin.startsWith("https://")) ||
     process.env.NEXT_PUBLIC_TIYIN_APPS !== "1" ||
     !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(key) ||
     !(
@@ -45,11 +50,15 @@ async function handle(req: Request, { params }: Context) {
       req.headers.has("authorization"))
   )
     return unavailable();
-  const pool = appsPool();
-  const read = async (s: string, p: string[]) => (await pool.query(s, p)).rows;
-  const [row] = await read("select * from tiyin_runtime_api.binding($1)", [
-    key,
-  ]);
+  const stageData = stage ? await getSupabaseAdmin().rpc("tiyin_blocks_snapshot", {
+    p_app: key, p_business: null,
+  }) : null;
+  const isolated = stageData?.data as StorefrontSnapshot | null | undefined;
+  if (stage && (!isolated?.snapshot || stageData?.error)) return unavailable();
+  const read = async (s: string, p: string[]) => (await appsPool().query(s, p)).rows;
+  const [row] = isolated
+    ? [{ business: isolated.business, auth_enabled: false }]
+    : await read("select * from tiyin_runtime_api.binding($1)", [key]);
   if (!row) return unavailable();
   const binding = { business: row.business, app: key, enabled: true };
   const account = row.auth_enabled && process.env.TIYIN_APPS_AUTH === "1";
@@ -99,7 +108,7 @@ async function handle(req: Request, { params }: Context) {
     );
   }
   const files =
-    process.env.TIYIN_APPS_MEDIA === "1"
+    stage || process.env.TIYIN_APPS_MEDIA === "1"
       ? await manifest(getSupabaseAdmin(), row.business)
       : [];
   const inventory = files.map((x) => ({
@@ -110,10 +119,14 @@ async function handle(req: Request, { params }: Context) {
   const load = (_: unknown, q = read) =>
     published(
       binding,
-      async (_, params) =>
-        (await q("select tiyin_runtime_api.snapshot($1,$2) as item", params))
+      async (_, params) => {
+        if (isolated?.snapshot) return [
+          usesBlocksWorkspace(key) ? blocksSnapshot(isolated.snapshot) : isolated.snapshot,
+        ];
+        return (await q("select tiyin_runtime_api.snapshot($1,$2) as item", params))
           .map((r: { item: import("@/lib/pwa.server").Snapshot }) => r.item)
-          .filter(Boolean),
+          .filter(Boolean);
+      },
       inventory,
       process.env.NEXT_PUBLIC_SUPABASE_URL,
     );
@@ -130,7 +143,7 @@ async function handle(req: Request, { params }: Context) {
         recipients: resolveOrderRecipientChatIds,
         owner: false,
         business: row.business,
-        pool,
+        pool: appsPool(),
         origin,
         binding,
         req: request,
@@ -163,13 +176,19 @@ async function handle(req: Request, { params }: Context) {
   }
   const v = await load(binding);
   if (!v) return unavailable();
-  if (file === "view")
+  if (file === "view") {
+    const products = buyerProducts(v.products);
+    const catalog = isolated?.snapshot && usesBlocksWorkspace(key)
+      ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory)
+      : null;
     return Response.json({
       ...v,
-      products: buyerProducts(v.products),
+      products,
+      ...(catalog ? { blocksStudio: projectBuyer(isolated?.document?.plan ?? initialBlocks(catalog), catalog) } : {}),
       checkout: enabled && v.shop,
       account: account ? { key, endpoint: base, google } : undefined,
     });
+  }
   if (file === "manifest.webmanifest")
     return Response.json(
       {

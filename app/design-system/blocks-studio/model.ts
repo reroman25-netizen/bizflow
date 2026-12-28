@@ -52,6 +52,7 @@ export type Social = {
 export type Company = {
   name: string;
   logo: string;
+  logoImage?: string;
   subtitle: string;
   description: string;
   image: string;
@@ -281,3 +282,13 @@ export function serviceAction(service: Service) {
 }
 
 export type StudioPlan = { blocks: Block[]; settings: StoreSettings };
+
+export function blockEntries(
+  catalog: Catalog,
+  kind: Parameters<typeof entries>[1],
+  mode?: "photo" | "video",
+) {
+  return kind === "media" && mode === "video"
+    ? catalog.media.filter((item) => item.video)
+    : entries(catalog, kind);
+}

@@ -5,7 +5,8 @@ import { parseLines, quote } from "@/lib/pwaCart";
 import { createBlock, entries, labels, storeDefaults, type Block, type Kind, type StudioPlan } from "../../model";
 import { makeCatalog } from "../catalog.server";
 import { createHash } from "node:crypto";
-import { blocksStudioStage } from "@/lib/blocksStudioStage";
+import { blocksSnapshot, initial, projectBuyer } from "../projection.server";
+import { blocksStudioStage, blocksWorkspaceStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import type { StudioData } from "../model";
 import type { Product } from "@/lib/types";
 
@@ -18,7 +19,7 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const maxBlocks = 80;
 const kinds = Object.keys(labels) as Kind[];
 type StoredPlan = { plan: StudioPlan; revision: number };
-type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null };
+export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null };
 function rpcFailure(code?: string) {
   const statuses: Record<string, number> = {
     "42501": 403, "P0002": 404, "P4090": 409, "P4220": 422, "22023": 400,
@@ -76,22 +77,12 @@ function validPlan(value: unknown): value is StudioPlan {
           key === "ids" || (editable.has(key) && validValue(key, field, editable.get(key))));
     });
 }
-function initial(catalog: StudioData["storefront"]): StudioPlan {
-  const blockKinds: Kind[] = ["banner", "category", "product", "service", "media", "social", "info"];
-  return {
-    settings: storeDefaults,
-    blocks: blockKinds.map((kind, i) => createBlock(kind,
-      entries(catalog, kind).filter((entry) => kind !== "media" || ("video" in entry && entry.video))
-        .slice(0, 12).map((entry) => entry.id),
-      { id: "00000000-0000-4000-8000-00000000000" + (i + 1) },
-    )),
-  };
-}
 
 async function handle(req: Request) {
   if (!blocksStudioStage()) return fail(404);
   const url = new URL(req.url);
   const mutation = req.method === "PUT";
+  const workspace = url.searchParams.get("surface") === "workspace";
   const authorization = req.headers.get("authorization");
   const listing = req.method === "GET" && url.searchParams.has("scopes");
   const owner = authorization || mutation || listing
@@ -108,6 +99,8 @@ async function handle(req: Request) {
 
   const app = url.searchParams.get("app");
   if (!app || !uuid.test(app)) return fail(404);
+  if (blocksWorkspaceStage() && (mutation || owner || workspace) &&
+      (!workspace || !usesBlocksWorkspace(app))) return fail(404);
   const result = await admin.rpc("tiyin_blocks_snapshot", {
     p_app: app, p_business: owner?.business.id ?? null,
   });
@@ -119,7 +112,7 @@ async function handle(req: Request) {
   const binding = { business, app, enabled: true };
   const inventory = (await manifest(admin, business)).flatMap((asset) =>
     asset.kind === "image" || asset.kind === "video" ? [{ ...asset, kind: asset.kind, business } as const] : []);
-  const view = await published(binding, async () => [snapshot], inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const view = await published(binding, async () => [usesBlocksWorkspace(app) ? blocksSnapshot(snapshot) : snapshot], inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
   if (!view) return fail(404);
 
   if (req.method === "POST") {
@@ -164,21 +157,9 @@ async function handle(req: Request) {
       document = saved.data;
     }
   }
-  const blocks = document.plan.blocks.filter((block) => block.visible).map((block): Block => {
-    const permitted = new Set(entries(buyer, block.kind).map((item) => item.id));
-    return { ...block, ids: block.ids.filter((id) => permitted.has(id)) };
-  });
-  const categories = new Set(blocks.filter((block) => block.kind === "category").flatMap((block) => block.ids));
-  const media = new Set(blocks.filter((block) => block.kind === "media" || block.kind === "banner").flatMap((block) => block.ids));
-  const storefront = {
-    ...buyer,
-    categories: buyer.categories.filter((item) =>
-      categories.has(item.id) || [...buyer.products, ...buyer.services].some((p) => p.categoryId === item.id))
-      .map((item) => categories.has(item.id) ? item : { ...item, image: "" }),
-    media: buyer.media.filter((item) => media.has(item.id)),
-  };
+  const {plan: publicPlan, storefront} = projectBuyer(document.plan, buyer);
   const payload = {
-    plan: { ...document.plan, blocks: owner ? document.plan.blocks : blocks },
+    plan: owner ? document.plan : publicPlan,
     revision: document.revision,
     storefront,
     ...(ownerCatalog ? { owner: ownerCatalog } : {}),

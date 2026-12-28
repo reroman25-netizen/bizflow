@@ -53,9 +53,10 @@ export function makeCatalog(
       });
     }
   }
+  const logo = inventory.get(profile?.logo ?? "");
   const result: Catalog = {
     company: {
-      name, logo: name.slice(0, 1), subtitle: "", description: profile?.description ?? "",
+      name, logo: name.slice(0, 1), logoImage: logo?.kind === "image" ? logo.url : undefined, subtitle: "", description: profile?.description ?? "",
       image: "", address: profile?.address ?? "", hours: profile?.hours ?? "",
       phone: profile?.phone,
     },

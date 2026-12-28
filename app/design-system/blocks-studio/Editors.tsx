@@ -3,9 +3,9 @@
 import { useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { BlockView, Sheet, type Actions } from "./blocks";
-import { blockEntries, demoCatalog } from "./demo";
 import {
   createBlock,
+  blockEntries,
   labels,
   type Block,
   type Catalog,
@@ -103,11 +103,13 @@ export function Library({
   settings,
   close,
   add,
+  previewCatalog,
 }: {
   catalog: Catalog;
   settings: StoreSettings;
   close: () => void;
   add: (block: Block) => void;
+  previewCatalog?: (kind: Kind) => Catalog;
 }) {
   const [search, setSearch] = useState("");
   const [group, setGroup] = useState("Все");
@@ -119,7 +121,7 @@ export function Library({
           blockEntries(catalog, preset.kind, mode).length ||
           preset.kind === "info"
             ? catalog
-            : demoCatalog(preset.kind === "service" ? "beauty" : "fashion");
+            : (previewCatalog?.(preset.kind) ?? catalog);
         const block = createBlock(
           preset.kind,
           blockEntries(source, preset.kind, mode)
@@ -134,7 +136,7 @@ export function Library({
           ids: blockEntries(catalog, preset.kind, mode).map((x) => x.id),
         };
       }),
-    [catalog],
+    [catalog, previewCatalog],
   );
   const results = previews.filter(
     (p) =>

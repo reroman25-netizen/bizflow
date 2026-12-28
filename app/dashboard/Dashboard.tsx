@@ -2678,7 +2678,13 @@ export default function Dashboard({ preview, unified = false, launch = false }: 
           </div>
         )}
 
-        {inApps && <AppsWorkspace library={{business,products,onProductsChange:setProducts}} key={"apps:"+business.id+":"+apps.scope.app_id} model={apps} back={backAction}/>}
+        {(inApps || (apps.integration && apps.route !== "os")) && <div hidden={!inApps}>
+          <AppsWorkspace library={{business,products,onProductsChange:setProducts}}
+            key={"apps:"+business.id+(apps.integration ? "" : ":"+apps.scope.app_id)}
+            model={apps} back={backAction} visible={inApps}
+            finance={()=>{remember();setActiveTab("finance");}}
+            clients={()=>{remember();setOrdersSubTab("clients");setActiveTab("orders");}}/>
+        </div>}
         {!inApps && nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
         {!inApps && activeTab === "services" && <div className="tb-stack">
           <header className="tb-row workspace-header service-heading"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
