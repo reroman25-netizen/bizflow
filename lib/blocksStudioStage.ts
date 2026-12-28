@@ -28,3 +28,7 @@ export function blocksReleaseEnabled() {
     process.env.NEXT_PUBLIC_TIYIN_APPS === "1" &&
     process.env.TIYIN_APPS_ORIGIN?.startsWith("https://") === true;
 }
+
+export function blocksFinalReleaseEnabled() {
+  return blocksReleaseEnabled() && process.env.TIYIN_BLOCKS_STUDIO_FINAL === "1";
+}

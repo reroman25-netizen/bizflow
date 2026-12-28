@@ -131,6 +131,9 @@ if test "${TIYIN_BLOCKS_STUDIO_STAGE_5:-}" = 1; then
       sleep 1
     done
     node tests/support/blocks-stage6-storage.cjs seed
+    if test "${TIYIN_BLOCKS_STUDIO_FINAL:-}" = 1; then
+      node tests/support/blocks-final-fixture.cjs
+    fi
     export TIYIN_COMPANY_STOREFRONTS
     TIYIN_COMPANY_STOREFRONTS=$(node -e 'const f=require(process.env.BLOCKS_STAGE3_FIXTURE); process.stdout.write(JSON.stringify(Object.fromEntries(f.businesses.map(b=>[b.id,b.app]))))')
   fi

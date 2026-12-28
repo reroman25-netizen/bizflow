@@ -194,7 +194,7 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview, unified = false, launch = false }: { preview?: BusinessPreviewData; unified?: boolean; launch?: boolean }) {
+export default function Dashboard({ preview, unified = false, launch = false, blocksOnly = false }: { preview?: BusinessPreviewData; unified?: boolean; launch?: boolean; blocksOnly?: boolean }) {
   const dashboardPath = launch ? "/business/launch" : unified ? "/business" : "/dashboard";
   const authEntry = "/auth?returnTo=" + dashboardPath;
   const router = useRouter();
@@ -3909,8 +3909,7 @@ export default function Dashboard({ preview, unified = false, launch = false }: 
                   О компании и бренд
                 </h1>
 
-                {/* Storefront Template Selector Card */}
-                <div className="tb-panel space-y-3">
+                {!blocksOnly && <div className="tb-panel space-y-3">
                   <div>
                     <div className="font-semibold text-sm text-neutral-950">
                       Формат витрины
@@ -3969,7 +3968,7 @@ export default function Dashboard({ preview, unified = false, launch = false }: 
                       </p>
                     </button>
                   </div>
-                </div>
+                </div>}
 
                 {/* Logo Upload Card (PWA App Icon & Short Name) */}
                 <div className="tb-panel space-y-4">

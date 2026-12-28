@@ -15,7 +15,8 @@ select
     and to_regprocedure('tiyin_runtime_api.snapshot(uuid,uuid)') is not null as runtime_ready,
   to_regclass('storage.objects') is not null as storage_ready,
   to_regprocedure('public.tiyin_blocks_document(uuid,uuid,uuid,integer,jsonb)') is not null as blocks_base_installed,
-  to_regprocedure('public.tiyin_blocks_preflight(uuid)') is not null as release_installed;
+  to_regprocedure('public.tiyin_blocks_preflight(uuid)') is not null as release_installed,
+  to_regprocedure('public.tiyin_blocks_activate_all()') is not null as final_installed;
 
 -- Run this section only after catalog_ready and storage_ready are true.
 select count(*) as businesses_with_ambiguous_category_names

@@ -1,5 +1,5 @@
 import { createBlock, storeDefaults, type Kind } from "@/app/design-system/blocks-studio/model";
-import { blocksReleaseEnabled, blocksStudioStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { blocksFinalReleaseEnabled, blocksReleaseEnabled, blocksStudioStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import { validSections } from "@/lib/catalogSections";
 import { manifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -379,6 +379,7 @@ async function handle(req: Request) {
       );
     }
     const release = blocksReleaseEnabled();
+    const finalRelease = blocksFinalReleaseEnabled();
     const activeBlocks = async (items: string[]) => {
       if (!release || !items.length) return new Set<string>();
       const result = await admin.rpc("tiyin_blocks_modes", { p_business: business, p_apps: items });
@@ -402,7 +403,7 @@ async function handle(req: Request) {
       return created.error ? failure(created.error.code) : reply(created.data, 201);
     }
     if (release && single && ["save", "publish", "draft", "history", "published"].includes(action)) {
-      if ((await activeBlocks([id])).has(id)) {
+      if (finalRelease || (await activeBlocks([id])).has(id)) {
         const own = await call("get");
         return own.error ? failure(own.error.code) : error(409);
       }
@@ -487,13 +488,16 @@ async function handle(req: Request) {
       design(doc, refs.media, refs.products);
     }
     if (action === "list" && Array.isArray(data)) {
-      const active = await activeBlocks(data.map((row) => row.id));
-      return reply(data.map((row) => ({
+      const apps = finalRelease ? data.filter((row) => !row.legacy) : data;
+      const active = await activeBlocks(apps.map((row) => row.id));
+      if (finalRelease && apps.some((row) => !active.has(row.id))) return error(503);
+      return reply(apps.map((row) => ({
         ...row, blocksWorkspace: active.has(row.id) || usesBlocksWorkspace(row.id),
       })));
     }
     if (action === "get" && data) {
       const active = (await activeBlocks([data.id])).has(data.id);
+      if (finalRelease && !active) return error(data.legacy ? 404 : 503);
       if (active) {
         const { draft, live, ...row } = data;
         return reply({ ...row, blocksWorkspace: true });

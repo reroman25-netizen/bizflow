@@ -1,6 +1,6 @@
 import { Readable } from "node:stream";
 import sharp from "sharp";
-import { published, checkCart, buyerProducts } from "@/lib/pwa.server";
+import { published, checkCart, buyerProducts, type Snapshot } from "@/lib/pwa.server";
 import { appsPool } from "@/lib/appsPool.server.cjs";
 import { manifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -8,7 +8,7 @@ import { entries } from "@/lib/auth/entry.server";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { normalizeKzPhoneForCashback } from "@/lib/phoneCheckout";
 import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
-import { blocksReleaseEnabled, blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { blocksFinalReleaseEnabled, blocksReleaseEnabled, blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import { makeCatalog } from "@/app/design-system/blocks-studio/catalog-live/catalog.server";
 import { blocksSnapshot, initial as initialBlocks, projectBuyer } from "@/app/design-system/blocks-studio/catalog-live/projection.server";
 import type { StorefrontSnapshot } from "@/app/design-system/blocks-studio/catalog-live/data/route";
@@ -62,7 +62,7 @@ async function handle(req: Request, { params }: Context) {
   const read = async (s: string, p: string[]) => (await appsPool().query(s, p)).rows;
   if (blocksReleaseEnabled() && stageData?.error) return unavailable();
   const released = blocksReleaseEnabled() && isolated?.released === true;
-  if (released && !isolated.document) return unavailable();
+  if ((released && !isolated.document) || (blocksFinalReleaseEnabled() && !released)) return unavailable();
   const blocks = released || usesBlocksWorkspace(key);
   const [row] = stage && isolated && !commerce
     ? [{ business: isolated.business, auth_enabled: false }]
@@ -124,21 +124,32 @@ async function handle(req: Request, { params }: Context) {
     business: row.business,
     kind: x.kind === "image" ? ("image" as const) : ("video" as const),
   }));
-  const load = (_: unknown, q = read) =>
-    published(
-      binding,
-      async (_, params) => {
-        if (stage && isolated?.snapshot && !commerce) return [
-          blocks ? blocksSnapshot(isolated.snapshot) : isolated.snapshot,
-        ];
-        return (await q("select tiyin_runtime_api.snapshot($1,$2) as item", params))
-          .map((r: { item: import("@/lib/pwa.server").Snapshot }) => r.item)
-          .filter(Boolean)
-          .map((snapshot: import("@/lib/pwa.server").Snapshot) => blocks ? blocksSnapshot(snapshot) : snapshot);
-      },
-      inventory,
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-    );
+  const load = async (_: unknown, q = read) => {
+    const snapshots: Snapshot[] = stage && isolated?.snapshot && !commerce
+      ? [isolated.snapshot]
+      : (await q("select tiyin_runtime_api.snapshot($1,$2) as item", [row.business, key]))
+        .map((result: { item: Snapshot | null }) => result.item).filter(Boolean);
+    const storage = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const view = await published(binding, async () =>
+      blocks ? snapshots.map(blocksSnapshot) : snapshots, inventory, storage);
+    if (!view || !isolated?.retainCatalogScope) return view;
+    const legacy = await published(binding, async () => snapshots, inventory, storage);
+    const allowed = new Set(legacy?.products.map(({ id }) => id));
+    for (const block of isolated.document?.plan.blocks ?? []) {
+      if (block.visible && (block.kind === "product" || block.kind === "service"))
+        for (const id of block.ids) allowed.add(id);
+    }
+    const products = view.products.filter(({ id }) => allowed.has(id));
+    const legacyAssets = new Set(legacy?.assets.map(({ id }) => id));
+    const productAssets = new Set(products.flatMap((product) => [
+      product.image_url, ...(product.gallery_urls ?? []),
+      ...(product.catalog_variants?.variants.map((variant) => variant.photo) ?? []),
+    ]));
+    return {
+      ...view, products,
+      assets: view.assets.filter(({ id, url }) => legacyAssets.has(id) || productAssets.has(url)),
+    };
+  };
   if (file === "checkout") {
     if (!enabled) return unavailable();
     const headers = new Headers();

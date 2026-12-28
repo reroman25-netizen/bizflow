@@ -19,7 +19,7 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const maxBlocks = 80;
 const kinds = Object.keys(labels) as Kind[];
 type StoredPlan = { plan: StudioPlan; revision: number };
-export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null; released?: boolean; authEnabled?: boolean };
+export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null; released?: boolean; authEnabled?: boolean; retainCatalogScope?: boolean };
 function rpcFailure(code?: string) {
   const statuses: Record<string, number> = {
     "42501": 403, "P0002": 404, "P4090": 409, "P4220": 422, "22023": 400,
