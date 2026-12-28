@@ -3,6 +3,7 @@ const { createReadStream, readFileSync, statSync } = require("node:fs");
 const { resolve } = require("node:path");
 
 const uploads = new Map();
+const realStorage = process.env.TIYIN_BLOCKS_STUDIO_STAGE_6 === "1";
 const fixture = process.env.BLOCKS_STAGE3_FIXTURE;
 if (!fixture) throw Error("Missing isolated fixture manifest");
 
@@ -33,7 +34,8 @@ createServer(async (req, res) => {
   const url = new URL(req.url, "http://127.0.0.1:3233");
   const path = url.pathname;
   const trustedOrigin = req.headers.origin;
-  if (/^http:\/\/(127\.0\.0\.1|localhost):3008$/.test(trustedOrigin ?? "")) {
+  if (/^http:\/\/(127\.0\.0\.1|localhost):3008$/.test(trustedOrigin ?? "") ||
+      (realStorage && trustedOrigin === "https://localhost:3445")) {
     res.setHeader("Access-Control-Allow-Origin", trustedOrigin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Headers", "*");
@@ -42,6 +44,8 @@ createServer(async (req, res) => {
   if (req.method === "OPTIONS") return res.writeHead(204).end();
   if (path.startsWith("/auth/v1/")) return proxy(req, res, req.url.slice(8), 59993);
   if (path.startsWith("/rest/v1/")) return proxy(req, res, req.url.slice(8), 59994);
+  if (realStorage && path.startsWith("/storage/v1/"))
+    return proxy(req, res, req.url.slice("/storage/v1".length), 59995);
   try {
     const data = JSON.parse(readFileSync(fixture, "utf8"));
     const assets = [...data.assets, ...uploads.values()];

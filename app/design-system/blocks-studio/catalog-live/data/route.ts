@@ -6,7 +6,7 @@ import { createBlock, entries, labels, storeDefaults, type Block, type Kind, typ
 import { makeCatalog } from "../catalog.server";
 import { createHash } from "node:crypto";
 import { blocksSnapshot, initial, projectBuyer } from "../projection.server";
-import { blocksStudioStage, blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { blocksReleaseEnabled, blocksStudioStage, blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import type { StudioData } from "../model";
 import type { Product } from "@/lib/types";
 
@@ -19,7 +19,7 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const maxBlocks = 80;
 const kinds = Object.keys(labels) as Kind[];
 type StoredPlan = { plan: StudioPlan; revision: number };
-export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null };
+export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null; released?: boolean; authEnabled?: boolean };
 function rpcFailure(code?: string) {
   const statuses: Record<string, number> = {
     "42501": 403, "P0002": 404, "P4090": 409, "P4220": 422, "22023": 400,
@@ -79,12 +79,15 @@ function validPlan(value: unknown): value is StudioPlan {
 }
 
 async function handle(req: Request) {
-  if (!blocksStudioStage()) return fail(404);
+  const release = blocksReleaseEnabled();
+  if (!release && !blocksStudioStage()) return fail(404);
   const url = new URL(req.url);
   const mutation = req.method === "PUT";
   const workspace = url.searchParams.get("surface") === "workspace";
   const authorization = req.headers.get("authorization");
   const listing = req.method === "GET" && url.searchParams.has("scopes");
+  if (release && (!workspace || !authorization || listing || req.method === "POST"))
+    return fail(404);
   const owner = authorization || mutation || listing
     ? await verifyBusinessOwnerRequest(authorization) : null;
   if (owner && !owner.ok) return fail(401);
@@ -106,15 +109,18 @@ async function handle(req: Request) {
   });
   if (result.error) return rpcFailure(result.error.code);
   const row = result.data as StorefrontSnapshot | null;
-  if (!row?.snapshot) return fail(404);
+  if (!row?.snapshot || (release && (!row.released || !row.document))) return fail(404);
   const { business, snapshot } = row;
   if (owner && owner.business.id !== business) return fail(403);
   const binding = { business, app, enabled: true };
   const inventory = (await manifest(admin, business)).flatMap((asset) =>
     asset.kind === "image" || asset.kind === "video" ? [{ ...asset, kind: asset.kind, business } as const] : []);
-  const view = await published(binding, async () => [usesBlocksWorkspace(app) ? blocksSnapshot(snapshot) : snapshot], inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const view = await published(binding, async () => [release || usesBlocksWorkspace(app) ? blocksSnapshot(snapshot) : snapshot], inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
   if (!view) return fail(404);
-  const purchasableServices = usesBlocksCommerce(app) && view.shop;
+  const purchasableServices = view.shop && (usesBlocksCommerce(app) || (
+    release && row.authEnabled && process.env.TIYIN_APPS_AUTH === "1" &&
+    process.env.TIYIN_APPS_CHECKOUT === "1"
+  ));
 
   if (req.method === "POST") {
     const raw = await req.text();
@@ -126,7 +132,7 @@ async function handle(req: Request) {
       ? reply({ total: result.total }) : fail(409);
   }
 
-  const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory, purchasableServices);
+  const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory, purchasableServices, release);
   let document: StoredPlan = row.document ?? { revision: 0, plan: initial(buyer) };
   let ownerCatalog: StudioData["owner"];
   if (owner) {
@@ -136,7 +142,7 @@ async function handle(req: Request) {
     });
     if (error || !data) return rpcFailure(error?.code);
     const products: Product[] = data.products;
-    const catalog = makeCatalog(view.name, view.profile, products, snapshot.sections ?? [], inventory, purchasableServices);
+    const catalog = makeCatalog(view.name, view.profile, products, snapshot.sections ?? [], inventory, purchasableServices, release);
     ownerCatalog = { business: owner.business, products, catalog };
     if (mutation) {
       const raw = await req.text();
@@ -150,7 +156,7 @@ async function handle(req: Request) {
         const previous = document.plan.blocks.find((item) => item.id === block.id && item.kind === block.kind);
         if (block.ids.some((id) => !allowed.has(id) && !previous?.ids.includes(id))) return fail(422);
       }
-      const saved = await admin.rpc("tiyin_blocks_document", {
+      const saved = await admin.rpc(release ? "tiyin_blocks_live_document" : "tiyin_blocks_document", {
         p_business: business, p_app: app, p_actor: owner.user.id,
         p_expected: change.revision, p_plan: plan,
       });

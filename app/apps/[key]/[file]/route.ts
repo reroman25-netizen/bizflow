@@ -8,7 +8,7 @@ import { entries } from "@/lib/auth/entry.server";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { normalizeKzPhoneForCashback } from "@/lib/phoneCheckout";
 import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
-import { blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { blocksReleaseEnabled, blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import { makeCatalog } from "@/app/design-system/blocks-studio/catalog-live/catalog.server";
 import { blocksSnapshot, initial as initialBlocks, projectBuyer } from "@/app/design-system/blocks-studio/catalog-live/projection.server";
 import type { StorefrontSnapshot } from "@/app/design-system/blocks-studio/catalog-live/data/route";
@@ -54,13 +54,17 @@ async function handle(req: Request, { params }: Context) {
       req.headers.has("authorization"))
   )
     return unavailable();
-  const stageData = stage ? await getSupabaseAdmin().rpc("tiyin_blocks_snapshot", {
+  const stageData = stage || blocksReleaseEnabled() ? await getSupabaseAdmin().rpc("tiyin_blocks_snapshot", {
     p_app: key, p_business: null,
   }) : null;
   const isolated = stageData?.data as StorefrontSnapshot | null | undefined;
   if (stage && (!isolated?.snapshot || stageData?.error)) return unavailable();
   const read = async (s: string, p: string[]) => (await appsPool().query(s, p)).rows;
-  const [row] = isolated && !commerce
+  if (blocksReleaseEnabled() && stageData?.error) return unavailable();
+  const released = blocksReleaseEnabled() && isolated?.released === true;
+  if (released && !isolated.document) return unavailable();
+  const blocks = released || usesBlocksWorkspace(key);
+  const [row] = stage && isolated && !commerce
     ? [{ business: isolated.business, auth_enabled: false }]
     : await read("select * from tiyin_runtime_api.binding($1)", [key]);
   if (!row || (isolated && row.business !== isolated.business)) return unavailable();
@@ -112,7 +116,7 @@ async function handle(req: Request, { params }: Context) {
     );
   }
   const files =
-    stage || process.env.TIYIN_APPS_MEDIA === "1"
+    stage || released || process.env.TIYIN_APPS_MEDIA === "1"
       ? await manifest(getSupabaseAdmin(), row.business)
       : [];
   const inventory = files.map((x) => ({
@@ -124,13 +128,13 @@ async function handle(req: Request, { params }: Context) {
     published(
       binding,
       async (_, params) => {
-        if (isolated?.snapshot && !commerce) return [
-          usesBlocksWorkspace(key) ? blocksSnapshot(isolated.snapshot) : isolated.snapshot,
+        if (stage && isolated?.snapshot && !commerce) return [
+          blocks ? blocksSnapshot(isolated.snapshot) : isolated.snapshot,
         ];
         return (await q("select tiyin_runtime_api.snapshot($1,$2) as item", params))
           .map((r: { item: import("@/lib/pwa.server").Snapshot }) => r.item)
           .filter(Boolean)
-          .map((snapshot: import("@/lib/pwa.server").Snapshot) => commerce ? blocksSnapshot(snapshot) : snapshot);
+          .map((snapshot: import("@/lib/pwa.server").Snapshot) => blocks ? blocksSnapshot(snapshot) : snapshot);
       },
       inventory,
       process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -183,8 +187,8 @@ async function handle(req: Request, { params }: Context) {
   if (!v) return unavailable();
   if (file === "view") {
     const products = buyerProducts(v.products);
-    const catalog = isolated?.snapshot && usesBlocksWorkspace(key)
-      ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory, enabled && v.shop)
+    const catalog = isolated?.snapshot && blocks
+      ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory, enabled && v.shop, released)
       : null;
     return Response.json({
       ...v,

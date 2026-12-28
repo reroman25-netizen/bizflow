@@ -313,5 +313,8 @@ async function run() {
   }
 }
 
-if (evidence) mkdirSync(evidence, { recursive: true });
-run().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => db.end());
+module.exports = { ownerLogin };
+if (require.main === module) {
+  if (evidence) mkdirSync(evidence, { recursive: true });
+  run().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => db.end());
+}

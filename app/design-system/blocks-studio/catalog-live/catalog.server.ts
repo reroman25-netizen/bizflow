@@ -28,6 +28,7 @@ export function makeCatalog(
   sections: Section[],
   assets: Asset[],
   purchasableServices = false,
+  hideUnsupportedActions = false,
 ): Catalog {
   const inventory = new Map(assets.map((asset) => [asset.id, asset]));
   const photos = new Set(assets.filter((asset) => asset.kind === "image").map((asset) => asset.url));
@@ -81,7 +82,12 @@ export function makeCatalog(
       })),
     };
     if (offer.item_type === "service") {
-      result.services.push({ ...entry, action: purchasableServices && offer.price > 0 ? "buy" : "book", priceMode: "exact", duration: offer.duration_label ?? "" });
+      result.services.push({
+        ...entry,
+        action: purchasableServices && offer.price > 0 ? "buy" : hideUnsupportedActions ? "details" : "book",
+        priceMode: "exact",
+        duration: offer.duration_label ?? "",
+      });
     } else result.products.push(entry);
   }
   return result;

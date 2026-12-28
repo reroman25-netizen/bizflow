@@ -173,7 +173,7 @@ export function ProductCard({
           <button
             className="cta"
             aria-label={
-              service ? serviceAction(service) : "В корзину: " + p.name
+              service ? service.action === "details" ? "Подробнее: " + p.name : serviceAction(service) : "В корзину: " + p.name
             }
             disabled={disabled}
             style={{
@@ -300,7 +300,7 @@ export function ProductDetails({
             </button>
           </div>
         )}
-        <button
+        {service?.action !== "details" && <button
           className="cta"
           style={{
             background:
@@ -317,7 +317,7 @@ export function ProductDetails({
           {service
             ? serviceAction(service) + " · " + money(price)
             : money(price * q) + " · В корзину"}
-        </button>
+        </button>}
       </footer>
     </Sheet>
   );

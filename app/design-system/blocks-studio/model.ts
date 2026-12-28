@@ -29,7 +29,7 @@ export type Product = {
 };
 export type Service = Product & {
   duration: string;
-  action: "book" | "reserve" | "request" | "buy";
+  action: "book" | "reserve" | "request" | "buy" | "details";
   priceMode: "from" | "exact";
 };
 export type Category = { id: string; name: string; image: string };
@@ -273,6 +273,7 @@ export function canBuy(product: Product, variantId?: string) {
 }
 
 export function serviceAction(service: Service) {
+  if (service.action === "details") return "Подробнее";
   return {
     book: "Записаться",
     reserve: "Забронировать",

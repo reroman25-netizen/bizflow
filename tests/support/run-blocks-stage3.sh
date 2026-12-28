@@ -20,6 +20,10 @@ export BLOCKS_STAGE3_FIXTURE="$state/fixtures.json"
 export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3233
 export TIYIN_BLOCKS_STUDIO_STAGE_3=1 NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_TIYIN_EMAIL_OTP=1
 unset SUPABASE_INTERNAL_URL
+if test "${TIYIN_BLOCKS_STUDIO_STAGE_6:-}" = 1; then
+  : "${BLOCKS_STAGE6_STORAGE_ROOT:?Choose the official Supabase Storage API app directory}"
+  export TIYIN_BLOCKS_STUDIO_STAGE_5=1 TIYIN_BLOCKS_STUDIO_RELEASE=1
+fi
 if test "${TIYIN_BLOCKS_STUDIO_STAGE_5:-}" = 1; then
   export TIYIN_BLOCKS_STUDIO_STAGE_4=1
   export TIYIN_APPS_DATABASE_URL=postgresql://tiyin_runtime@localhost:55463/blocks_stage3
@@ -49,7 +53,7 @@ start_pg() {
 }
 cleanup() {
   if test -n "${next_pid:-}"; then kill "$next_pid" 2>/dev/null || true; fi
-  for pid in "${auth_pid:-}" "${rest_pid:-}" "${mail_pid:-}" "${gateway_pid:-}" "${template_pid:-}" "${tls_pid:-}"; do
+  for pid in "${auth_pid:-}" "${rest_pid:-}" "${mail_pid:-}" "${gateway_pid:-}" "${template_pid:-}" "${tls_pid:-}" "${storage_pid:-}"; do
     if test -n "$pid"; then kill "$pid" 2>/dev/null || true; fi
   done
   LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -w stop >/dev/null || true
@@ -108,6 +112,28 @@ done
 node tests/support/blocks-stage3-seed.cjs
 if test "${TIYIN_BLOCKS_STUDIO_STAGE_5:-}" = 1; then
   node tests/support/blocks-stage5-schema.cjs
+  if test "${TIYIN_BLOCKS_STUDIO_STAGE_6:-}" = 1; then
+    node tests/support/blocks-stage6-storage.cjs prepare
+    (
+      cd "$BLOCKS_STAGE6_STORAGE_ROOT"
+      ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY" SERVICE_KEY="$SUPABASE_SERVICE_ROLE_KEY" \
+      AUTH_JWT_SECRET="$JWT_SECRET" PGRST_JWT_SECRET="$JWT_SECRET" \
+      DATABASE_URL=postgresql://postgres@127.0.0.1:55463/blocks_stage3?sslmode=disable \
+      DATABASE_SEARCH_PATH=storage,public,extensions POSTGREST_URL=http://127.0.0.1:59994 \
+      TENANT_ID=blocks-stage6 REGION=local GLOBAL_S3_BUCKET=blocks-stage6 STORAGE_BACKEND=file \
+      FILE_STORAGE_BACKEND_PATH="$runtime/storage" FILE_SIZE_LIMIT=104857600 \
+      SERVER_HOST=127.0.0.1 SERVER_PORT=59995 exec node dist/start/server.js
+    ) > "$state/storage.log" 2>&1 &
+    storage_pid=$!
+    for i in $(seq 1 35); do
+      if curl -fsS http://127.0.0.1:59995/status -o /dev/null 2>/dev/null; then break; fi
+      kill -0 "$storage_pid" || { tail -15 "$state/storage.log"; exit 1; }
+      sleep 1
+    done
+    node tests/support/blocks-stage6-storage.cjs seed
+    export TIYIN_COMPANY_STOREFRONTS
+    TIYIN_COMPANY_STOREFRONTS=$(node -e 'const f=require(process.env.BLOCKS_STAGE3_FIXTURE); process.stdout.write(JSON.stringify(Object.fromEntries(f.businesses.map(b=>[b.id,b.app]))))')
+  fi
   node tests/support/blocks-stage5-https.cjs "$runtime" &
   tls_pid=$!
 fi

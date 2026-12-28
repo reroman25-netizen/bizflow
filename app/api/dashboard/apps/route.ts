@@ -1,4 +1,5 @@
-import { blocksStudioStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { createBlock, storeDefaults, type Kind } from "@/app/design-system/blocks-studio/model";
+import { blocksReleaseEnabled, blocksStudioStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import { validSections } from "@/lib/catalogSections";
 import { manifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -175,7 +176,7 @@ async function handle(req: Request) {
           !validSections(input.sections, new Set(assets.map((a) => a.id))))
       )
         return error(400);
-      const r = await admin.rpc(blocksStudioStage() ? "tiyin_catalog_sections_stable" : "tiyin_catalog_sections", {
+      const r = await admin.rpc((blocksReleaseEnabled() || blocksStudioStage()) ? "tiyin_catalog_sections_stable" : "tiyin_catalog_sections", {
         p_actor: user.id,
         p_business: business,
         p_expected: read ? null : input.expected,
@@ -377,6 +378,35 @@ async function handle(req: Request) {
                 : 503,
       );
     }
+    const release = blocksReleaseEnabled();
+    const activeBlocks = async (items: string[]) => {
+      if (!release || !items.length) return new Set<string>();
+      const result = await admin.rpc("tiyin_blocks_modes", { p_business: business, p_apps: items });
+      if (result.error || !Array.isArray(result.data)) throw Error("Blocks mode unavailable");
+      return new Set<string>(result.data);
+    };
+    if (action === "create" && release) {
+      // Retain a minimal publication for existing bindings and rollback.
+      // The chosen starter belongs exclusively to the Blocks document.
+      args.document = design({
+        version: 1, theme: "ocean", menu: input.shop, catalog: input.shop,
+        pages: [{ title: "Главная", blocks: [] }],
+      });
+      const starters: Record<string, Kind[]> = {
+        products: ["product"], services: ["service"], store: ["banner", "category", "product"],
+        company: ["banner", "info"],
+      };
+      const kinds = starters[String(input.starter ?? (input.shop ? "store" : "company"))];
+      const plan = { settings: storeDefaults, blocks: kinds.map((kind) => createBlock(kind, [])) };
+      const created = await admin.rpc("tiyin_blocks_create", { p_actor: user.id, p_args: args, p_plan: plan });
+      return created.error ? failure(created.error.code) : reply(created.data, 201);
+    }
+    if (release && single && ["save", "publish", "draft", "history", "published"].includes(action)) {
+      if ((await activeBlocks([id])).has(id)) {
+        const own = await call("get");
+        return own.error ? failure(own.error.code) : error(409);
+      }
+    }
     if ((action === "save" || action === "publish") && usesBlocksWorkspace(id)) {
       const own = await call("get");
       return own.error ? failure(own.error.code) : error(409);
@@ -456,10 +486,20 @@ async function handle(req: Request) {
       const refs = references(doc);
       design(doc, refs.media, refs.products);
     }
-    if (action === "list" && Array.isArray(data))
-      return reply(data.map((row) => ({ ...row, blocksWorkspace: usesBlocksWorkspace(row.id) })));
-    if (action === "get" && data)
+    if (action === "list" && Array.isArray(data)) {
+      const active = await activeBlocks(data.map((row) => row.id));
+      return reply(data.map((row) => ({
+        ...row, blocksWorkspace: active.has(row.id) || usesBlocksWorkspace(row.id),
+      })));
+    }
+    if (action === "get" && data) {
+      const active = (await activeBlocks([data.id])).has(data.id);
+      if (active) {
+        const { draft, live, ...row } = data;
+        return reply({ ...row, blocksWorkspace: true });
+      }
       return reply({ ...data, blocksWorkspace: usesBlocksWorkspace(data.id) });
+    }
     return reply(data, action === "create" ? 201 : 200);
   } catch {
     return error(503);
