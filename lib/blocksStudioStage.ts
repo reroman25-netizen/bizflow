@@ -15,3 +15,10 @@ export function usesBlocksWorkspace(app: string) {
   return blocksWorkspaceStage() &&
     (process.env.TIYIN_BLOCKS_STUDIO_APPS ?? "").split(",").some((id) => id.trim() === app);
 }
+
+export function usesBlocksCommerce(app: string) {
+  return usesBlocksWorkspace(app) &&
+    process.env.TIYIN_BLOCKS_STUDIO_STAGE_5 === "1" &&
+    process.env.TIYIN_APPS_DATABASE_URL === "postgresql://tiyin_runtime@localhost:55463/blocks_stage3" &&
+    /^\/tmp\/a42-blocks\w+$/.test(process.env.TIYIN_APPS_LOCAL_SOCKET ?? "");
+}

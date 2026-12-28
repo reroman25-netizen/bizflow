@@ -76,7 +76,8 @@ export function useCart(view: View, isPublic: boolean, apiBase?: string) {
         }
         const request = lines.map(({ id, quantity }) => ({ id, quantity }));
         let checked: Quote;
-        if (isPublic) {
+        if (!lines.length) checked = empty;
+        else if (isPublic) {
           if (!key) throw Error();
           const r = await fetch((apiBase || location.pathname) + "/cart", {
             method: "POST",
@@ -134,7 +135,6 @@ export function useCart(view: View, isPublic: boolean, apiBase?: string) {
           else await run();
         })
         .catch(() => {
-          set(empty);
           fail("Не удалось проверить корзину. Повторите попытку.");
         });
       queue.current = task;

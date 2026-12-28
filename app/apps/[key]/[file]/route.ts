@@ -8,7 +8,7 @@ import { entries } from "@/lib/auth/entry.server";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { normalizeKzPhoneForCashback } from "@/lib/phoneCheckout";
 import { resolveOrderRecipientChatIds } from "@/lib/telegramNotify";
-import { blocksWorkspaceStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import { makeCatalog } from "@/app/design-system/blocks-studio/catalog-live/catalog.server";
 import { blocksSnapshot, initial as initialBlocks, projectBuyer } from "@/app/design-system/blocks-studio/catalog-live/projection.server";
 import type { StorefrontSnapshot } from "@/app/design-system/blocks-studio/catalog-live/data/route";
@@ -28,12 +28,16 @@ const authActions = [
 async function handle(req: Request, { params }: Context) {
   const { key, file } = await params;
   const stage = blocksWorkspaceStage();
-  const base = "/apps/" + key,
-    origin = stage ? "http://127.0.0.1:3008" : process.env.TIYIN_APPS_ORIGIN;
+  const commerce = usesBlocksCommerce(key);
+  const origin = stage && !commerce
+    ? "http://127.0.0.1:3008"
+    : process.env.TIYIN_APPS_ORIGIN;
+  const base = "/apps/" + key;
   const post = req.method === "POST";
   if (
     !origin ||
-    (!stage && !origin.startsWith("https://")) ||
+    ((!stage || commerce) && !origin.startsWith("https://")) ||
+    (commerce && new URL(origin).hostname !== "localhost") ||
     process.env.NEXT_PUBLIC_TIYIN_APPS !== "1" ||
     !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(key) ||
     !(
@@ -56,13 +60,13 @@ async function handle(req: Request, { params }: Context) {
   const isolated = stageData?.data as StorefrontSnapshot | null | undefined;
   if (stage && (!isolated?.snapshot || stageData?.error)) return unavailable();
   const read = async (s: string, p: string[]) => (await appsPool().query(s, p)).rows;
-  const [row] = isolated
+  const [row] = isolated && !commerce
     ? [{ business: isolated.business, auth_enabled: false }]
     : await read("select * from tiyin_runtime_api.binding($1)", [key]);
-  if (!row) return unavailable();
+  if (!row || (isolated && row.business !== isolated.business)) return unavailable();
   const binding = { business: row.business, app: key, enabled: true };
   const account = row.auth_enabled && process.env.TIYIN_APPS_AUTH === "1";
-  const google = process.env.TIYIN_APPS_GOOGLE === "1";
+  const google = !commerce && process.env.TIYIN_APPS_GOOGLE === "1";
   const enabled = account && process.env.TIYIN_APPS_CHECKOUT === "1";
   let body = "";
   if (post) {
@@ -120,12 +124,13 @@ async function handle(req: Request, { params }: Context) {
     published(
       binding,
       async (_, params) => {
-        if (isolated?.snapshot) return [
+        if (isolated?.snapshot && !commerce) return [
           usesBlocksWorkspace(key) ? blocksSnapshot(isolated.snapshot) : isolated.snapshot,
         ];
         return (await q("select tiyin_runtime_api.snapshot($1,$2) as item", params))
           .map((r: { item: import("@/lib/pwa.server").Snapshot }) => r.item)
-          .filter(Boolean);
+          .filter(Boolean)
+          .map((snapshot: import("@/lib/pwa.server").Snapshot) => commerce ? blocksSnapshot(snapshot) : snapshot);
       },
       inventory,
       process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -140,7 +145,7 @@ async function handle(req: Request, { params }: Context) {
     try {
       const result = await checkout({
         live: true,
-        recipients: resolveOrderRecipientChatIds,
+        recipients: commerce ? () => [] : resolveOrderRecipientChatIds,
         owner: false,
         business: row.business,
         pool: appsPool(),
@@ -179,7 +184,7 @@ async function handle(req: Request, { params }: Context) {
   if (file === "view") {
     const products = buyerProducts(v.products);
     const catalog = isolated?.snapshot && usesBlocksWorkspace(key)
-      ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory)
+      ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory, enabled && v.shop)
       : null;
     return Response.json({
       ...v,

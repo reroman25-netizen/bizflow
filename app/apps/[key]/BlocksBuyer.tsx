@@ -1,5 +1,5 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Storefront from "@/app/design-system/blocks-studio/Storefront";
 import type { Catalog, StudioPlan } from "@/app/design-system/blocks-studio/model";
 import { Commerce, useCart } from "@/components/pwa/Cart";
@@ -12,7 +12,25 @@ export function BlocksBuyer({ view, apiBase, account, initialProduct }: {
   initialProduct?: string;
 }) {
   const basket = useCart(view, true, apiBase);
-  const [panel, open] = useState("");
+  const [cartOpen, setCartOpen] = useState(false);
+  useEffect(() => {
+    const restore = () => setCartOpen(history.state?.blocksCart === apiBase);
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [apiBase]);
+
+  function openCart() {
+    if (!view.shop || history.state?.blocksCart === apiBase) return;
+    history.replaceState({ ...history.state, blocksTop: window.scrollY }, "");
+    history.pushState({ ...history.state, blocksCart: apiBase }, "");
+    setCartOpen(true);
+  }
+
+  function closeCart() {
+    if (history.state?.blocksCart === apiBase) history.back();
+    else setCartOpen(false);
+  }
   const { plan, storefront } = view.blocksStudio;
   return <>
     <Storefront connected={{
@@ -25,10 +43,10 @@ export function BlocksBuyer({ view, apiBase, account, initialProduct }: {
         change: (id, delta, variant, seen) => void basket.update({ id: variant ?? id, delta, seen }),
         total: basket.cart.total,
         count: basket.cart.count,
-        openCart: () => { if (view.shop) open("cart"); },
+        openCart,
       },
       saveFeedback: basket.error ? <p role="alert">{basket.error}</p> : undefined,
     }} />
-    {panel && <Commerce current={panel} open={open} model={basket} view={view} apiBase={apiBase} demo={false} />}
+    {cartOpen && <Commerce current="cart" open={(panel) => panel ? openCart() : closeCart()} model={basket} view={view} apiBase={apiBase} demo={false} />}
   </>;
 }

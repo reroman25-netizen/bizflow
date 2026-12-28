@@ -308,10 +308,8 @@ export function ProductDetails({
           }}
           disabled={disabled}
           onClick={() => {
-            if (service)
-              a.notice(
-                "В демо действие «" + serviceAction(service) + "» недоступно.",
-              );
+            if (service && service.action !== "buy")
+              a.notice("Действие «" + serviceAction(service) + "» пока недоступно.");
             else a.add(p, chosen, q);
             close();
           }}

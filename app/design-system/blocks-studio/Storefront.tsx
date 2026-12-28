@@ -210,7 +210,8 @@ export default function Storefront({ connected }: { connected: StorefrontConnect
   }
 
   function change(id: string, delta: number, variantId?: string) {
-    const product = catalog.products.find((item) => item.id === id);
+    const product = catalog.products.find((item) => item.id === id) ??
+      catalog.services.find((item) => item.id === id && item.action === "buy");
     if (!product || (delta > 0 && !canBuy(product, variantId))) return;
     if (commerce) {
       if (commerce.buying)
@@ -268,7 +269,8 @@ export default function Storefront({ connected }: { connected: StorefrontConnect
     );
   });
   const lines = cart.flatMap((line) => {
-    const product = catalog.products.find((item) => item.id === line.productId);
+    const product = catalog.products.find((item) => item.id === line.productId) ??
+      catalog.services.find((item) => item.id === line.productId && item.action === "buy");
     if (!product || !canBuy(product, line.variantId)) return [];
     const variant = product.variants?.find(
       (item) => item.id === line.variantId,

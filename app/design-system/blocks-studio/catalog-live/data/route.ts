@@ -6,7 +6,7 @@ import { createBlock, entries, labels, storeDefaults, type Block, type Kind, typ
 import { makeCatalog } from "../catalog.server";
 import { createHash } from "node:crypto";
 import { blocksSnapshot, initial, projectBuyer } from "../projection.server";
-import { blocksStudioStage, blocksWorkspaceStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
+import { blocksStudioStage, blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import type { StudioData } from "../model";
 import type { Product } from "@/lib/types";
 
@@ -114,18 +114,19 @@ async function handle(req: Request) {
     asset.kind === "image" || asset.kind === "video" ? [{ ...asset, kind: asset.kind, business } as const] : []);
   const view = await published(binding, async () => [usesBlocksWorkspace(app) ? blocksSnapshot(snapshot) : snapshot], inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
   if (!view) return fail(404);
+  const purchasableServices = usesBlocksCommerce(app) && view.shop;
 
   if (req.method === "POST") {
     const raw = await req.text();
     if (Buffer.byteLength(raw) > 12000) return fail(413);
     const lines = parseLines(JSON.parse(raw));
     if (!lines) return fail(400);
-    const result = quote(lines, view.products.filter((item) => item.item_type !== "service"));
+    const result = quote(lines, view.products.filter((item) => purchasableServices || item.item_type !== "service"));
     return result.items.every((item) => item.price !== undefined)
       ? reply({ total: result.total }) : fail(409);
   }
 
-  const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory);
+  const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory, purchasableServices);
   let document: StoredPlan = row.document ?? { revision: 0, plan: initial(buyer) };
   let ownerCatalog: StudioData["owner"];
   if (owner) {
@@ -135,7 +136,7 @@ async function handle(req: Request) {
     });
     if (error || !data) return rpcFailure(error?.code);
     const products: Product[] = data.products;
-    const catalog = makeCatalog(view.name, view.profile, products, snapshot.sections ?? [], inventory);
+    const catalog = makeCatalog(view.name, view.profile, products, snapshot.sections ?? [], inventory, purchasableServices);
     ownerCatalog = { business: owner.business, products, catalog };
     if (mutation) {
       const raw = await req.text();

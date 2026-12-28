@@ -20,6 +20,16 @@ export BLOCKS_STAGE3_FIXTURE="$state/fixtures.json"
 export NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:3233
 export TIYIN_BLOCKS_STUDIO_STAGE_3=1 NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_TIYIN_EMAIL_OTP=1
 unset SUPABASE_INTERNAL_URL
+if test "${TIYIN_BLOCKS_STUDIO_STAGE_5:-}" = 1; then
+  export TIYIN_BLOCKS_STUDIO_STAGE_4=1
+  export TIYIN_APPS_DATABASE_URL=postgresql://tiyin_runtime@localhost:55463/blocks_stage3
+  export TIYIN_APPS_LOCAL_SOCKET
+  TIYIN_APPS_LOCAL_SOCKET=$(mktemp -d /tmp/a42-blocksXXXXXXXX)
+  export TIYIN_APPS_ORIGIN=https://localhost:3445 TIYIN_APPS_AUTH=1 TIYIN_APPS_CHECKOUT=1
+  unset TIYIN_APPS_GOOGLE TIYIN_APPS_PAYMENTS TIYIN_APPS_YANDEX
+  openssl req -x509 -nodes -newkey rsa:2048 -days 3 -subj /CN=localhost \
+    -keyout "$runtime/checkout.key" -out "$runtime/checkout.crt" 2>/dev/null
+fi
 
 export JWT_SECRET
 JWT_SECRET=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(40).toString("hex"))')
@@ -35,11 +45,11 @@ JS
 . "$state/local.env"
 LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/initdb" --no-sync -D "$runtime/pg" -U postgres --auth=trust >/dev/null
 start_pg() {
-  LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -l "$runtime/pg.log" -o "-h 127.0.0.1 -p 55463 -k $runtime" -w start >/dev/null
+  LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -l "$runtime/pg.log" -o "-h 127.0.0.1 -p 55463 -k ${TIYIN_APPS_LOCAL_SOCKET:-$runtime}" -w start >/dev/null
 }
 cleanup() {
   if test -n "${next_pid:-}"; then kill "$next_pid" 2>/dev/null || true; fi
-  for pid in "${auth_pid:-}" "${rest_pid:-}" "${mail_pid:-}" "${gateway_pid:-}" "${template_pid:-}"; do
+  for pid in "${auth_pid:-}" "${rest_pid:-}" "${mail_pid:-}" "${gateway_pid:-}" "${template_pid:-}" "${tls_pid:-}"; do
     if test -n "$pid"; then kill "$pid" 2>/dev/null || true; fi
   done
   LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -w stop >/dev/null || true
@@ -70,7 +80,12 @@ export GOTRUE_DB_DRIVER=postgres GOTRUE_DB_DATABASE_URL="postgresql://postgres@1
 export GOTRUE_DB_NAMESPACE=auth GOTRUE_API_HOST=127.0.0.1 GOTRUE_API_PORT=59993
 export GOTRUE_SITE_URL=http://127.0.0.1:3008 GOTRUE_JWT_SECRET="$JWT_SECRET" GOTRUE_JWT_ADMIN_ROLES=service_role
 export GOTRUE_JWT_AUD=authenticated GOTRUE_JWT_DEFAULT_GROUP_NAME=authenticated
-export GOTRUE_EXTERNAL_EMAIL_ENABLED=true GOTRUE_MAILER_AUTOCONFIRM=false GOTRUE_DISABLE_SIGNUP=true
+export GOTRUE_EXTERNAL_EMAIL_ENABLED=true GOTRUE_MAILER_AUTOCONFIRM=false
+if test "${TIYIN_BLOCKS_STUDIO_STAGE_5:-}" = 1; then
+  export GOTRUE_DISABLE_SIGNUP=false
+else
+  export GOTRUE_DISABLE_SIGNUP=true
+fi
 export GOTRUE_SMTP_HOST=127.0.0.1 GOTRUE_SMTP_PORT=1025 GOTRUE_SMTP_MAX_FREQUENCY=1s GOTRUE_SMTP_ADMIN_EMAIL=tiyin@example.test
 export GOTRUE_MAILER_OTP_LENGTH=6 GOTRUE_RATE_LIMIT_EMAIL_SENT=100
 export GOTRUE_MAILER_TEMPLATES_MAGIC_LINK=http://127.0.0.1:3242/otp
@@ -91,6 +106,11 @@ for i in $(seq 1 30); do
   sleep 1
 done
 node tests/support/blocks-stage3-seed.cjs
+if test "${TIYIN_BLOCKS_STUDIO_STAGE_5:-}" = 1; then
+  node tests/support/blocks-stage5-schema.cjs
+  node tests/support/blocks-stage5-https.cjs "$runtime" &
+  tls_pid=$!
+fi
 if test "${TIYIN_BLOCKS_STUDIO_STAGE_4:-}" = 1; then
   export NEXT_PUBLIC_TIYIN_APPS=1
   export TIYIN_BLOCKS_STUDIO_APPS
@@ -101,13 +121,17 @@ start_next() {
   node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3008 > "$state/next.log" 2>&1 & next_pid=$!
 }
 start_next
-echo "Blocks Studio ready at http://127.0.0.1:3008/design-system/blocks-studio/catalog-live"
+if test "${TIYIN_BLOCKS_STUDIO_STAGE_5:-}" = 1; then
+  echo "Blocks Studio checkout ready at $TIYIN_APPS_ORIGIN/business"
+else
+  echo "Blocks Studio ready at http://127.0.0.1:3008/design-system/blocks-studio/catalog-live"
+fi
 while kill -0 "$next_pid" && kill -0 "$auth_pid" && kill -0 "$rest_pid"; do
   if test -f "$state/restart"; then
     rm "$state/restart"
     kill "$next_pid" "$auth_pid" "$rest_pid"
     for pid in "$next_pid" "$auth_pid" "$rest_pid"; do wait "$pid" || true; done
-    LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -o "-h 127.0.0.1 -p 55463 -k $runtime" -m fast -w restart -l "$runtime/pg.log" >/dev/null
+    LD_LIBRARY_PATH="$pg_native/lib" "$pg_native/bin/pg_ctl" -D "$runtime/pg" -o "-h 127.0.0.1 -p 55463 -k ${TIYIN_APPS_LOCAL_SOCKET:-$runtime}" -m fast -w restart -l "$runtime/pg.log" >/dev/null
     start_auth
     start_rest
     start_next
