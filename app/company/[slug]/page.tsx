@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
 import Storefront from "@/app/[slug]/page";
 import PublishedApp from "@/app/apps/[key]/Client";
 import { companyApp } from "@/lib/companyStorefront.server";
@@ -13,9 +12,9 @@ export default async function CompanyPage({ params, searchParams }: {
 
   return (
     <>
-      <div className="ui-app-toolbar ui-company-toolbar">
-        <Link className="ui-app-back" href="/">
-          <ArrowLeft aria-hidden /> В TIYIN
+      <div className="px-3 pt-[var(--ui-top)]">
+        <Link className="inline-flex min-h-11 items-center px-3 text-sm" href="/">
+          ← В TIYIN
         </Link>
       </div>
       {appKey

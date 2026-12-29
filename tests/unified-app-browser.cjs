@@ -38,8 +38,8 @@ const consumer = { account: null, companies: [business], popular: [], items: [pr
       });
       await page.goto(base);
       const appNavigation = page.getByRole("navigation", { name: "TIYIN" });
-      assert.equal(await appNavigation.getAttribute("data-ui-navigation"), "compact");
-      assert.equal(await appNavigation.evaluate(el => getComputedStyle(el).borderRadius), "0px");
+      assert.equal(await appNavigation.getAttribute("data-ui-navigation"), null);
+      assert.equal(await appNavigation.evaluate(el => getComputedStyle(el).borderRadius), "40px");
       await appNavigation.getByRole("button", { name: "Компании" }).click();
       await page.getByRole("searchbox", { name: "Поиск" }).fill("Atelier");
       await page.getByRole("button", { name: /Atelier/ }).filter({ hasText: "Atelier" }).first().click();
@@ -47,9 +47,6 @@ const consumer = { account: null, companies: [business], popular: [], items: [pr
       await page.waitForURL(base + "/company/atelier");
       await page.getByText("Постер", { exact: true }).first().waitFor();
       assert.equal(await appNavigation.count(), 0);
-      const productCard = page.locator(".store-card").first();
-      assert.equal(await productCard.evaluate(el => getComputedStyle(el).borderRadius), "6px");
-      assert.equal(await productCard.locator(".store-open > div").first().evaluate(el => getComputedStyle(el).aspectRatio), "4 / 3");
       await page.getByRole("link", { name: "В TIYIN" }).click();
       await page.waitForURL(base + "/");
       assert.equal(await page.getByRole("searchbox", { name: "Поиск" }).inputValue(), "Atelier");
@@ -95,9 +92,10 @@ const consumer = { account: null, companies: [business], popular: [], items: [pr
       if (!ownsCompany) await page.getByRole("heading", { name: "Новая витрина" }).waitFor();
       else {
         await page.getByRole("button", { name: "Установить приложение" }).waitFor();
-        const add = page.getByRole("button", { name: "Добавить", exact: true }).first();
-        assert.equal(await add.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(32, 33, 36)");
-        assert.equal(await page.getByRole("navigation", { name: "Разделы кабинета" }).getAttribute("data-ui-navigation"), "compact");
+        const dock = page.getByRole("navigation", { name: "Разделы кабинета" });
+        assert.equal(await dock.getAttribute("data-ui-navigation"), null);
+        assert.equal(await dock.evaluate(el => getComputedStyle(el).borderRadius), "40px");
+        assert.notEqual(await dock.locator(".ui-selection").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(32, 33, 36)");
       }
       assert.equal(ownerFilter, "eq." + user.id);
       assert.equal(await page.getByRole("navigation", { name: "TIYIN" }).count(), 0);
