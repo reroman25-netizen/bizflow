@@ -35,7 +35,7 @@ export function BlocksBuyer({ view, apiBase, account, initialProduct }: {
   return <>
     <Storefront connected={{
       plan, catalog: storefront, buyer: storefront,
-      readOnly: true, initialProduct,
+      readOnly: true, initialProduct, publicHref: apiBase,
       commerce: {
         buying: view.shop,
         account,
@@ -44,9 +44,12 @@ export function BlocksBuyer({ view, apiBase, account, initialProduct }: {
         total: basket.cart.total,
         count: basket.cart.count,
         openCart,
+        lines: basket.cart.items,
+        canCheckout: Boolean(view.checkout),
+        busy: basket.busy,
       },
       saveFeedback: basket.error ? <p role="alert">{basket.error}</p> : undefined,
     }} />
-    {cartOpen && <Commerce current="cart" open={(panel) => panel ? openCart() : closeCart()} model={basket} view={view} apiBase={apiBase} demo={false} />}
+    {cartOpen && <Commerce initialCheckout current="cart" open={(panel) => panel ? openCart() : closeCart()} model={basket} view={view} apiBase={apiBase} demo={false} />}
   </>;
 }

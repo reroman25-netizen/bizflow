@@ -14,7 +14,7 @@ function initialPlans(): Plans {
     demos.map((kind) => [
       kind,
       {
-        blocks: demoBlocks(demoCatalog(kind), kind),
+        blocks: demoBlocks(demoCatalog(kind)),
         settings: { ...storeDefaults },
       },
     ]),
@@ -71,7 +71,6 @@ export default function BlocksStudio() {
   }
   return <Storefront key={kind} connected={{
     plan: plans[kind], catalog, buyer: catalog, demo: true,
-    previewCatalog: (blockKind) => demoCatalog(blockKind === "service" ? "beauty" : "fashion"),
     save: (plan) => {
       const next = { ...plans, [kind]: plan };
       setPlans(next);

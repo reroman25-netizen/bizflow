@@ -18,7 +18,7 @@ async function run() {
         create schema if not exists extensions;
         create extension if not exists "uuid-ossp" schema extensions;
         grant usage on schema auth,storage,extensions to authenticated,anon,service_role;
-        alter table public.businesses add column pwa_short_name text,
+        alter table public.businesses add column cover_url text, add column pwa_short_name text,
           add column pwa_enabled boolean default true, add column brand_color text;
       `);
       return;

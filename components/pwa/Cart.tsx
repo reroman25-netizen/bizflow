@@ -191,6 +191,7 @@ export function Commerce({
   open,
   demo,
   apiBase,
+  initialCheckout = false,
 }: {
   model: Model;
   view: View;
@@ -198,11 +199,12 @@ export function Commerce({
   open: (s: string) => void;
   demo: boolean;
   apiBase?: string;
+  initialCheckout?: boolean;
 }) {
   const { cart, update, error, message, busy } = model;
   const p = view.products.find((x) => x.id === current);
   const close = () => open("");
-  const [checkout, begin] = useState(false);
+  const [checkout, begin] = useState(initialCheckout);
   const [last, showLast] = useState("");
   const [payable, setPayable] = useState<null | Record<string, unknown>>(null);
   const [notice, receipt] = useState("");

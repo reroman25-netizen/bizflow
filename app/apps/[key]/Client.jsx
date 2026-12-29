@@ -73,7 +73,7 @@ export default function Client({ appKey, initialProduct }) {
       view={data}
       initialProduct={initialProduct}
       apiBase={root}
-      account={data.account && <Account config={data.account} app={data.scope.app} />}
+      account={data.account && <Account blocksTrigger config={data.account} app={data.scope.app} />}
     />
   ) : data ? (
     <Renderer

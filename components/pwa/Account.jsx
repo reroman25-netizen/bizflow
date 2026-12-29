@@ -7,13 +7,14 @@ import "../storefront/buyer.css";
 import "./account-history.css";
 import "./account.css";
 
-export function Account({ config, app }) {
+export function Account({ config, app, blocksTrigger = false }) {
   const [callback] = useState(() => new URLSearchParams(location.search));
   const [open, show] = useState(callback.has("code") || callback.has("error"));
   return (
     <>
-      <button aria-label="Профиль" onClick={() => show(true)}>
-        <UserRound size={21} />
+      <button className={blocksTrigger ? "cta dark" : undefined}
+        aria-label={blocksTrigger ? undefined : "Профиль"} onClick={() => show(true)}>
+        {blocksTrigger ? "Войти" : <UserRound size={21} />}
       </button>
       {open && (
         <Sheet title="Профиль" close={() => show(false)}>

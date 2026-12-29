@@ -70,10 +70,44 @@ async function run() {
     ]}}});
     assert.equal(invalid.status(),422);
     assert.equal((await view(fixture.privateApp)).status(),404);
-    const saved=await json(await c.request.put(studio,{headers,data:{revision:draft.revision,plan:{...draft.plan,blocks:[
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await button("Сервисы").last().click();
+    await page.getByRole("button", { name: /Мои приложения/ }).click();
+    await button("Открыть Тест финального выпуска").click();
+    await page.getByRole("navigation", { name: "Кабинет приложения" })
+      .getByRole("button", { name: "Витрина", exact: true }).click();
+    await button("Редактировать").click();
+    await button("Добавить блок").first().click();
+    await button("Добавить Лента товаров").click();
+    await page.getByPlaceholder("Без заголовка").fill("Проверка нового блока");
+    await page.getByRole("checkbox", { name: "Донер", exact: true }).check();
+    const save = async () => {
+      const [response] = await Promise.all([
+        page.waitForResponse((r) => r.url().includes("/catalog-live/data") && r.request().method() === "PUT"),
+        button("Сохранить изменения").click(),
+      ]);
+      assert(response.ok(), await response.text());
+    };
+    await save();
+    await page.locator("[data-block-id]").filter({ hasText: "Проверка нового блока" })
+      .getByRole("button", { name: "Редактировать блок", exact: true }).click();
+    await page.getByPlaceholder("Без заголовка").fill("Каталог кафе");
+    await save();
+    await page.reload();
+    const saved = await json(await c.request.get(
+      studio.replace(fixture.privateApp, created.id), { headers },
+    ));
+    assert.equal(saved.plan.blocks.find((block) => block.kind === "product").title, "Каталог кафе");
+    assert.equal(await page.getByText("TIYIN Blocks Studio 1.0", { exact: true }).count(), 0);
+    const activated=await json(await c.request.put(studio,{headers,data:{revision:draft.revision,plan:{...draft.plan,blocks:[
       {...draft.plan.blocks[0],kind:"product",title:"Каталог кафе",ids:[cafe.products[0]]},
     ]}}}));
-    assert.equal(saved.revision,draft.revision+1);
+    assert.equal(activated.revision,draft.revision+1);
+    const publicPage = await c.newPage();
+    await publicPage.goto(origin + path(created.id));
+    await publicPage.getByRole("heading", { name: "Каталог кафе", exact: true }).waitFor();
+    await publicPage.close();
+    console.log("PASS editor adds, changes and saves the block; the separate public page renders it");
     const live=await json(await view(fixture.privateApp));
     assert.deepEqual(live.products.map((p)=>p.id),[cafe.products[0]]);
     assert.equal(live.blocksStudio.plan.blocks[0].title,"Каталог кафе");
@@ -84,7 +118,7 @@ async function run() {
     await page.goto(origin+path(cafe.app));
     await page.getByRole("button",{name:"В корзину: Донер",exact:true}).first().click();
     await page.locator(".cart-bar").click();
-    await page.getByRole("button",{name:"Оформить заказ",exact:true}).click();
+    await page.getByRole("button",{name:/^Оформить ·/}).click();
     await page.locator('[name="name"]').fill("Тест финального выпуска");
     await page.locator('[name="phone"]').fill("+77005551070");
     await page.getByLabel("Получение").selectOption("pickup");

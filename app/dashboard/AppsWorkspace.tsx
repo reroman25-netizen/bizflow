@@ -1081,7 +1081,6 @@ export function AppsWorkspace({
             <BlocksWorkspace
               app={item.id} embedded activeScreen={active && !panel}
               connectBack={active ? m.connectPreviewBack : undefined}
-              openCatalog={() => tool("Общий каталог")}
               publicHref={"/apps/" + item.id}
             />
           </div>;

@@ -4,6 +4,7 @@ import { published, buyerProducts, type Snapshot } from "@/lib/pwa.server";
 import { parseLines, quote } from "@/lib/pwaCart";
 import { createBlock, entries, labels, storeDefaults, type Block, type Kind, type StudioPlan } from "../../model";
 import { makeCatalog } from "../catalog.server";
+import { appsPool } from "@/lib/appsPool.server.cjs";
 import { createHash } from "node:crypto";
 import { blocksSnapshot, initial, projectBuyer } from "../projection.server";
 import { blocksReleaseEnabled, blocksStudioStage, blocksWorkspaceStage, usesBlocksCommerce, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
@@ -19,7 +20,7 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const maxBlocks = 80;
 const kinds = Object.keys(labels) as Kind[];
 type StoredPlan = { plan: StudioPlan; revision: number };
-export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null; released?: boolean; authEnabled?: boolean; retainCatalogScope?: boolean };
+export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null; released?: boolean; authEnabled?: boolean; retainCatalogScope?: boolean; published?: boolean };
 function rpcFailure(code?: string) {
   const statuses: Record<string, number> = {
     "42501": 403, "P0002": 404, "P4090": 409, "P4220": 422, "22023": 400,
@@ -111,6 +112,9 @@ async function handle(req: Request) {
   const row = result.data as StorefrontSnapshot | null;
   if (!row?.snapshot || (release && (!row.released || !row.document))) return fail(404);
   const { business, snapshot } = row;
+  const publishedBinding = !release || (await appsPool().query(
+    "select 1 from tiyin_runtime_api.binding($1) where business=$2", [app, business],
+  )).rows.length > 0;
   if (owner && owner.business.id !== business) return fail(403);
   const binding = { business, app, enabled: true };
   const inventory = (await manifest(admin, business)).flatMap((asset) =>
@@ -132,7 +136,9 @@ async function handle(req: Request) {
       ? reply({ total: result.total }) : fail(409);
   }
 
-  const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory, purchasableServices, release);
+  const { data: brand } = await admin.from("businesses").select("cover_url,tagline")
+    .eq("id", business).eq("is_active", true).maybeSingle();
+  const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory, purchasableServices, release, brand ?? undefined);
   let document: StoredPlan = row.document ?? { revision: 0, plan: initial(buyer) };
   let ownerCatalog: StudioData["owner"];
   if (owner) {
@@ -142,7 +148,7 @@ async function handle(req: Request) {
     });
     if (error || !data) return rpcFailure(error?.code);
     const products: Product[] = data.products;
-    const catalog = makeCatalog(view.name, view.profile, products, snapshot.sections ?? [], inventory, purchasableServices, release);
+    const catalog = makeCatalog(view.name, view.profile, products, snapshot.sections ?? [], inventory, purchasableServices, release, brand ?? undefined);
     ownerCatalog = { business: owner.business, products, catalog };
     if (mutation) {
       const raw = await req.text();
@@ -168,6 +174,7 @@ async function handle(req: Request) {
   const payload = {
     plan: owner ? document.plan : publicPlan,
     revision: document.revision,
+    published: mutation || publishedBinding,
     storefront,
     ...(ownerCatalog ? { owner: ownerCatalog } : {}),
   } satisfies StudioData;

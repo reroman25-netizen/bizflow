@@ -198,8 +198,12 @@ async function handle(req: Request, { params }: Context) {
   if (!v) return unavailable();
   if (file === "view") {
     const products = buyerProducts(v.products);
+    const brand = blocks
+      ? (await getSupabaseAdmin().from("businesses").select("cover_url,tagline")
+        .eq("id", row.business).eq("is_active", true).maybeSingle()).data
+      : undefined;
     const catalog = isolated?.snapshot && blocks
-      ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory, enabled && v.shop, released)
+      ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory, enabled && v.shop, released, brand ?? undefined)
       : null;
     return Response.json({
       ...v,

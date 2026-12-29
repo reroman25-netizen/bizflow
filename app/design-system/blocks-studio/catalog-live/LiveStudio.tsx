@@ -36,5 +36,5 @@ export default function LiveStudio({ app, guest }: { app?: string; guest: boolea
   if (error) return <p role="alert">Не удалось открыть витрины. Обновите страницу.</p>;
   if (!target && (guest || scopes)) return <p>Нет доступных витрин.</p>;
   if (!target) return <p role="status">Загрузка витрин…</p>;
-  return <Workspace key={target} app={target} scopes={scopes ?? []} select={select} guest={guest} />;
+  return <Workspace key={target} app={target} guest={guest} />;
 }

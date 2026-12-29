@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   House,
   LayoutGrid,
@@ -25,8 +20,6 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import "./style.css";
-import { Navigation } from "@/components/ui/Navigation";
 import {
   BlockView,
   ProductCard,
@@ -35,318 +28,642 @@ import {
   Photo,
   type Actions,
 } from "./blocks";
-import { Editor, Library, StoreControls, inertActions } from "./Editors";
 import {
-  canBuy,
   createBlock,
+  entries,
   labels,
-  blockEntries,
   money,
   changeCart,
   lineKey,
   type Block,
+  type Catalog,
+  type Kind,
   type Product,
   type Service,
   type Media,
   type CartLine,
+  type StoreSettings,
   type StudioPlan,
-  type Catalog,
-  type Kind,
 } from "./model";
-
-type Page = "home" | "catalog" | "favorites" | "cart" | "profile" | "media";
-type Screen = {
-  page: Page;
-  query: string;
-  category: string;
-  scope: string[] | null;
-  mode?: "video" | "photo";
+import { demoCatalog } from "./demo";
+import "./style.css";
+const presets: {
+  name: string;
+  description: string;
+  kind: Kind;
+  group: string;
+  override?: Partial<Block>;
+}[] = [
+  {
+    name: "Баннеры",
+    description: "Карусель 21:9",
+    kind: "banner",
+    group: "Медиа",
+  },
+  {
+    name: "Лента товаров",
+    description: "Горизонтальная прокрутка",
+    kind: "product",
+    group: "Продажи",
+  },
+  {
+    name: "Сетка товаров",
+    description: "Два товара в ряд",
+    kind: "product",
+    group: "Продажи",
+    override: { layout: "grid" },
+  },
+  {
+    name: "Категории",
+    description: "Визуальная навигация",
+    kind: "category",
+    group: "Продажи",
+  },
+  {
+    name: "Услуги",
+    description: "Запись и бронирование",
+    kind: "service",
+    group: "Продажи",
+  },
+  {
+    name: "Вертикальные видео",
+    description: "Медиа с товарами",
+    kind: "media",
+    group: "Медиа",
+  },
+  {
+    name: "Фотогалерея",
+    description: "Портфолио и фотографии",
+    kind: "media",
+    group: "Медиа",
+    override: {
+      mode: "photo",
+      ratio: "1:1",
+      layout: "grid",
+      title: "Наши работы",
+    },
+  },
+  {
+    name: "Социальные сети",
+    description: "Ссылки и контакты",
+    kind: "social",
+    group: "Информация",
+  },
+  {
+    name: "Информация",
+    description: "О компании",
+    kind: "info",
+    group: "Информация",
+  },
+];
+const inert: Actions = {
+  openProduct: () => {},
+  openService: () => {},
+  add: () => {},
+  toggleFavorite: () => {},
+  favorites: [],
+  quantity: () => 0,
+  change: () => {},
+  category: () => {},
+  all: () => {},
+  media: () => {},
+  notice: () => {},
+  preview: true,
 };
+function Library({
+  c,
+  settings,
+  close,
+  add,
+}: {
+  c: Catalog;
+  settings: StoreSettings;
+  close: () => void;
+  add: (b: Block) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [group, setGroup] = useState("Все");
+  const previews = useMemo(
+    () =>
+      presets.map((p) => {
+        const source =
+          entries(c, p.kind).length || p.kind === "info"
+            ? c
+            : demoCatalog(p.kind === "service" ? "beauty" : "fashion");
+        return {
+          ...p,
+          source,
+          block: createBlock(
+            p.kind,
+            entries(source, p.kind)
+              .slice(0, 3)
+              .map((x) => x.id),
+            p.override,
+          ),
+        };
+      }),
+    [c],
+  );
+  return (
+    <Sheet close={close} full>
+      <div className="panel">
+        <h2>Добавить блок</h2>
+        <input
+          placeholder="Найти блок"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <div className="pills">
+          {["Все", "Продажи", "Медиа", "Информация"].map((x) => (
+            <button
+              key={x}
+              className={group === x ? "selected" : ""}
+              onClick={() => setGroup(x)}
+            >
+              {x}
+            </button>
+          ))}
+        </div>
+        {previews
+          .filter(
+            (p) =>
+              (group === "Все" || p.group === group) &&
+              p.name.toLowerCase().includes(search.toLowerCase()),
+          )
+          .map((p) => (
+            <div className="library-card" key={p.name}>
+              <div className="preview" inert={true}>
+                <BlockView
+                  b={p.block}
+                  c={p.source}
+                  a={inert}
+                  settings={settings}
+                />
+              </div>
+              <div className="between">
+                <div>
+                  <strong>{p.name}</strong>
+                  <small className="muted">{p.description}</small>
+                </div>
+                <button
+                  className="round dark"
+                  aria-label={"Добавить " + p.name}
+                  onClick={() =>
+                    add(
+                      createBlock(
+                        p.kind,
+                        entries(c, p.kind).map((x) => x.id),
+                        p.override,
+                      ),
+                    )
+                  }
+                >
+                  <Plus />
+                </button>
+              </div>
+            </div>
+          ))}
+      </div>
+    </Sheet>
+  );
+}
+function Editor({
+  b,
+  c,
+  close,
+  save,
+}: {
+  b: Block;
+  c: Catalog;
+  close: () => void;
+  save: (b: Block) => void;
+}) {
+  const [d, setD] = useState(b);
+  const patch = (p: Partial<Block>) => setD((x) => ({ ...x, ...p }));
+  return (
+    <Sheet close={close}>
+      <div className="panel">
+        <h2>{labels[b.kind]}</h2>
+        <label>
+          Название
+          <input
+            value={d.title}
+            onChange={(e) => patch({ title: e.target.value })}
+            placeholder="Без заголовка"
+          />
+        </label>
+        {["product", "service", "media", "category", "social"].includes(
+          b.kind,
+        ) && (
+          <label>
+            Расположение
+            <select
+              value={d.layout}
+              onChange={(e) =>
+                patch({ layout: e.target.value as Block["layout"] })
+              }
+            >
+              <option value="rail">Лента</option>
+              <option value="grid">Сетка</option>
+              <option value="list">Список</option>
+            </select>
+          </label>
+        )}
+        {["product", "service", "media"].includes(b.kind) && (
+          <label>
+            Размер
+            <select
+              value={d.size}
+              onChange={(e) => patch({ size: e.target.value as Block["size"] })}
+            >
+              {["S", "M", "L"].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {["banner", "product", "service", "media"].includes(b.kind) && (
+          <label>
+            Пропорции
+            <select
+              value={d.ratio}
+              onChange={(e) => patch({ ratio: e.target.value })}
+            >
+              {["21:9", "16:9", "4:3", "1:1", "4:5", "9:16"].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label>
+          Скругление
+          <select
+            value={d.radius}
+            onChange={(e) => patch({ radius: Number(e.target.value) })}
+          >
+            {[6, 12, 20].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Расстояние
+          <select
+            value={d.gap}
+            onChange={(e) => patch({ gap: Number(e.target.value) })}
+          >
+            {[4, 8, 12].map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+        {b.kind === "banner" && (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={d.autoplay}
+                onChange={(e) => patch({ autoplay: e.target.checked })}
+              />
+              Автопрокрутка
+            </label>
+            <label>
+              Интервал
+              <select
+                value={d.interval}
+                onChange={(e) => patch({ interval: Number(e.target.value) })}
+              >
+                {[3, 5, 7].map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+          </>
+        )}
+        {(
+          [
+            "showAll",
+            "description",
+            "favorite",
+            "duration",
+            "labels",
+            "play",
+            "linked",
+            "cover",
+            "logo",
+            "address",
+            "hours",
+            "contacts",
+            "visible",
+          ] as const
+        )
+          .filter((k) => d[k] !== undefined)
+          .map((k) => (
+            <label className="check" key={k}>
+              <input
+                type="checkbox"
+                checked={!!d[k]}
+                onChange={(e) => patch({ [k]: e.target.checked })}
+              />
+              {
+                {
+                  showAll: "Кнопка Все",
+                  description: "Описание",
+                  favorite: "Избранное",
+                  duration: "Продолжительность",
+                  labels: "Подписи",
+                  play: "Значок воспроизведения",
+                  linked: "Привязанные предложения",
+                  cover: "Фото",
+                  logo: "Логотип",
+                  address: "Адрес",
+                  hours: "Режим работы",
+                  contacts: "Контакты",
+                  visible: "Видимость",
+                }[k]
+              }
+            </label>
+          ))}
+        {b.kind !== "info" && (
+          <>
+            <h3>Из каталога</h3>
+            {entries(c, b.kind).map((x) => (
+              <label key={x.id} className="check">
+                <input
+                  type="checkbox"
+                  checked={d.ids.includes(x.id)}
+                  onChange={(e) =>
+                    patch({
+                      ids: e.target.checked
+                        ? [...d.ids, x.id]
+                        : d.ids.filter((i) => i !== x.id),
+                    })
+                  }
+                />
+                {x.name}
+              </label>
+            ))}
+          </>
+        )}
+        <button className="cta dark" onClick={() => save(d)}>
+          Сохранить изменения
+        </button>
+      </div>
+    </Sheet>
+  );
+}
 export type StorefrontConnection = {
   plan: StudioPlan;
   catalog: import("./model").Catalog;
   buyer: import("./model").Catalog;
   save?: (plan: StudioPlan) => void;
   saveFeedback?: React.ReactNode;
-  quote?: (cart: CartLine[]) => Promise<number | null>;
   tools?: React.ReactNode;
-  embedded?: boolean;
+  publicHref?: string;
   connectBack?: (handler: (() => boolean) | null) => void;
   demo?: boolean;
-  previewCatalog?: (kind: Kind) => Catalog;
   initialProduct?: string;
   commerce?: {
-    change: (id: string, delta: number, variant?: string, seen?: number) => void;
+    change: (
+      id: string,
+      delta: number,
+      variant?: string,
+      seen?: number,
+    ) => void;
     quantity: (id: string) => number;
     count: number;
     total: number;
     openCart: () => void;
+    lines: {
+      id: string;
+      productId?: string;
+      name?: string;
+      price?: number;
+      quantity: number;
+    }[];
+    canCheckout: boolean;
+    busy: boolean;
     account?: React.ReactNode;
     buying: boolean;
   };
   readOnly?: boolean;
 };
-type Dialog =
-  | { type: "library" | "settings" }
-  | { type: "editor"; block: Block }
-  | { type: "delete"; id: string }
-  | { type: "details"; p: Product; service?: Service; block?: Block }
-  | { type: "media"; media: Media; block?: Block };
-
-const initialScreen: Screen = {
-  page: "home",
-  query: "",
-  category: "",
-  scope: null,
-};
-const navItems = [
-  { id: "home", label: "Главная", icon: <House size={22} /> },
-  { id: "catalog", label: "Каталог", icon: <LayoutGrid size={22} /> },
-  { id: "cart", label: "Корзина", icon: <ShoppingBag size={22} /> },
-  { id: "profile", label: "Профиль", icon: <UserRound size={22} /> },
-] as const;
-
-export default function Storefront({ connected }: { connected: StorefrontConnection }) {
+export default function Storefront({
+  connected,
+}: {
+  connected: StorefrontConnection;
+}) {
+  const { settings, blocks } = connected.plan;
+  const { commerce } = connected;
+  const setBlocks = (update: (value: Block[]) => Block[]) =>
+    connected.save?.({ settings, blocks: update(blocks) });
+  const setSettings = (update: (value: StoreSettings) => StoreSettings) =>
+    connected.save?.({ blocks, settings: update(settings) });
   const [editing, setEditing] = useState(false);
-  const [screen, setScreen] = useState<Screen>(initialScreen);
+  const c = editing ? connected.catalog : connected.buyer;
+  const [page, setPage] = useState("home");
+  const [query, setQuery] = useState("");
+  const [cat, setCat] = useState("");
+  const [scope, setScope] = useState<string[] | null>(null);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [favorites, setFavorites] = useState<string[]>([]);
-  const [dialog, setDialog] = useState<Dialog>();
+  const [detail, setDetail] = useState<{ p: Product; s?: Service } | null>(
+    null,
+  );
+  const [media, setMedia] = useState<Media | null>(null);
+  const [library, setLibrary] = useState(false);
+  const [draft, setDraft] = useState<Block | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
-  const currentScreen = useRef(screen);
-  const screenStack = useRef<{ screen: Screen; top: number }[]>([]);
-  const pendingScroll = useRef<number | null>(null);
-  const { blocks, settings } = connected.plan;
-  const catalog = editing ? connected.catalog : connected.buyer;
-  const { commerce, embedded } = connected;
-  const Viewport = embedded ? "section" : "main";
-  const instance = useRef(crypto.randomUUID());
-  const activeOffer = dialog?.type === "details"
-    ? [...catalog.products, ...catalog.services].find((item) => item.id === dialog.p.id)
-    : undefined;
-  const [checking, setChecking] = useState(false);
-
-  useEffect(() => {
-    if (embedded) return;
-    const oldRestoration = history.scrollRestoration;
-    history.scrollRestoration = "manual";
-    history.replaceState(
-      { ...history.state, blocksInstance: instance.current, blocksStudio: initialScreen, blocksTop: 0 },
-      "",
-    );
-    const restore = (event: PopStateEvent) => {
-      if (event.state?.blocksInstance !== instance.current) return;
-      currentScreen.current = event.state.blocksStudio;
-      pendingScroll.current = event.state.blocksTop ?? 0;
-      setScreen(event.state.blocksStudio);
-      setDialog(undefined);
-      setNotice("");
-    };
-    window.addEventListener("popstate", restore);
-    return () => {
-      history.scrollRestoration = oldRestoration;
-      window.removeEventListener("popstate", restore);
-    };
-  }, [embedded]);
-
-  useEffect(() => {
-    if (pendingScroll.current === null) return;
-    const id = requestAnimationFrame(() => {
-      if (pendingScroll.current === null) return;
-      window.scrollTo(0, pendingScroll.current);
-      pendingScroll.current = null;
-    });
-    return () => cancelAnimationFrame(id);
-  }, [screen]);
-
-  useEffect(() => {
-    const bind = connected.connectBack;
-    if (!bind) return;
-    bind(() => {
-      const last = screenStack.current.pop();
-      if (!last) return false;
-      currentScreen.current = last.screen;
-      pendingScroll.current = last.top;
-      setScreen(last.screen);
-      setDialog(undefined);
-      setNotice("");
-      return true;
-    });
-    return () => bind(null);
-  }, [connected.connectBack]);
-
-  function savePlan(patch: Partial<StudioPlan>) {
-    connected.save?.({ blocks, settings, ...patch });
-  }
-
-  function close() {
-    setDialog(undefined);
-  }
-
-  function navigate(page: Page, patch: Partial<Screen> = {}, replace = false) {
-    const next = { ...initialScreen, page, ...patch };
-    if (embedded && !replace) {
-      if (page === "home") screenStack.current = [];
-      else screenStack.current.push({screen: currentScreen.current, top: scrollY});
-    }
-    if (!embedded && !replace)
-      history.replaceState(
-        {
-          ...history.state,
-          blocksStudio: currentScreen.current,
-          blocksTop: scrollY,
-        },
-        "",
-      );
-    if (!embedded) history[replace ? "replaceState" : "pushState"](
-      { ...history.state, blocksStudio: next, blocksTop: 0 },
-      "",
-    );
-    currentScreen.current = next;
-    if (!replace) pendingScroll.current = 0;
-    setScreen(next);
-    setNotice("");
-    close();
-  }
-
-  function change(id: string, delta: number, variantId?: string) {
-    const product = catalog.products.find((item) => item.id === id) ??
-      catalog.services.find((item) => item.id === id && item.action === "buy");
-    if (!product || (delta > 0 && !canBuy(product, variantId))) return;
-    if (commerce) {
-      if (commerce.buying)
-        commerce.change(id, delta, variantId, product.variants?.find((v) => v.id === variantId)?.price ?? product.price);
+  const change = (id: string, delta: number, v?: string) => {
+    if (!commerce) {
+      setCart((old) => changeCart(old, id, v, delta));
       return;
     }
-    setCart((old) => changeCart(old, id, variantId, delta));
-  }
-
+    if (!commerce.buying) return;
+    const product = [...c.products, ...c.services].find(
+      (item) => item.id === id,
+    );
+    commerce.change(
+      id,
+      delta,
+      v,
+      product?.variants?.find((item) => item.id === v)?.price ?? product?.price,
+    );
+  };
+  useEffect(() => {
+    const offer = [
+      ...connected.buyer.products,
+      ...connected.buyer.services,
+    ].find((item) => item.id === connected.initialProduct);
+    if (offer)
+      setDetail({
+        p: offer,
+        s: "duration" in offer ? (offer as Service) : undefined,
+      });
+  }, [connected.initialProduct]);
+  useEffect(() => {
+    if (!connected.connectBack) return;
+    connected.connectBack(() => {
+      if (draft) setDraft(null);
+      else if (library) setLibrary(false);
+      else if (detail) setDetail(null);
+      else if (media) setMedia(null);
+      else if (page !== "home") setPage("home");
+      else return false;
+      return true;
+    });
+    return () => connected.connectBack?.(null);
+  }, [connected.connectBack, draft, library, detail, media, page]);
+  const navigate = (p: string) => {
+    setPage(p);
+    setScope(null);
+    setCat("");
+    setQuery("");
+    setDetail(null);
+    setNotice("");
+  };
   const actions: Actions = {
-    openProduct: (p, block) => setDialog({ type: "details", p, block }),
-    openService: (service, block) =>
-      setDialog({ type: "details", p: service, service, block }),
-    add: (p, variant, quantity = 1) => change(p.id, quantity, variant?.id),
+    openProduct: (p) => setDetail({ p }),
+    openService: (s) => setDetail({ p: s, s }),
+    add: (p, v, quantity = 1) => change(p.id, quantity, v?.id),
     toggleFavorite: (id) =>
       setFavorites((old) =>
         old.includes(id) ? old.filter((x) => x !== id) : [...old, id],
       ),
     favorites,
-    quantity: (id) => commerce?.quantity(id) ?? cart.find((line) => line.productId === id && !line.variantId)?.quantity ?? 0,
-    change,
-    category: (id) => navigate("catalog", { category: id }),
-    all: (block) =>
-      block.kind === "media"
-        ? navigate("media", { scope: block.ids, mode: block.mode })
-        : navigate("catalog", {
-            scope: block.kind === "category" ? null : block.ids,
-          }),
-    media: (media, block) => setDialog({ type: "media", media, block }),
+    quantity: (id) =>
+      commerce?.quantity(id) ??
+      cart
+        .filter((l) => l.productId === id && !l.variantId)
+        .reduce((n, l) => n + l.quantity, 0),
+    change: (id, d) => change(id, d),
+    category: (id) => {
+      navigate("catalog");
+      setCat(id);
+    },
+    all: (b) => {
+      if (b.kind === "media") {
+        navigate("media");
+        setScope(b.ids);
+      } else {
+        navigate("catalog");
+        if (b.kind !== "category") setScope(b.ids);
+      }
+    },
+    media: (m) => setMedia(m),
     notice: setNotice,
+    preview: !!connected.demo,
+    share: connected.publicHref
+      ? () => void share().catch(() => undefined)
+      : undefined,
   };
-
-  function move(index: number, step: number) {
-    const next = [...blocks];
-    const target = index + step;
-    if (target < 0 || target >= next.length) return;
-    [next[index], next[target]] = [next[target], next[index]];
-    savePlan({ blocks: next });
-  }
-
-  const offers = [...catalog.products, ...catalog.services];
-  const filtered = offers.filter((offer) => {
-    const query = screen.query.trim().toLowerCase();
-    const category = catalog.categories.find(
-      (item) => item.id === offer.categoryId,
-    )?.name;
-    return (
-      (!query ||
-        [offer.name, offer.description, category].some((text) =>
-          text?.toLowerCase().includes(query),
-        )) &&
-      (!screen.category || offer.categoryId === screen.category) &&
-      (!screen.scope || screen.scope.includes(offer.id)) &&
-      (screen.page !== "favorites" || favorites.includes(offer.id))
-    );
-  });
-  const lines = cart.flatMap((line) => {
-    const product = catalog.products.find((item) => item.id === line.productId) ??
-      catalog.services.find((item) => item.id === line.productId && item.action === "buy");
-    if (!product || !canBuy(product, line.variantId)) return [];
-    const variant = product.variants?.find(
-      (item) => item.id === line.variantId,
-    );
-    return [
-      {
-        line,
-        product,
-        variant,
-        amount: (variant?.price ?? product.price) * line.quantity,
-      },
-    ];
-  });
-  const total = lines.reduce((sum, item) => sum + item.amount, 0);
-  const count = lines.reduce((sum, item) => sum + item.line.quantity, 0);
-  const a = editing ? inertActions : actions;
-  const linked = useRef(connected.initialProduct);
-  useEffect(() => {
-    if (!linked.current) return;
-    const target = catalog.products.find((item) => item.id === linked.current);
-    const service = catalog.services.find((item) => item.id === linked.current);
-    if (target || service) {
-      linked.current = undefined;
-      setDialog({ type: "details", p: (target ?? service)!, service });
-    }
-  }, [catalog]);
-  function openCart() {
-    if (commerce) commerce.openCart();
-    else navigate("cart");
-  }
-
+  const a = editing ? { ...inert, notice: setNotice } : actions;
+  const total =
+    commerce?.total ??
+    cart.reduce((sum, l) => {
+      const p = c.products.find((x) => x.id === l.productId);
+      return (
+        sum +
+        (p?.variants?.find((v) => v.id === l.variantId)?.price ??
+          p?.price ??
+          0) *
+          l.quantity
+      );
+    }, 0);
+  const listing = [...c.products, ...c.services].filter(
+    (p) =>
+      (!query || p.name.toLowerCase().includes(query.toLowerCase())) &&
+      (!cat || p.categoryId === cat) &&
+      (!scope || scope.includes(p.id)) &&
+      (page !== "favorites" || favorites.includes(p.id)),
+  );
+  const move = (id: string, d: number) =>
+    setBlocks((old) => {
+      const copy = [...old];
+      const i = copy.findIndex((b) => b.id === id);
+      if (i + d >= 0 && i + d < copy.length)
+        [copy[i], copy[i + d]] = [copy[i + d], copy[i]];
+      return copy;
+    });
+  const count =
+    commerce?.count ?? cart.reduce((sum, line) => sum + line.quantity, 0);
+  const lines =
+    commerce?.lines.map((line) => ({
+      productId: line.productId ?? line.id,
+      variantId: line.productId ? line.id : undefined,
+      quantity: line.quantity,
+      name: line.name,
+      price: line.price,
+      id: line.id,
+    })) ??
+    cart.map((line) => ({
+      ...line,
+      name: undefined,
+      price: undefined,
+      id: line.variantId ?? line.productId,
+    }));
+  const share = async () => {
+    if (!connected.publicHref) return;
+    const url = new URL(connected.publicHref, window.location.origin).href;
+    if (navigator.share) await navigator.share({ url });
+    else await navigator.clipboard.writeText(url);
+  };
   return (
-    <div
-      className="tiyin-blocks"
-      data-embedded={embedded || undefined}
-      data-ui-theme="light"
-      style={{ "--accent": settings.accent } as CSSProperties}
-    >
-      {!connected.readOnly && <aside className="blocks-toolbar">
-        <strong>TIYIN Blocks Studio 1.0</strong>
-        {connected.tools}
-        <button
-          type="button"
-          onClick={() => {
-            navigate("home");
-            setEditing((value) => !value);
-          }}
-        >
-          {editing ? "Вид покупателя" : "Редактировать"}
-        </button>
-        {editing && (
-          <button type="button" onClick={() => setDialog({ type: "settings" })}>
-            Настройки витрины
+    <div className="tiyin-blocks">
+      {!connected.readOnly && (
+        <aside className="studio">
+          {connected.demo && connected.tools}
+          <button
+            onClick={() => {
+              navigate("home");
+              setEditing((x) => !x);
+            }}
+          >
+            {editing ? "Вид покупателя" : "Редактировать"}
           </button>
-        )}
-      </aside>}
+          <label>
+            Меню{" "}
+            <select
+              value={settings.nav}
+              onChange={(e) =>
+                setSettings((s) => ({
+                  ...s,
+                  nav: e.target.value as StoreSettings["nav"],
+                }))
+              }
+            >
+              <option value="floating">Плавающее</option>
+              <option value="fixed">Обычное</option>
+              <option value="none">Без меню</option>
+            </select>
+          </label>
+        </aside>
+      )}
       {connected.saveFeedback}
-      <Viewport
+      <main
         className="phone"
-        data-page={screen.page}
+        data-page={page}
         style={
           {
             background: settings.background,
             "--padding": settings.padding + "px",
             "--spacing": settings.gap + "px",
             "--accent": settings.accent,
-          } as CSSProperties
+          } as React.CSSProperties
         }
       >
-        <header className="app-header" data-header={settings.header}>
-          <span className="logo">{catalog.company.logoImage
-            ? <img src={catalog.company.logoImage} alt="" />
-            : catalog.company.logo}</span>
+        <header className="app-header">
+          <span className="logo">
+            {c.company.logoImage ? (
+              <img src={c.company.logoImage} alt="" />
+            ) : (
+              c.company.logo
+            )}
+          </span>
           <div className="grow">
-            <strong>{catalog.company.name}</strong>
-            <small className="muted">{catalog.company.subtitle}</small>
+            <strong>{c.company.name}</strong>
+            <small className="muted">{c.company.subtitle}</small>
           </div>
           <button
             className="round"
@@ -358,434 +675,382 @@ export default function Storefront({ connected }: { connected: StorefrontConnect
           <button
             className="round"
             aria-label="Поделиться"
-            onClick={() => setNotice("Демонстрационная витрина")}
+            disabled={!connected.publicHref}
+            onClick={() => void share().catch(() => undefined)}
           >
             <Share2 size={20} />
           </button>
         </header>
         <div className="screen">
           {notice && (
-            <div className="notice" role="status">
+            <div className="notice">
               {notice}
-              <button
-                onClick={() => setNotice("")}
-                aria-label="Закрыть сообщение"
-              >
+              <button onClick={() => setNotice("")} aria-label="Закрыть">
                 <X size={16} />
               </button>
             </div>
           )}
           {!editing &&
             settings.search &&
-            ["home", "catalog"].includes(screen.page) && (
+            ["home", "catalog"].includes(page) && (
               <label className="search">
                 <Search size={18} />
                 <input
-                  aria-label="Поиск по каталогу"
-                  value={screen.query}
+                  value={query}
                   placeholder="Поиск по каталогу"
-                  onChange={(e) =>
-                    navigate(
-                      "catalog",
-                      { query: e.target.value },
-                      screen.page === "catalog",
-                    )
-                  }
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage("catalog");
+                    setCat("");
+                    setScope(null);
+                  }}
                 />
               </label>
             )}
-          {screen.page === "home" && (
+          {page === "home" ? (
             <>
-              {blocks.map(
-                (block, index) =>
-                  (editing || block.visible) && (
-                    <div
-                      key={block.id}
-                      className={!block.visible ? "hidden-block" : undefined}
-                      data-block-id={block.id}
-                    >
-                      {editing && (
-                        <div
-                          className="toolbar"
-                          aria-label={"Управление блоком " + labels[block.kind]}
+              {blocks
+                .filter((b) => editing || b.visible)
+                .map((b) => (
+                  <div
+                    key={b.id}
+                    data-block-id={b.id}
+                    className={!b.visible ? "hidden-block" : ""}
+                  >
+                    {editing && (
+                      <div className="toolbar">
+                        <small>
+                          {labels[b.kind]}
+                          {!b.visible ? " · скрыт" : ""}
+                        </small>
+                        <button
+                          aria-label="Вверх"
+                          onClick={() => move(b.id, -1)}
                         >
-                          <small>
-                            {block.title || labels[block.kind]}
-                            {!block.visible ? " · скрыт" : ""}
-                          </small>
-                          <button
-                            aria-label="Вверх"
-                            disabled={index === 0}
-                            onClick={() => move(index, -1)}
-                          >
-                            <ArrowUp size={16} />
-                          </button>
-                          <button
-                            aria-label="Вниз"
-                            disabled={index === blocks.length - 1}
-                            onClick={() => move(index, 1)}
-                          >
-                            <ArrowDown size={16} />
-                          </button>
-                          <button
-                            aria-label="Редактировать блок"
-                            onClick={() => setDialog({ type: "editor", block })}
-                          >
-                            <Pencil size={16} />
-                          </button>
-                          <button
-                            aria-label="Дублировать"
-                            onClick={() =>
-                              savePlan({
-                                blocks: [
-                                  ...blocks,
-                                  {
-                                    ...block,
-                                    id: crypto.randomUUID(),
-                                    ids: [...block.ids],
-                                  },
-                                ],
-                              })
-                            }
-                          >
-                            <Copy size={16} />
-                          </button>
-                          <button
-                            aria-label={block.visible ? "Скрыть" : "Показать"}
-                            onClick={() =>
-                              savePlan({
-                                blocks: blocks.map((x) =>
-                                  x.id === block.id
-                                    ? { ...x, visible: !x.visible }
-                                    : x,
-                                ),
-                              })
-                            }
-                          >
-                            {block.visible ? (
-                              <EyeOff size={16} />
-                            ) : (
-                              <Eye size={16} />
-                            )}
-                          </button>
-                          <button
-                            aria-label="Удалить блок"
-                            onClick={() =>
-                              setDialog({ type: "delete", id: block.id })
-                            }
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      )}
-                      <div inert={editing || undefined}>
-                        <BlockView
-                          b={block}
-                          c={catalog}
-                          a={a}
-                          settings={settings}
-                        />
+                          <ArrowUp size={16} />
+                        </button>
+                        <button aria-label="Вниз" onClick={() => move(b.id, 1)}>
+                          <ArrowDown size={16} />
+                        </button>
+                        <button
+                          aria-label="Редактировать"
+                          onClick={() => setDraft({ ...b, ids: [...b.ids] })}
+                        >
+                          <Pencil size={16} />
+                        </button>
+                        <button
+                          aria-label="Дублировать"
+                          onClick={() =>
+                            setBlocks((old) => [
+                              ...old,
+                              {
+                                ...b,
+                                id: crypto.randomUUID(),
+                                ids: [...b.ids],
+                              },
+                            ])
+                          }
+                        >
+                          <Copy size={16} />
+                        </button>
+                        <button
+                          aria-label="Видимость"
+                          onClick={() =>
+                            setBlocks((old) =>
+                              old.map((x) =>
+                                x.id === b.id
+                                  ? { ...x, visible: !x.visible }
+                                  : x,
+                              ),
+                            )
+                          }
+                        >
+                          {b.visible ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                        <button
+                          aria-label="Удалить"
+                          onClick={() => setDeleting(b.id)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
-                    </div>
-                  ),
-              )}
+                    )}
+                    <BlockView b={b} c={c} a={a} settings={settings} />
+                  </div>
+                ))}
               {editing && (
-                <button
-                  className="add-block"
-                  onClick={() => setDialog({ type: "library" })}
-                >
-                  <Plus />
-                  Добавить блок
+                <button className="add-block" onClick={() => setLibrary(true)}>
+                  <Plus /> Добавить блок
                 </button>
               )}
             </>
-          )}
-          {(screen.page === "catalog" || screen.page === "favorites") && (
+          ) : page === "catalog" || page === "favorites" ? (
             <>
-              <h2>{screen.page === "favorites" ? "Избранное" : "Каталог"}</h2>
-              {screen.page === "catalog" && (
+              <h2>{page === "favorites" ? "Избранное" : "Каталог"}</h2>
+              {page === "catalog" && (
                 <div className="pills">
                   <button
-                    className={
-                      !screen.category && !screen.scope ? "selected" : ""
-                    }
-                    onClick={() =>
-                      navigate("catalog", { query: screen.query }, true)
-                    }
+                    className={!cat ? "selected" : ""}
+                    onClick={() => {
+                      setCat("");
+                      setScope(null);
+                    }}
                   >
                     Все
                   </button>
-                  {catalog.categories.map((category) => (
+                  {c.categories.map((x) => (
                     <button
-                      key={category.id}
-                      className={
-                        screen.category === category.id ? "selected" : ""
-                      }
-                      aria-pressed={screen.category === category.id}
-                      onClick={() =>
-                        navigate(
-                          "catalog",
-                          { category: category.id, query: screen.query },
-                          true,
-                        )
-                      }
+                      key={x.id}
+                      className={cat === x.id ? "selected" : ""}
+                      onClick={() => {
+                        setCat(x.id);
+                        setScope(null);
+                      }}
                     >
-                      {category.name}
+                      {x.name}
                     </button>
                   ))}
                 </div>
               )}
               <div className="collection grid size-M">
-                {filtered.map((p) => {
-                  const service = "duration" in p ? (p as Service) : undefined;
-                  return (
-                    <ProductCard
-                      key={p.id}
-                      p={p}
-                      b={createBlock(service ? "service" : "product", [], {
-                        id: p.id,
-                        layout: "grid",
-                      })}
-                      a={actions}
-                      settings={settings}
-                      service={service}
-                    />
-                  );
-                })}
+                {listing.map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    p={p}
+                    b={createBlock(
+                      "duration" in p ? "service" : "product",
+                      [],
+                      { layout: "grid" },
+                    )}
+                    a={actions}
+                    settings={settings}
+                    service={"duration" in p ? (p as Service) : undefined}
+                  />
+                ))}
               </div>
-              {!filtered.length && <p className="muted">Ничего не найдено</p>}
+              {!listing.length && <p className="muted">Ничего не найдено</p>}
             </>
-          )}
-          {screen.page === "media" && (
+          ) : page === "media" ? (
             <>
               <h2>Медиа</h2>
               <BlockView
-                b={createBlock(
-                  "media",
-                  screen.scope ??
-                    blockEntries(catalog, "media", screen.mode).map(
-                      (m) => m.id,
-                    ),
-                  {
-                    id: "media-list",
-                    layout: "grid",
-                    showAll: false,
-                    title: "",
-                    mode: screen.mode ?? "photo",
-                  },
-                )}
-                c={catalog}
+                b={createBlock("media", scope ?? c.media.map((m) => m.id), {
+                  layout: "grid",
+                  showAll: false,
+                  title: "",
+                })}
+                c={c}
                 a={actions}
                 settings={settings}
               />
             </>
-          )}
-          {screen.page === "cart" && (
+          ) : page === "cart" ? (
             <>
               <h2>Корзина</h2>
               {!lines.length && <p className="muted">Корзина пока пуста</p>}
-              {lines.map(({ line, product, variant, amount }) => (
-                <div
-                  className="cart-line"
-                  key={lineKey(line.productId, line.variantId)}
-                >
-                  <div className="between">
-                    <div>
-                      <strong>{product.name}</strong>
-                      <small className="muted">{variant?.label}</small>
+              {lines.map((l) => {
+                const p = [...c.products, ...c.services].find(
+                  (x) => x.id === l.productId,
+                );
+                const v = p?.variants?.find((x) => x.id === l.variantId);
+                const price = commerce ? l.price : (v?.price ?? p?.price);
+                return (
+                  <div
+                    className="cart-line"
+                    key={lineKey(l.productId, l.variantId)}
+                  >
+                    <div className="between">
+                      <div>
+                        <strong>
+                          {p?.name ?? l.name ?? "Позиция недоступна"}
+                        </strong>
+                        <small className="muted">{v?.label}</small>
+                      </div>
+                      <strong>
+                        {price === undefined ? null : money(price * l.quantity)}
+                      </strong>
                     </div>
-                    <strong>{money(amount)}</strong>
+                    <div className="stepper">
+                      <button
+                        onClick={() => change(l.productId, -1, l.variantId)}
+                        aria-label="Уменьшить"
+                      >
+                        <Minus />
+                      </button>
+                      {l.quantity}
+                      <button
+                        onClick={() => change(l.productId, 1, l.variantId)}
+                        aria-label="Увеличить"
+                      >
+                        <Plus />
+                      </button>
+                    </div>
                   </div>
-                  <div className="stepper">
-                    <button
-                      onClick={() => change(product.id, -1, variant?.id)}
-                      aria-label="Уменьшить"
-                    >
-                      <Minus />
-                    </button>
-                    {line.quantity}
-                    <button
-                      onClick={() => change(product.id, 1, variant?.id)}
-                      aria-label="Увеличить"
-                    >
-                      <Plus />
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {!!lines.length && (
+                );
+              })}
+              {lines.length > 0 && (
                 <button
                   className="cta"
-                  disabled={checking}
-                  onClick={async () => {
-                    if (!connected.quote) {
-                      setNotice("В демо оформление заказа и оплата недоступны.");
-                      return;
-                    }
-                    setChecking(true);
-                    try {
-                      const amount = await connected.quote(lines.map(({ line }) => line));
-                      setNotice(amount === null
-                        ? "Корзина изменилась. Проверьте доступность позиций."
-                        : "Проверенная сумма · " + money(amount));
-                    } catch {
-                      setNotice("Не удалось проверить корзину.");
-                    } finally {
-                      setChecking(false);
-                    }
-                  }}
+                  disabled={
+                    !!commerce &&
+                    (!commerce.canCheckout ||
+                      commerce.busy ||
+                      lines.some((line) => line.price === undefined))
+                  }
+                  onClick={() =>
+                    commerce
+                      ? commerce.openCart()
+                      : setNotice("Демо-заказ · оплата не производится")
+                  }
                 >
-                  {connected.quote ? "Проверить корзину" : "Оформить"} · {money(total)}
+                  Оформить · {money(total)}
                 </button>
               )}
             </>
-          )}
-          {screen.page === "profile" && (
+          ) : (
             <>
               <h2>Профиль</h2>
               <div className="info">
                 <UserRound />
-                {commerce?.account ?? <p>Вход и история заказов недоступны.</p>}
-                <button
-                  className="cta dark"
-                  onClick={() => navigate("favorites")}
-                >
-                  Избранное
-                </button>
+                <p>Войдите, чтобы видеть заказы и бонусы.</p>
+                {commerce?.account ?? (
+                  <button className="cta dark" disabled>
+                    Войти
+                  </button>
+                )}
+                <button onClick={() => navigate("favorites")}>Избранное</button>
               </div>
             </>
           )}
         </div>
-        {!editing && (commerce?.count ?? count) > 0 && screen.page !== "cart" && (
-          <button className="cta cart-bar" onClick={openCart}>
-            Корзина · {commerce?.count ?? count}
-            <span>{money(commerce?.total ?? total)}</span>
+        {!editing && count > 0 && page !== "cart" && (
+          <button className="cta cart-bar" onClick={() => navigate("cart")}>
+            Корзина · {count} <span>{money(total)}</span>
           </button>
         )}
-        {!editing && settings.nav !== "none" && (
-          <Navigation
-            className={
-              "blocks-nav " +
-              settings.nav +
-              (settings.navLabels ? "" : " without-labels")
-            }
-            items={navItems}
-            current={screen.page as (typeof navItems)[number]["id"]}
-            label="Меню витрины"
-            variant={settings.nav === "floating" ? "capsule" : "standard"}
-            onSelect={(page) => page === "cart" ? openCart() : navigate(page)}
-          />
+        {settings.nav !== "none" && !editing && (
+          <nav className={settings.nav} aria-label="Меню витрины">
+            {[
+              { id: "home", n: "Главная", I: House },
+              { id: "catalog", n: "Каталог", I: LayoutGrid },
+              { id: "cart", n: "Корзина", I: ShoppingBag },
+              { id: "profile", n: "Профиль", I: UserRound },
+            ].map(({ id, n, I }) => (
+              <button
+                key={id}
+                className={page === id ? "active" : ""}
+                aria-label={n}
+                aria-current={page === id ? "page" : undefined}
+                onClick={() => navigate(id)}
+              >
+                <I size={22} />
+                {settings.navLabels && <small>{n}</small>}
+              </button>
+            ))}
+          </nav>
         )}
-      </Viewport>
-      {dialog?.type === "library" && (
+        {editing && (
+          <button
+            className="cta dark cart-bar"
+            onClick={() => setLibrary(true)}
+          >
+            <Plus size={18} /> Добавить блок
+          </button>
+        )}
+      </main>
+      {library && (
         <Library
-          catalog={catalog}
+          c={c}
           settings={settings}
-          previewCatalog={connected.previewCatalog}
-          close={close}
-          add={(block) => {
-            if (connected.demo) savePlan({ blocks: [...blocks, block] });
-            setDialog({ type: "editor", block: connected.demo ? block : { ...block, ids: [] } });
+          close={() => setLibrary(false)}
+          add={(b) => {
+            setLibrary(false);
+            setDraft(b);
           }}
         />
       )}
-      {dialog?.type === "editor" && (
+      {draft && (
         <Editor
-          key={dialog.block.id}
-          block={dialog.block}
-          catalog={catalog}
-          close={close}
-          save={(block) => {
-            savePlan({
-              blocks: blocks.some((item) => item.id === block.id)
-                ? blocks.map((item) => item.id === block.id ? block : item)
-                : [...blocks, block],
-            });
-            close();
+          key={draft.id}
+          b={draft}
+          c={c}
+          close={() => setDraft(null)}
+          save={(b) => {
+            setBlocks((old) =>
+              old.some((x) => x.id === b.id)
+                ? old.map((x) => (x.id === b.id ? b : x))
+                : [...old, b],
+            );
+            setDraft(null);
           }}
         />
       )}
-      {dialog?.type === "settings" && (
-        <StoreControls
-          settings={settings}
-          close={close}
-          save={(settings) => {
-            savePlan({ settings });
-            close();
-          }}
-        />
-      )}
-      {dialog?.type === "delete" && (
-        <Sheet title="Удалить блок?" close={close} confirmation>
+      {deleting && (
+        <Sheet close={() => setDeleting(null)}>
           <div className="panel">
             <h2>Удалить блок?</h2>
             <p>Данные каталога останутся.</p>
             <button
               className="cta"
               onClick={() => {
-                savePlan({
-                  blocks: blocks.filter((block) => block.id !== dialog.id),
-                });
-                close();
+                setBlocks((old) => old.filter((x) => x.id !== deleting));
+                setDeleting(null);
               }}
             >
               Удалить
             </button>
-            <button onClick={close}>Отмена</button>
+            <button onClick={() => setDeleting(null)}>Отмена</button>
           </div>
         </Sheet>
       )}
-      {dialog?.type === "details" && activeOffer && (
+      {detail && (
         <ProductDetails
-          key={dialog.p.id}
-          p={activeOffer}
-          service={"duration" in activeOffer ? activeOffer as Service : undefined}
-          block={dialog.block}
-          companyName={catalog.company.name}
+          key={detail.p.id}
+          p={detail.p}
+          service={detail.s}
+          companyName={c.company.name}
           a={actions}
           settings={settings}
-          close={close}
+          close={() => setDetail(null)}
         />
       )}
-      {dialog?.type === "media" && (
-        <Sheet title={dialog.media.name} close={close}>
+      {media && !detail && (
+        <Sheet close={() => setMedia(null)}>
           <div className="panel">
-            <h2>{dialog.media.name}</h2>
-            {dialog.media.video && dialog.block?.mode !== "photo" ? (
+            <h2>{media.name}</h2>
+            {media.video ? (
               <video
                 controls
                 playsInline
-                preload="metadata"
-                poster={dialog.media.image}
-                src={dialog.media.video}
+                poster={media.image}
+                src={media.video}
               />
             ) : (
-              <Photo
-                src={dialog.media.image}
-                aspect={dialog.block?.ratio ?? "9:16"}
-              />
+              <>
+                <Photo src={media.image} aspect="9:16" />
+              </>
             )}
-            {dialog.block?.linked !== false &&
-              offers
-                .filter((item) =>
-                  [
-                    ...(dialog.media.productIds ?? []),
-                    ...(dialog.media.serviceIds ?? []),
-                  ].includes(item.id),
-                )
-                .map((item) => (
-                  <button
-                    key={item.id}
-                    className="cta"
-                    onClick={() =>
-                      "duration" in item
-                        ? actions.openService(item as Service)
-                        : actions.openProduct(item)
-                    }
-                  >
-                    {item.name} · {money(item.price)}
-                  </button>
-                ))}
+            {[...c.products, ...c.services]
+              .filter((p) =>
+                [
+                  ...(media.productIds ?? []),
+                  ...(media.serviceIds ?? []),
+                ].includes(p.id),
+              )
+              .map((p) => (
+                <button
+                  key={p.id}
+                  className="cta"
+                  onClick={() => {
+                    setMedia(null);
+                    "duration" in p
+                      ? actions.openService(p as Service)
+                      : actions.openProduct(p);
+                  }}
+                >
+                  {p.name} · {money(p.price)}
+                </button>
+              ))}
           </div>
         </Sheet>
       )}

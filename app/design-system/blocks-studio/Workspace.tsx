@@ -1,15 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { CatalogV2 } from "@/app/dashboard/CatalogV2";
 import { getSupabaseClient } from "@/lib/supabaseClient";
-import type { Product } from "@/lib/types";
 import Storefront from "./Storefront";
 import { captureStorefrontAnchor, restoreStorefrontAnchor } from "./scrollAnchor";
-import type { CartLine, StudioPlan } from "./model";
+import type { StudioPlan } from "./model";
 import type { StudioData } from "./catalog-live/model";
 
-type Scope = { app: string; name: string };
 const path = "/design-system/blocks-studio/catalog-live";
 export const endpoint = path + "/data";
 
@@ -24,20 +21,15 @@ export async function accessToken() {
   return data.session.access_token;
 }
 
-export function Workspace({ app, scopes = [], select, guest = false, embedded, activeScreen = true, openCatalog, publicHref, connectBack }: {
+export function Workspace({ app, guest = false, embedded, activeScreen = true, publicHref, connectBack }: {
   app: string;
-  scopes?: Scope[];
-  select?: (app: string) => void;
   guest?: boolean;
   embedded?: boolean;
   activeScreen?: boolean;
-  openCatalog?: () => void;
   publicHref?: string;
   connectBack?: (handler: (() => boolean) | null) => void;
 }) {
   const [data, setData] = useState<StudioData>();
-  const [products, setProducts] = useState<Product[]>([]);
-  const [catalogOpen, setCatalogOpen] = useState(false);
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState<number>();
   const [saving, setSaving] = useState(false);
@@ -47,7 +39,6 @@ export function Workspace({ app, scopes = [], select, guest = false, embedded, a
   const writing = useRef(false);
   const generation = useRef(0);
   const etag = useRef("");
-  const scroll = useRef(0);
   const status = useRef<number>(undefined);
   const storefront = useRef<HTMLDivElement>(null);
   const scrollAnchor = useRef<{ id: string; top: number }>(undefined);
@@ -81,7 +72,6 @@ export function Workspace({ app, scopes = [], select, guest = false, embedded, a
     revision.current = next.revision;
     active.current = next;
     setData(next);
-    if (next.owner) setProducts(next.owner.products);
   }, [guest, request]);
 
   useLayoutEffect(() => {
@@ -167,48 +157,17 @@ export function Workspace({ app, scopes = [], select, guest = false, embedded, a
     if (!status.current) void flush();
   }
 
-  function closeCatalog() {
-    void refresh().catch(() => setError("Не удалось обновить каталог."));
-    setCatalogOpen(false);
-    requestAnimationFrame(() => window.scrollTo(0, scroll.current));
-  }
-
-  async function confirmCart(cart: CartLine[]) {
-    const lines = cart.map((line) => ({ id: line.variantId ?? line.productId, quantity: line.quantity }));
-    try {
-      return (await request("POST", lines)).total as number;
-    } catch (error) {
-      if (error instanceof RequestError && error.status === 409) return null;
-      throw error;
-    }
-  }
-
   if (!data) return <p role={error ? "alert" : "status"}>{error || "Загрузка витрины…"}</p>;
   const owner = data.owner;
   return <>
     {error && <p role="alert">{error}</p>}
-    {catalogOpen && owner && (
-      <div className="tiyin-blocks" data-ui-theme="light">
-        <aside className="blocks-toolbar">
-          <button type="button" onClick={closeCatalog}>Вернуться в Studio</button>
-        </aside>
-        <main className="phone">
-          <CatalogV2 library={{ business: owner.business, products, onProductsChange: setProducts }}
-            apps={closeCatalog} preview={false}
-            onChange={() => { void refresh().catch(() => undefined); }}
-          />
-        </main>
-      </div>
-    )}
-    <div ref={storefront} hidden={catalogOpen}>
+    <div ref={storefront}>
       <Storefront connected={{
         plan: data.plan,
         catalog: owner?.catalog ?? data.storefront,
         buyer: data.storefront,
         save,
-        quote: confirmCart,
         readOnly: guest,
-        embedded,
         connectBack,
         saveFeedback: saveError ? (
           <div className="studio-save" role="alert">
@@ -221,22 +180,7 @@ export function Workspace({ app, scopes = [], select, guest = false, embedded, a
             }}>{saveError === 409 ? "Сохранить мою версию" : "Повторить сохранение"}</button>
           </div>
         ) : saving ? <div className="studio-save" role="status">Сохранение…</div> : null,
-        tools: <>
-          {select && <select aria-label="Витрина" value={app} onChange={(event) => {
-            if (pending.current && !window.confirm("Перейти к другой витрине без сохранения этих правок?")) return;
-            select(event.target.value);
-          }}>
-            {scopes.map((item) => <option key={item.app} value={item.app}>{item.name}</option>)}
-          </select>}
-          <button type="button" onClick={() => {
-            if (openCatalog) { openCatalog(); return; }
-            scroll.current = window.scrollY;
-            void refresh().catch(() => undefined);
-            setCatalogOpen(true);
-            window.scrollTo(0, 0);
-          }}>Каталог 2.0</button>
-          <a href={publicHref ?? path + "?buyer=1&app=" + app}>Публичная витрина</a>
-        </>,
+        publicHref: data.published ? publicHref ?? "/apps/" + app : undefined,
       }} />
     </div>
   </>;
