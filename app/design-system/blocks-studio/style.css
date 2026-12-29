@@ -3,6 +3,7 @@
   color: #202124;
   background: #edeef0;
   font-size: 14px;
+  font-variant-numeric: normal;
   line-height: normal;
   -webkit-font-smoothing: auto;
 }
