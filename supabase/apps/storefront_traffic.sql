@@ -1,5 +1,5 @@
 begin;
-set local role postgres;
+-- Keep the SQL Editor session role: it owns both existing tracking tables.
 set local lock_timeout='3s';
 
 -- Null keeps the original business storefront and its historical attribution.
