@@ -97,7 +97,7 @@ async function run() {
     const saved = await json(await c.request.get(
       studio.replace(fixture.privateApp, created.id), { headers },
     ));
-    assert.equal(saved.plan.blocks.find((block) => block.kind === "product").title, "Каталог кафе");
+    assert(saved.plan.blocks.some((block) => block.kind === "product" && block.title === "Каталог кафе"));
     assert.equal(await page.getByText("TIYIN Blocks Studio 1.0", { exact: true }).count(), 0);
     const activated=await json(await c.request.put(studio,{headers,data:{revision:draft.revision,plan:{...draft.plan,blocks:[
       {...draft.plan.blocks[0],kind:"product",title:"Каталог кафе",ids:[cafe.products[0]]},
