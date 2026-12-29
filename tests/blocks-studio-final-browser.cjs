@@ -33,6 +33,15 @@ async function run() {
     has_function_privilege('service_role','public.tiyin_blocks_rollback_all()','execute') as service_rollback`),
   [{ public_activate: false, service_rollback: false }]);
 
+  // Pre-existing storefronts can still use the older card background field.
+  const [old] = await q(`update tiyin_apps.apps a
+    set settings=jsonb_set(settings,'{blocksStudio,plan,blocks}',(
+      select jsonb_agg(case when item->>'kind'='product' then item||'{"cardSurface":"white"}'::jsonb
+        else item end order by position)
+      from jsonb_array_elements(a.settings->'blocksStudio'->'plan'->'blocks') with ordinality as plans(item,position)
+    )) where id=$1 returning settings->'blocksStudio'->'plan'->'blocks' as blocks`, [cafe.app]);
+  assert(old.blocks.some((block) => block.cardSurface === "white"));
+
   const b = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
   try {
     const c = await b.newContext({ignoreHTTPSErrors: true, viewport: {width: 390, height: 844}});
@@ -87,6 +96,15 @@ async function run() {
     const legacyRows = () => q("select * from tiyin_apps.placements where product_id=$1", [card.id]);
     assert.deepEqual(await legacyRows(), []);
     assert(!(await json(await view(cafe.app))).products.some((p) => p.id === card.id));
+    await catalog.getByRole("button", { name: /Слайды/ }).click();
+    await catalog.getByRole("button", { name: /Создать/ }).click();
+    const upload = page.waitForResponse((r) => r.url().endsWith("/api/dashboard/slide-media") && r.request().method() === "POST");
+    await catalog.locator('input[type="file"]').first().setInputFiles("public/blocks-studio/doner.mp4");
+    assert((await upload).ok());
+    await catalog.locator("video").first().waitFor();
+    await catalog.getByLabel("Название", { exact: true }).fill("Видео для баннера");
+    await catalog.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await catalog.getByRole("button", { name: "Видео для баннера", exact: true }).waitFor();
     await page.keyboard.press("Escape");
     await catalog.waitFor({state: "hidden"});
     await page.getByRole("navigation", { name: "Кабинет приложения" })
@@ -114,6 +132,18 @@ async function run() {
       .getByRole("button", { name: "Редактировать", exact: true }).click();
     await page.getByPlaceholder("Без заголовка").fill("Каталог кафе");
     await save();
+    await button("Добавить блок").first().click();
+    await button("Добавить Баннеры").click();
+    await page.getByPlaceholder("Без заголовка").fill("Видеобаннер");
+    await button("Добавить из каталога").click();
+    await page.getByRole("searchbox", { name: "Поиск в каталоге" }).fill("Видео для баннера");
+    await button("Видео для баннера").click();
+    await button("Подтвердить выбор").click();
+    await save();
+    const banner = (target) => target.locator('section[data-kind="banner"]').filter({
+      has: target.getByRole("heading", { name: "Видеобаннер", exact: true }),
+    });
+    await banner(page).locator("video").waitFor();
     await page.reload();
     const saved = await json(await c.request.get(
       studio.replace(fixture.privateApp, cafe.app), { headers },
@@ -133,6 +163,17 @@ async function run() {
     await publicPage.getByText("Новый продукт из каталога", { exact: true }).first().waitFor();
     assert((await json(await view(cafe.app))).products.some((p) => p.id === card.id));
     assert.deepEqual(await legacyRows(), []);
+    const publicVideo = banner(publicPage).locator("video");
+    await publicVideo.scrollIntoViewIfNeeded();
+    const videoRatio = await publicVideo.evaluate((video) => video.offsetWidth / video.offsetHeight);
+    assert(Math.abs(videoRatio - 21 / 9) < 0.03);
+    await publicPage.waitForFunction(() => {
+      const video = document.querySelector('[data-kind="banner"] button[aria-label="Воспроизвести: Видео для баннера"] video');
+      return video?.currentTime > 0 && !video.paused && video.muted && video.playsInline;
+    });
+    await banner(publicPage).getByRole("button", { name: "Воспроизвести: Видео для баннера" }).click();
+    await publicPage.getByRole("dialog").locator("video[controls]").waitFor();
+    console.log("PASS uploaded video saves alongside legacy card settings and plays inline on the public storefront");
     await publicPage.close();
     console.log("PASS editor adds, changes and saves the block; the separate public page renders it");
     const live=await json(await view(fixture.privateApp));

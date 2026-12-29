@@ -194,11 +194,20 @@
 .tiyin-blocks .photo {
   background: #f1f1f3;
   overflow: hidden;
+  position: relative;
   border-radius: var(--radius, 12px);
   display: grid;
   place-items: center;
   width: 100%;
   color: #85858d;
+}
+.tiyin-blocks .photo > video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .tiyin-blocks .image-button {
   display: block;

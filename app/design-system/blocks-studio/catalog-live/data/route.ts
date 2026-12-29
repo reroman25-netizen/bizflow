@@ -42,7 +42,8 @@ const choices: Record<string, string[]> = {
   header: ["compact", "center"],
 };
 const editable = new Map(Object.entries(Object.assign(
-  { mode: "", labels: false },
+  // Older storefront documents still store their card background separately.
+  { mode: "", labels: false, cardSurface: "white" },
   ...kinds.map((kind) => createBlock(kind, [], { id: "" })),
 )));
 function validValue(key: string, value: unknown, example: unknown) {

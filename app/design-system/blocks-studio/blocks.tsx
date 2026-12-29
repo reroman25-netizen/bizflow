@@ -24,6 +24,7 @@ import {
   LayoutGrid,
   X,
 } from "lucide-react";
+import { SlideVideo } from "@/components/storefront/Controls";
 import {
   type Block,
   type Catalog,
@@ -53,16 +54,21 @@ export type Actions = {
 const ratio = (r: string) => r.replace(":", " / ");
 export function Photo({
   src,
+  video,
+  autoplay = false,
   aspect = "1:1",
   alt = "",
 }: {
   src?: string;
+  video?: string;
+  autoplay?: boolean;
   aspect?: string;
   alt?: string;
 }) {
   return (
     <div className="photo" style={{ aspectRatio: ratio(aspect) }}>
-      {src ? <img src={src} alt={alt} loading="lazy" /> : <span>Нет фото</span>}
+      {video ? <SlideVideo key={video} src={video} paused={!autoplay} />
+        : src ? <img src={src} alt={alt} loading="lazy" /> : <span>Нет фото</span>}
     </div>
   );
 }
@@ -359,8 +365,9 @@ function Banner({ b, media, a }: { b: Block; media: Media[]; a: Actions }) {
       onPointerEnter={() => setPaused(true)}
       onPointerLeave={() => setPaused(false)}
     >
-      <button className="image-button" onClick={() => a.media(m)}>
-        <Photo src={m.image} aspect={b.ratio} alt={m.name} />
+      <button className="image-button" aria-label={m.video ? "Воспроизвести: " + m.name : undefined}
+        onClick={() => a.media(m)}>
+        <Photo src={m.image} video={m.video} autoplay={b.autoplay} aspect={b.ratio} alt={m.name} />
       </button>
       {b.indicator && count > 1 && b.bannerMode !== "single" && (
         <div className="dots">
@@ -455,8 +462,9 @@ export function BlockView({
         <div className={`collection ${b.layout} size-${b.size} media`}>
           {selected(c.media).map((m) => (
             <div key={m.id}>
-              <button className="media-tile" onClick={() => a.media(m)}>
-                <Photo src={m.image} aspect={b.ratio} alt={m.name} />
+              <button className="media-tile" aria-label={m.video ? "Воспроизвести: " + m.name : undefined}
+                onClick={() => a.media(m)}>
+                <Photo src={m.image} video={m.image ? undefined : m.video} aspect={b.ratio} alt={m.name} />
                 {b.mode === "video" && b.play !== false && (
                   <span className="play">
                     <Play fill="white" size={18} />
