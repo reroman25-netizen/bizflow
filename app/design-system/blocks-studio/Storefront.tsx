@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import dynamic from "next/dynamic";
 import {
   House,
   LayoutGrid,
@@ -30,6 +31,7 @@ import {
 } from "./blocks";
 import {
   createBlock,
+  blockEntries,
   entries,
   labels,
   money,
@@ -47,6 +49,9 @@ import {
 } from "./model";
 import { demoCatalog } from "./demo";
 import "./style.css";
+
+const CatalogV2Picker = dynamic(() => import("@/app/dashboard/CatalogV2").then((module) => module.CatalogV2Picker));
+
 const presets: {
   name: string;
   description: string;
@@ -212,7 +217,7 @@ function Library({
                     add(
                       createBlock(
                         p.kind,
-                        entries(c, p.kind).map((x) => x.id),
+                        [],
                         p.override,
                       ),
                     )
@@ -239,9 +244,34 @@ function Editor({
   save: (b: Block) => void;
 }) {
   const [d, setD] = useState(b);
+  const [picking, pick] = useState(false);
   const patch = (p: Partial<Block>) => setD((x) => ({ ...x, ...p }));
+  const selection = b.kind === "product" ? c.products :
+    b.kind === "service" ? c.services :
+    b.kind === "category" ? c.categories :
+    c.media.filter((item) => b.kind === "banner" ||
+      (d.mode === "video" ? Boolean(item.video) : Boolean(item.image)));
+  const names = new Map(c.categories.map((item) => [item.id, item.name]));
   return (
-    <Sheet close={close}>
+    <Sheet close={picking ? () => pick(false) : close}>
+      {picking ? <div className="panel">
+        <CatalogV2Picker
+          items={selection.map((item) => {
+            if ("images" in item) return {
+              id: item.id, name: item.name, image: item.images[0],
+              price: item.price, category: names.get(item.categoryId),
+            };
+            const video = "video" in item && typeof item.video === "string" ? item.video : undefined;
+            return { id: item.id, name: item.name, image: item.image || video, video: !item.image && Boolean(video) };
+          })}
+          selected={d.ids.filter((id) => selection.some((item) => item.id === id))}
+          cancel={() => pick(false)}
+          confirm={(ids) => {
+            patch({ ids });
+            pick(false);
+          }}
+        />
+      </div> :
       <div className="panel">
         <h2>{labels[b.kind]}</h2>
         <label>
@@ -384,31 +414,24 @@ function Editor({
               }
             </label>
           ))}
-        {b.kind !== "info" && (
+        {b.kind !== "info" && b.kind !== "social" && (
           <>
-            <h3>Из каталога</h3>
-            {entries(c, b.kind).map((x) => (
-              <label key={x.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={d.ids.includes(x.id)}
-                  onChange={(e) =>
-                    patch({
-                      ids: e.target.checked
-                        ? [...d.ids, x.id]
-                        : d.ids.filter((i) => i !== x.id),
-                    })
-                  }
-                />
-                {x.name}
-              </label>
-            ))}
+            <button type="button" className="cta" onClick={() => pick(true)}>Добавить из каталога</button>
+            {d.ids.length > 0 && <small className="muted">Выбрано: {d.ids.length}</small>}
           </>
         )}
+        {b.kind === "social" && blockEntries(c, b.kind).map((x) => (
+          <label key={x.id} className="check">
+            <input type="checkbox" checked={d.ids.includes(x.id)} onChange={(e) =>
+              patch({ ids: e.target.checked ? [...d.ids, x.id] : d.ids.filter((id) => id !== x.id) })
+            } />
+            {x.name}
+          </label>
+        ))}
         <button className="cta dark" onClick={() => save(d)}>
           Сохранить изменения
         </button>
-      </div>
+      </div>}
     </Sheet>
   );
 }

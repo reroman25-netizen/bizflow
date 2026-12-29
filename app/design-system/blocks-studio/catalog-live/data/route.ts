@@ -20,7 +20,7 @@ const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/;
 const maxBlocks = 80;
 const kinds = Object.keys(labels) as Kind[];
 type StoredPlan = { plan: StudioPlan; revision: number };
-export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null; released?: boolean; authEnabled?: boolean; retainCatalogScope?: boolean; published?: boolean };
+export type StorefrontSnapshot = { business: string; snapshot: Snapshot | null; document: StoredPlan | null; released?: boolean; authEnabled?: boolean; published?: boolean };
 function rpcFailure(code?: string) {
   const statuses: Record<string, number> = {
     "42501": 403, "P0002": 404, "P4090": 409, "P4220": 422, "22023": 400,
@@ -119,7 +119,10 @@ async function handle(req: Request) {
   const binding = { business, app, enabled: true };
   const inventory = (await manifest(admin, business)).flatMap((asset) =>
     asset.kind === "image" || asset.kind === "video" ? [{ ...asset, kind: asset.kind, business } as const] : []);
-  const view = await published(binding, async () => [release || usesBlocksWorkspace(app) ? blocksSnapshot(snapshot) : snapshot], inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  const loadView = (current: Snapshot) => published(binding,
+    async () => [release || usesBlocksWorkspace(app) ? blocksSnapshot(current) : current],
+    inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
+  let view = await loadView(snapshot);
   if (!view) return fail(404);
   const purchasableServices = view.shop && (usesBlocksCommerce(app) || (
     release && row.authEnabled && process.env.TIYIN_APPS_AUTH === "1" &&
@@ -138,8 +141,10 @@ async function handle(req: Request) {
 
   const { data: brand } = await admin.from("businesses").select("cover_url,tagline")
     .eq("id", business).eq("is_active", true).maybeSingle();
-  const buyer = makeCatalog(view.name, view.profile, buyerProducts(view.products), snapshot.sections ?? [], inventory, purchasableServices, release, brand ?? undefined);
-  let document: StoredPlan = row.document ?? { revision: 0, plan: initial(buyer) };
+  let sections = snapshot.sections ?? [];
+  const buyerCatalog = (current: NonNullable<typeof view>) => makeCatalog(current.name,
+    current.profile, buyerProducts(current.products), sections, inventory, purchasableServices, release, brand ?? undefined);
+  let document: StoredPlan = row.document ?? { revision: 0, plan: initial(buyerCatalog(view)) };
   let ownerCatalog: StudioData["owner"];
   if (owner) {
     const { data, error } = await admin.rpc("tiyin_apps_catalog", {
@@ -168,9 +173,20 @@ async function handle(req: Request) {
       });
       if (saved.error || !saved.data) return rpcFailure(saved.error?.code);
       document = saved.data;
+      if (release) {
+        // The prior snapshot predates the save (or the first public revision).
+        const refreshed = await admin.rpc("tiyin_blocks_snapshot", { p_app: app, p_business: business });
+        if (refreshed.error) return rpcFailure(refreshed.error.code);
+        const current = refreshed.data as StorefrontSnapshot | null;
+        if (!current?.snapshot || !current.document) return fail(404);
+        view = await loadView(current.snapshot);
+        if (!view) return fail(404);
+        sections = current.snapshot.sections ?? [];
+        document = current.document;
+      }
     }
   }
-  const {plan: publicPlan, storefront} = projectBuyer(document.plan, buyer);
+  const {plan: publicPlan, storefront} = projectBuyer(document.plan, buyerCatalog(view));
   const payload = {
     plan: owner ? document.plan : publicPlan,
     revision: document.revision,

@@ -73,14 +73,35 @@ async function run() {
     const button = (name) => page.getByRole("button", { name, exact: true });
     await button("Сервисы").last().click();
     await page.getByRole("button", { name: /Мои приложения/ }).click();
-    await button("Открыть Тест финального выпуска").click();
+    await button("Открыть " + cafe.name).click();
+    await page.getByRole("button", { name: /^Товары и услуги/ }).click();
+    const catalog = page.getByLabel("Каталог TIYIN");
+    await catalog.getByRole("button", { name: /Создать/ }).click();
+    await catalog.getByLabel("Название", { exact: true }).fill("Новый продукт из каталога");
+    await catalog.getByLabel("Цена, ₸", { exact: true }).fill("2780");
+    assert.equal(await catalog.getByRole("heading", { name: "Витрины", exact: true }).count(), 0);
+    const catalogWrite = page.waitForResponse((r) => r.url().endsWith("/api/dashboard/catalog") && r.request().method() === "POST");
+    await catalog.getByRole("button", { name: "Сохранить", exact: true }).click();
+    const card = await json(await catalogWrite);
+    assert(card.id);
+    const legacyRows = () => q("select * from tiyin_apps.placements where product_id=$1", [card.id]);
+    assert.deepEqual(await legacyRows(), []);
+    assert(!(await json(await view(cafe.app))).products.some((p) => p.id === card.id));
+    await page.keyboard.press("Escape");
+    await catalog.waitFor({state: "hidden"});
     await page.getByRole("navigation", { name: "Кабинет приложения" })
       .getByRole("button", { name: "Витрина", exact: true }).click();
     await button("Редактировать").click();
     await button("Добавить блок").first().click();
     await button("Добавить Лента товаров").click();
     await page.getByPlaceholder("Без заголовка").fill("Проверка нового блока");
-    await page.getByRole("checkbox", { name: "Донер", exact: true }).check();
+    await button("Добавить из каталога").click();
+    const search = page.getByRole("searchbox", { name: "Поиск в каталоге" });
+    await search.fill("Новый продукт");
+    await page.getByRole("button", { name: /Новый продукт из каталога/ }).click();
+    await search.fill("Донер");
+    await page.getByRole("button", { name: /^Донер / }).click();
+    await button("Подтвердить выбор").click();
     const save = async () => {
       const [response] = await Promise.all([
         page.waitForResponse((r) => r.url().includes("/catalog-live/data") && r.request().method() === "PUT"),
@@ -95,17 +116,23 @@ async function run() {
     await save();
     await page.reload();
     const saved = await json(await c.request.get(
-      studio.replace(fixture.privateApp, created.id), { headers },
+      studio.replace(fixture.privateApp, cafe.app), { headers },
     ));
-    assert(saved.plan.blocks.some((block) => block.kind === "product" && block.title === "Каталог кафе"));
+    assert.deepEqual(saved.plan.blocks.find((block) => block.title === "Каталог кафе").ids, [card.id, cafe.products[0]]);
+    const legacy = (await q("select tiyin_runtime_api.snapshot($1,$2) item", [cafe.id, cafe.app]))[0].item;
+    assert(legacy.products.some((p) => p.id === cafe.products[0]));
+    assert(!legacy.products.some((p) => p.id === card.id));
     assert.equal(await page.getByText("TIYIN Blocks Studio 1.0", { exact: true }).count(), 0);
     const activated=await json(await c.request.put(studio,{headers,data:{revision:draft.revision,plan:{...draft.plan,blocks:[
       {...draft.plan.blocks[0],kind:"product",title:"Каталог кафе",ids:[cafe.products[0]]},
     ]}}}));
     assert.equal(activated.revision,draft.revision+1);
     const publicPage = await c.newPage();
-    await publicPage.goto(origin + path(created.id));
+    await publicPage.goto(origin + path(cafe.app));
     await publicPage.getByRole("heading", { name: "Каталог кафе", exact: true }).waitFor();
+    await publicPage.getByText("Новый продукт из каталога", { exact: true }).first().waitFor();
+    assert((await json(await view(cafe.app))).products.some((p) => p.id === card.id));
+    assert.deepEqual(await legacyRows(), []);
     await publicPage.close();
     console.log("PASS editor adds, changes and saves the block; the separate public page renders it");
     const live=await json(await view(fixture.privateApp));
@@ -116,7 +143,7 @@ async function run() {
     console.log("PASS all actual apps use Blocks, preserved incompatible revision, private draft, scoped first save, new app, existing links");
 
     await page.goto(origin+path(cafe.app));
-    await page.getByRole("button",{name:"В корзину: Донер",exact:true}).first().click();
+    await page.getByRole("button",{name:"В корзину: Новый продукт из каталога",exact:true}).first().click();
     await page.locator(".cart-bar").click();
     await page.getByRole("button",{name:/^Оформить ·/}).click();
     await page.locator('[name="name"]').fill("Тест финального выпуска");
@@ -125,9 +152,21 @@ async function run() {
     await page.getByRole("button",{name:"Подтвердить заказ",exact:true}).click();
     await page.getByRole("heading",{name:"Заказ принят",exact:true}).waitFor();
     const orderCode=await page.locator(".pc-check strong").first().innerText();
-    const order=()=>q("select id,order_code,total_price,status from public.orders where order_code=$1 and business_id=$2",[orderCode,cafe.id]);
+    const order=()=>q("select id,order_code,total_price,status,items from public.orders where order_code=$1 and business_id=$2",[orderCode,cafe.id]);
     const placed=await order();
     assert.equal(placed.length,1);
+    assert.equal(+placed[0].total_price,2780);
+    assert.equal(placed[0].items[0].id,card.id);
+    const editor = studio.replace(fixture.privateApp, cafe.app);
+    const current = await json(await c.request.get(editor,{headers}));
+    const blocks = current.plan.blocks.filter((block) => !block.ids.includes(card.id));
+    await json(await c.request.put(editor,{headers,data:{revision:current.revision,plan:{...current.plan,blocks}}}));
+    assert(!(await json(await view(cafe.app))).products.some((p) => p.id === card.id));
+    assert.deepEqual(await q("select id from public.products where id=$1",[card.id]), [{id:card.id}]);
+    const removed = await json(await c.request.post(origin + path(cafe.app) + "/cart", {
+      headers: {Origin: origin}, data: [{id: card.id, quantity: 1}],
+    }));
+    assert.equal(removed.total,0);
     assert(+((await q("select public.tiyin_blocks_rollback_all() as count"))[0].count)>0);
     assert.deepEqual(await historical(),baseline);
     assert.deepEqual(await order(),placed);

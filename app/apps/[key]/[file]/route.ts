@@ -125,30 +125,15 @@ async function handle(req: Request, { params }: Context) {
     kind: x.kind === "image" ? ("image" as const) : ("video" as const),
   }));
   const load = async (_: unknown, q = read) => {
-    const snapshots: Snapshot[] = stage && isolated?.snapshot && !commerce
+    const query = released
+      ? "select tiyin_runtime_api.blocks_catalog_snapshot($1,$2) as item"
+      : "select tiyin_runtime_api.snapshot($1,$2) as item";
+    const snapshots: Snapshot[] = isolated?.snapshot && ((!post && released) || (stage && !commerce))
       ? [isolated.snapshot]
-      : (await q("select tiyin_runtime_api.snapshot($1,$2) as item", [row.business, key]))
+      : (await q(query, [row.business, key]))
         .map((result: { item: Snapshot | null }) => result.item).filter(Boolean);
-    const storage = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const view = await published(binding, async () =>
-      blocks ? snapshots.map(blocksSnapshot) : snapshots, inventory, storage);
-    if (!view || !isolated?.retainCatalogScope) return view;
-    const legacy = await published(binding, async () => snapshots, inventory, storage);
-    const allowed = new Set(legacy?.products.map(({ id }) => id));
-    for (const block of isolated.document?.plan.blocks ?? []) {
-      if (block.visible && (block.kind === "product" || block.kind === "service"))
-        for (const id of block.ids) allowed.add(id);
-    }
-    const products = view.products.filter(({ id }) => allowed.has(id));
-    const legacyAssets = new Set(legacy?.assets.map(({ id }) => id));
-    const productAssets = new Set(products.flatMap((product) => [
-      product.image_url, ...(product.gallery_urls ?? []),
-      ...(product.catalog_variants?.variants.map((variant) => variant.photo) ?? []),
-    ]));
-    return {
-      ...view, products,
-      assets: view.assets.filter(({ id, url }) => legacyAssets.has(id) || productAssets.has(url)),
-    };
+    return published(binding, async () => blocks ? snapshots.map(blocksSnapshot) : snapshots,
+      inventory, process.env.NEXT_PUBLIC_SUPABASE_URL);
   };
   if (file === "checkout") {
     if (!enabled) return unavailable();
@@ -160,6 +145,7 @@ async function handle(req: Request, { params }: Context) {
     try {
       const result = await checkout({
         live: true,
+        blocks: released,
         recipients: commerce ? () => [] : resolveOrderRecipientChatIds,
         owner: false,
         business: row.business,

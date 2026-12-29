@@ -24,6 +24,7 @@ const { randomUUID } = require("node:crypto");
     await db.query("insert into tiyin_apps.placements values($1,$2,$3,true,0)", [fixture.privateApp,cafe.id,cafe.products[0]]);
     await db.query(readFileSync("supabase/apps/blocks_studio_final.sql", "utf8"));
     await db.query(readFileSync("supabase/apps/blocks_studio_approved.sql", "utf8"));
+    await db.query(readFileSync("supabase/apps/blocks_studio_catalog.sql", "utf8"));
     writeFileSync(f, JSON.stringify(fixture));
   } finally {
     await db.end();

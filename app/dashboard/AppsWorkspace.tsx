@@ -521,7 +521,7 @@ export function AppsWorkspace({
   );
   const close = () => {
     if (panel === "Общий каталог" && !m.demo) {
-      void catalog.load();
+      if (!blocksMode) void catalog.load();
       media.refresh();
     }
     open("");

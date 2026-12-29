@@ -31,8 +31,8 @@ export function projectBuyer(plan: StudioPlan, buyer: Catalog) {
   return { plan: { ...plan, blocks }, storefront };
 }
 
-// In Blocks mode, catalog placement still gates publication. The retired
-// editor's page layout no longer determines which placements are eligible.
+// The runtime has already scoped products to visible Blocks Studio blocks.
+// The legacy page layout must not filter that product list again.
 export function blocksSnapshot<T extends {document: unknown}>(snapshot: T): T {
   const legacy = snapshot.document as import("@/lib/appDesign.server").AppDesign;
   return {

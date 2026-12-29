@@ -50,7 +50,6 @@ type Material = {
   description?: string;
   index?: number;
 };
-type Placement = { id: string; name: string; selected: string[] };
 
 async function request(path: string, business: string, body?: unknown) {
   const {
@@ -142,16 +141,79 @@ function NumberField({
 function CardButton({
   children,
   onClick,
+  selected,
 }: {
   children: ReactNode;
   onClick: () => void;
+  selected?: boolean;
 }) {
   return (
-    <button type="button" className="cv-card" onClick={onClick}>
+    <button type="button" className="cv-card" onClick={onClick} aria-pressed={selected}>
       {children}
     </button>
   );
 }
+type PickerItem = {
+  id: string;
+  name: string;
+  image?: string;
+  video?: boolean;
+  price?: number;
+  category?: string;
+};
+
+export function CatalogV2Picker({ items, selected, cancel, confirm }: {
+  items: PickerItem[];
+  selected: string[];
+  cancel: () => void;
+  confirm: (ids: string[]) => void;
+}) {
+  const [query, search] = useState("");
+  const [category, filter] = useState("");
+  const [ids, select] = useState(selected);
+  const categories = [...new Set(items.flatMap((item) => item.category ? [item.category] : []))];
+  const shown = items.filter((item) =>
+    (!category || item.category === category) &&
+    item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
+  return (
+    <div className="cv2" aria-label="Каталог TIYIN">
+      <div className="cv-row">
+        <h2>Каталог</h2>
+        <button type="button" onClick={cancel}>Назад</button>
+      </div>
+      <div className="cv-panel">
+        <input type="search" aria-label="Поиск в каталоге" placeholder="Поиск в каталоге"
+          value={query} onChange={(event) => search(event.target.value)} />
+        {categories.length > 0 && (
+          <select aria-label="Категории" value={category} onChange={(event) => filter(event.target.value)}>
+            <option value="">Все категории</option>
+            {categories.map((name) => <option key={name}>{name}</option>)}
+          </select>
+        )}
+      </div>
+      <div className="cv-grid">
+        {shown.map((item) => (
+          <CardButton key={item.id} selected={ids.includes(item.id)} onClick={() =>
+            select((current) => current.includes(item.id)
+              ? current.filter((id) => id !== item.id)
+              : current.length < 200 ? [...current, item.id] : current)
+          }>
+            <Photo url={item.image} video={item.video} />
+            <strong>{item.name}</strong>
+            {item.price !== undefined && <span className="cv-price">{formatKZT(item.price)}</span>}
+            {ids.includes(item.id) && <small>Выбрано</small>}
+          </CardButton>
+        ))}
+      </div>
+      {!shown.length && <p className="cv-muted">Ничего не найдено</p>}
+      <button type="button" className="cv-primary cv-wide" onClick={() => confirm(ids)}>
+        Подтвердить выбор
+      </button>
+    </div>
+  );
+}
+
 function FolderSelect({
   names,
   value,
@@ -206,20 +268,15 @@ export function CatalogV2({
   const [notice, notify] = useState(""),
     [failure, fail] = useState(""),
     [busy, lock] = useState(false);
-  const [placements, setPlacements] = useState<Placement[]>([]);
-  const [publishTo, setPublishTo] = useState<string[]>([]);
   const [optionsReady, setOptionsReady] = useState(false);
   const [productOptions, setProductOptions] = useState<
     Record<string, Partial<Product>>
   >({});
-  const [placementDirty, markPlacement] = useState(false),
-    [placementReady, placementLoaded] = useState(false);
   const [activeMedia, setActiveMedia] = useState<{
     url: string;
     video: boolean;
   }>();
   const [templateError, setTemplateError] = useState("");
-  const [placementError, setPlacementError] = useState("");
   const names = lib.sections.map((s) => s.name).filter((n) => n !== unfiled);
   const sectionFor = (id: string) =>
     lib.sections.find((s) => s.products.includes(id))?.name ?? unfiled;
@@ -291,28 +348,6 @@ export function CatalogV2({
         if (live)
           fail("Не удалось загрузить параметры товаров. Обновите каталог.");
       });
-    request("apps?action=list", business.id)
-      .then(async (list) => {
-        const entries = Array.isArray(list) ? list : [];
-        const items = await Promise.all(
-          entries
-            .filter((a: Placement & { legacy?: boolean }) => !a.legacy)
-            .map(async (a: Placement) => {
-              const data = await request(
-                "apps?action=catalog&id=" + encodeURIComponent(a.id),
-                business.id,
-              );
-              return { id: a.id, name: a.name, selected: data.selected };
-            }),
-        );
-        if (live) {
-          setPlacements(items);
-          placementLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (live) setPlacementError("Не удалось загрузить витрины");
-      });
     return () => {
       live = false;
     };
@@ -347,10 +382,6 @@ export function CatalogV2({
             catalog_variants: null,
           },
     );
-    setPublishTo(
-      placements.filter((a) => p && a.selected.includes(p.id)).map((a) => a.id),
-    );
-    markPlacement(false);
     go("editor");
   }
   function startMaterial(entry?: Material) {
@@ -458,31 +489,6 @@ export function CatalogV2({
           })),
         );
       else await writeSections(clean);
-    }
-    if (placementDirty) {
-      const updated = [];
-      for (const a of placements) {
-        const was = a.selected.includes(saved.id),
-          want = publishTo.includes(a.id);
-        if (was === want) {
-          updated.push(a);
-          continue;
-        }
-        const current = await request(
-          "apps?action=catalog&id=" + a.id,
-          business.id,
-        );
-        const selected = current.selected.filter((p: string) => p !== saved.id);
-        if (want) selected.push(saved.id);
-        const next = await request("apps", business.id, {
-          action: "arrange",
-          id: a.id,
-          expected: current.selected,
-          selected,
-        });
-        updated.push({ ...a, selected: next.selected });
-      }
-      setPlacements(updated);
     }
     show("catalog");
     notify("Карточка сохранена в каталоге");
@@ -755,14 +761,6 @@ export function CatalogV2({
       ))}
     </div>
   );
-  const productStatus = (id: string) => {
-    const count = placements.filter((a) => a.selected.includes(id)).length;
-    return count
-      ? "На витринах · " + count
-      : placementReady
-        ? "Не опубликовано"
-        : "Размещение не загружено";
-  };
   const addButton = (
     <button
       className="cv-empty"
@@ -852,7 +850,7 @@ export function CatalogV2({
                         productOptions[p.id]?.catalog_variants ??
                         p.catalog_variants
                       )?.parameters.length ?? 0}{" "}
-                      параметров · {productStatus(p.id)}
+                      параметров
                     </span>
                   </CardButton>
                 ))}
@@ -1120,30 +1118,6 @@ export function CatalogV2({
               </button>
             </div>
           )}
-          <div className="cv-panel">
-            <h2>Витрины</h2>
-            {placementError && <p className="cv-muted">{placementError}</p>}
-            {!placements.length && !placementError && (
-              <p className="cv-muted">Здесь появятся приложения бизнеса</p>
-            )}
-            {placements.map((a) => (
-              <label className="cv-check" key={a.id}>
-                <input
-                  type="checkbox"
-                  checked={publishTo.includes(a.id)}
-                  onChange={(e) => {
-                    markPlacement(true);
-                    setPublishTo((old) =>
-                      e.target.checked
-                        ? [...old, a.id]
-                        : old.filter((v) => v !== a.id),
-                    );
-                  }}
-                />
-                {a.name}
-              </label>
-            ))}
-          </div>
           <div className="cv-row">
             <button onClick={() => go("preview")}>Предпросмотр</button>
             <button
