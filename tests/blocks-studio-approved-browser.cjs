@@ -52,6 +52,7 @@ async function run() {
     await check("PWA Store", ".phone nav.floating", ["position", "border-radius", "margin-left", "padding-top"]);
     for (const page of [original, actual]) await first(page,".item-card .image-button").click();
     await check("Product Details", ".sheet.full", ["border-radius", "display", "background-color"]);
+    await check("Product Details typography", ".detail-content h2", ["font-size", "font-weight", "line-height", "height"]);
     if (evidence) for (const [page,name] of [[original,"original"],[actual,"actual"]])
       await page.screenshot({ path: evidence + "/" + name + "-details.png" });
     for (const page of [original, actual]) {

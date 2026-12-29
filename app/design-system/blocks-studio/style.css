@@ -1,8 +1,29 @@
 .tiyin-blocks {
-  font-family: Onest, system-ui, sans-serif;
+  font-family: var(--font-onest, Onest), system-ui, sans-serif;
   color: #202124;
   background: #edeef0;
   font-size: 14px;
+  line-height: normal;
+  -webkit-font-smoothing: auto;
+}
+/* Preserve the prototype's browser defaults inside the Next.js Tailwind reset. */
+.tiyin-blocks :where(h2, h3) {
+  font-weight: revert;
+}
+.tiyin-blocks :where(button, input, select) {
+  padding: revert;
+}
+.tiyin-blocks :where(input, select) {
+  border: revert;
+  font-size: inherit !important;
+}
+.tiyin-blocks :where(a) {
+  color: revert;
+  text-decoration: revert;
+}
+.tiyin-blocks :where(svg, video) {
+  display: revert;
+  vertical-align: revert;
 }
 .tiyin-blocks, .tiyin-blocks * {
   box-sizing: border-box;
@@ -508,7 +529,8 @@
   position: fixed;
   inset: 0;
   background: #0006;
-  z-index: 10;
+  /* The embedded editor must cover the existing TIYIN cabinet dock. */
+  z-index: 46;
   display: flex;
   align-items: end;
   justify-content: center;

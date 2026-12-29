@@ -90,7 +90,7 @@ async function run() {
     };
     await save();
     await page.locator("[data-block-id]").filter({ hasText: "Проверка нового блока" })
-      .getByRole("button", { name: "Редактировать блок", exact: true }).click();
+      .getByRole("button", { name: "Редактировать", exact: true }).click();
     await page.getByPlaceholder("Без заголовка").fill("Каталог кафе");
     await save();
     await page.reload();
