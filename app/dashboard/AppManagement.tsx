@@ -407,7 +407,7 @@ export function AppManagement({ business, id, section, done, lock }: Props) {
               {media.error ||
                 "Добавляйте изображения в медиатеке. Пустые поля наследуют данные бизнеса."}
             </p>
-            {field("name", "Название", 40)}
+            {field("name", "Название витрины", 40)}
             <label className="am-field">
               Тип приложения
               <select

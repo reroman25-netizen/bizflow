@@ -67,6 +67,33 @@ export default function Client({ appKey, initialProduct }) {
         window.removeEventListener(e, refresh);
     };
   }, [root]);
+  const appId = data?.scope?.app;
+  useEffect(() => {
+    if (!appId) return;
+    const search = new URLSearchParams(window.location.search);
+    const ref = (search.get("ref") || search.get("src") || "direct")
+      .toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 48) || "direct";
+    const key = "tiyin_app_visit_" + appId + "_" + ref;
+    const now = Date.now();
+    try {
+      const previous = Number(window.sessionStorage.getItem(key) || 0);
+      if (now - previous < 30 * 60 * 1000) return;
+      window.sessionStorage.setItem(key, String(now));
+    } catch {
+      // Some WebViews deny session storage; opening the storefront still works.
+    }
+    const retry = () => {
+      try {
+        if (window.sessionStorage.getItem(key) === String(now)) window.sessionStorage.removeItem(key);
+      } catch {}
+    };
+    void fetch("/api/track-visit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ appId, ref }),
+      keepalive: true,
+    }).then((response) => { if (!response.ok) retry(); }, retry);
+  }, [appId]);
   return data?.blocksStudio ? (
     <BlocksBuyer
       key={data.scope.app}

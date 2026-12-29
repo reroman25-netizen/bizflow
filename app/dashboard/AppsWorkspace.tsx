@@ -6,6 +6,7 @@ import { useSections, SectionTabs } from "./SectionLibrary";
 import { CatalogV2 } from "./CatalogV2";
 import { Renderer } from "@/components/pwa/Renderer";
 import { AppManagement, sections, pending } from "./AppManagement";
+import { StorefrontTraffic } from "./StorefrontTraffic";
 import { Library, History, PageEditor, useMedia } from "./AppStudio";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { useCallback, useState, useEffect, useRef } from "react";
@@ -34,6 +35,7 @@ import {
   UserCheck,
   Megaphone,
   QrCode,
+  BarChart3,
   Trash2,
   Undo2,
   Check,
@@ -1097,12 +1099,12 @@ export function AppsWorkspace({
             {management.filter(([title]) => !blocksMode || title !== "Публикация").map(([title, Icon, description]) => (
               <MenuRow
                 key={title}
-                title={title}
+                title={title === "Информация о приложении" ? "О витрине" : title}
                 icon={<Icon />}
                 description={
                   pending[title] && !(link && title === "Ссылки и QR")
                     ? "Ожидает подключения"
-                    : description
+                    : title === "Информация о приложении" ? "Название, логотип и контакты" : description
                 }
                 onClick={() => {
                   notify("");
@@ -1112,6 +1114,10 @@ export function AppsWorkspace({
                 }}
               />
             ))}
+            {link && !m.demo && !previewHost && (
+              <MenuRow title="Статистика витрины" icon={<BarChart3 />}
+                description="Переходы и источники" onClick={() => tool("Статистика витрины")} />
+            )}
           </Card>
         </>
       )}
@@ -1137,7 +1143,7 @@ export function AppsWorkspace({
       )}
       {panel && form === null && (
         <Sheet
-          title={panel}
+          title={panel === "Информация о приложении" ? "О витрине" : panel}
           close={close}
           busy={
             configBusy ||
@@ -2139,7 +2145,13 @@ export function AppsWorkspace({
               panel !== "Информация о приложении" && (
                 <p>Настройки доступны в серверном кабинете приложения.</p>
               )}
-            {link && panel === "Ссылки и QR" ? (
+            {panel === "Статистика витрины" && (
+              <StorefrontTraffic key={x.id} business={context.business} app={x.id} />
+            )}
+            {link && panel === "Ссылки и QR" && !m.demo && !previewHost ? (
+              <StorefrontTraffic key={x.id} mode="links" business={context.business} app={x.id}
+                name={x.name} url={x.live ? link : undefined} />
+            ) : link && panel === "Ссылки и QR" ? (
               <Card>
                 {x.live ? (
                   <div

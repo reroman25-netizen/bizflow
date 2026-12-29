@@ -25,6 +25,19 @@ const { randomUUID } = require("node:crypto");
     await db.query(readFileSync("supabase/apps/blocks_studio_final.sql", "utf8"));
     await db.query(readFileSync("supabase/apps/blocks_studio_approved.sql", "utf8"));
     await db.query(readFileSync("supabase/apps/blocks_studio_catalog.sql", "utf8"));
+    await db.query(`create table public.business_tracking_links (
+      id uuid primary key default gen_random_uuid(), business_id uuid not null references public.businesses,
+      label text not null, code text not null, created_at timestamptz not null default now(), unique (business_id,code)
+    );
+    create table public.business_visits (
+      id uuid primary key default gen_random_uuid(), business_id uuid not null references public.businesses,
+      ref_code text not null, created_at timestamptz not null default now()
+    );
+    alter table public.business_tracking_links enable row level security;
+    alter table public.business_visits enable row level security;
+    grant select,insert,delete on public.business_tracking_links to service_role;
+    grant select,insert on public.business_visits to service_role;`);
+    await db.query(readFileSync("supabase/apps/storefront_traffic.sql", "utf8"));
     writeFileSync(f, JSON.stringify(fixture));
   } finally {
     await db.end();

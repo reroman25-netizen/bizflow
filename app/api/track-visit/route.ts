@@ -9,15 +9,20 @@ const UUID_RE =
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const businessId = String(body?.businessId || "").trim();
-    if (!businessId || !UUID_RE.test(businessId)) {
-      return NextResponse.json({ ok: false }, { status: 400 });
-    }
-
     const rawRef = String(body?.ref || "direct").trim().toLowerCase();
-    const cleanRef =
-      rawRef.replace(/[^a-z0-9_-]/g, "").slice(0, 48) || "direct";
+    const cleanRef = rawRef.replace(/[^a-z0-9_-]/g, "").slice(0, 48) || "direct";
 
+    if (body?.appId !== undefined) {
+      if (typeof body.appId !== "string" || !UUID_RE.test(body.appId))
+        return NextResponse.json({ ok: false }, { status: 400 });
+      const { data, error } = await getSupabaseAdmin().rpc("tiyin_record_storefront_visit", {
+        p_app: body.appId, p_ref: cleanRef,
+      });
+      if (error) return NextResponse.json({ ok: false }, { status: 503 });
+      return NextResponse.json({ ok: data === true }, { status: data === true ? 200 : 404 });
+    }
+    const businessId = String(body?.businessId || "").trim();
+    if (!UUID_RE.test(businessId)) return NextResponse.json({ ok: false }, { status: 400 });
     const admin = getSupabaseAdmin();
     await admin.from("business_visits").insert({
       business_id: businessId,

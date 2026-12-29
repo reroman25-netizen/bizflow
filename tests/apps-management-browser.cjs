@@ -49,7 +49,7 @@ module.exports = async (p, second, shot = async () => {}) => {
   await set("Участие в программе", true);
   await shot("loyalty");
   await save();
-  await open("Информация о приложении");
+  await open("О витрине");
   await dlg
     .getByLabel("Описание")
     .fill("Керамика ручной работы и мастер-классы");
@@ -65,7 +65,7 @@ module.exports = async (p, second, shot = async () => {}) => {
     "1200",
   );
   await close();
-  await open("Информация о приложении");
+  await open("О витрине");
   await dlg.getByRole("img", { name: "Логотип" }).waitFor();
   await close();
   for (const name of ["Клиенты", "Регистрация", "Продвижение", "Ссылки и QR"]) {
@@ -88,7 +88,7 @@ module.exports.concurrent = async (first, second) => {
     await p.locator(".service-tile").getByText("Мои приложения").click();
     await p.getByLabel("Открыть Atelier").click();
     await p.locator(".ta-dock").getByText("Управление").click();
-    await p.locator(".ta-space").getByText("Информация о приложении").click();
+    await p.locator(".ta-space").getByText("О витрине").click();
     await p.locator("dialog textarea").waitFor();
   };
   await Promise.all([settings(first), settings(second)]);

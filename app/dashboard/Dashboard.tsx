@@ -20,7 +20,7 @@ import { OrderRecoveryControls } from "@/components/OrderRecoveryControls";
 import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { QRCodeSVG } from "qrcode.react";
+import { StorefrontTraffic } from "./StorefrontTraffic";
 import {
   LayoutGrid, CircleUserRound, WalletCards, Inbox, Home, MessageSquare, PlusCircle,
   ShoppingBag,
@@ -59,7 +59,6 @@ import {
   ChevronUp,
   Palette,
   Truck,
-  Link2,
   BarChart3,
   Receipt,
   Archive,
@@ -363,26 +362,6 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
   const [paymentSaveError, setPaymentSaveError] = useState("");
 
   const [origin, setOrigin] = useState("https://tiyin.kz");
-  const [copied, setCopied] = useState(false);
-  const [copiedLinkCode, setCopiedLinkCode] = useState<string | null>(null);
-
-  // Tracking links & traffic flow analytics
-  const [trackingLinks, setTrackingLinks] = useState<
-    { id: string; label: string; code: string; created_at: string }[]
-  >(preview?.traffic.links ?? []);
-  const [visitPeriod, setVisitPeriod] = useState<"today" | "7d" | "30d" | "all">("7d");
-  const [visitStats, setVisitStats] = useState<{
-    totalVisits: number;
-    directCount: number;
-    qrCount: number;
-    customCounts: Record<string, number>;
-  }>(preview?.traffic ?? { totalVisits: 0, directCount: 0, qrCount: 0, customCounts: {} });
-  const [trackingFailed,setTrackingFailed] = useState(false);
-  const [trackingLoading, setTrackingLoading] = useState(false);
-  const [newTrackLabel, setNewTrackLabel] = useState("");
-  const [creatingTrackLink, setCreatingTrackLink] = useState(false);
-  const [trackLinkError, setTrackLinkError] = useState("");
-
   // Orders archive toggle (latest 10 shown in main list, older in archive)
   const [showOrdersArchive, setShowOrdersArchive] = useState(false);
   const [copiedInvoiceCode, setCopiedInvoiceCode] = useState<string | null>(null);
@@ -989,47 +968,6 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
       window.clearInterval(intervalId);
     };
   }, [business?.id, playOrderChime, fireSystemBannerNotification]);
-
-  const loadTrackingLinks = useCallback(
-    async (tokenStr: string, periodVal: "today" | "7d" | "30d" | "all") => {
-      if (!tokenStr) return;
-      setTrackingLoading(true);
-      try {
-        const res = await fetch(
-          `/api/dashboard/tracking-links?period=${periodVal}`,
-          {
-            headers: { Authorization: `Bearer ${tokenStr}` },
-          }
-        );
-        if (res.ok) {
-          const json = await res.json();
-          if (Array.isArray(json.links)) {
-            setTrackingLinks(json.links);
-          }
-          setTrackingFailed(!json.stats);
-          if (json.stats) {
-            setVisitStats({
-              totalVisits: Number(json.stats.totalVisits || 0),
-              directCount: Number(json.stats.directCount || 0),
-              qrCount: Number(json.stats.qrCount || 0),
-              customCounts: json.stats.customCounts || {},
-            });
-          }
-        } else setTrackingFailed(true);
-      } catch {
-        setTrackingFailed(true);
-      } finally {
-        setTrackingLoading(false);
-      }
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (accessToken && (activeTab === "home" || (activeTab === "catalog" && catalogPanel === "links"))) {
-      loadTrackingLinks(accessToken, visitPeriod);
-    }
-  }, [activeTab, catalogPanel, accessToken, visitPeriod, loadTrackingLinks]);
 
   useEffect(() => {
     if (!accessToken || activeTab !== "home") return;
@@ -2033,58 +1971,6 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
     );
   }
 
-  const handleCreateTrackingLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newTrackLabel.trim();
-    if (!trimmed) {
-      setTrackLinkError("Введите название для ссылки (например: TikTok или Instagram)");
-      return;
-    }
-    if (!accessToken) return;
-    setCreatingTrackLink(true);
-    setTrackLinkError("");
-    try {
-      const res = await fetch("/api/dashboard/tracking-links", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({ label: trimmed }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setTrackLinkError(json.error || "Не удалось создать ссылку");
-      } else if (json.link) {
-        setTrackingLinks((prev) => [json.link, ...prev]);
-        setNewTrackLabel("");
-        showNotice(`Ссылка «${json.link.label}» создана`);
-      }
-    } catch {
-      setTrackLinkError("Ошибка сети при создании ссылки");
-    } finally {
-      setCreatingTrackLink(false);
-    }
-  };
-
-  const handleDeleteTrackingLink = async (linkId: string) => {
-    if (!accessToken) return;
-    try {
-      const res = await fetch(
-        `/api/dashboard/tracking-links?id=${encodeURIComponent(linkId)}`,
-        {
-          method: "DELETE",
-          headers: { Authorization: `Bearer ${accessToken}` },
-        }
-      );
-      if (res.ok) {
-        setTrackingLinks((prev) => prev.filter((item) => item.id !== linkId));
-      }
-    } catch {
-      // ignore
-    }
-  };
-
   const openCreateInvoiceModal = () => {
     setNewInvoiceTitle("");
     setNewInvoiceAmount("");
@@ -2307,8 +2193,6 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
     }
   };
 
-  const publicUrl = `${origin}/${business.slug}`;
-  const qrPublicUrl = `${publicUrl}?ref=qr`;
   const billingInfo = getBillingStatus(business);
   const formattedActiveUntil = billingInfo.activeUntil.toLocaleDateString("ru-RU", {
     day: "2-digit",
@@ -2727,7 +2611,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
               })}
             </Card>
           </>}
-          <div className="tb-card tb-menu"><MenuRow icon={<BarChart3/>} title="Переходы на витрину" description="Статистика ссылок и QR" onClick={() => openSettings("share")} /></div>
+          <div className="tb-card tb-menu"><MenuRow icon={<BarChart3/>} title="Статистика витрин" description="Переходы по витринам и источникам" onClick={() => openSettings("share")} /></div>
         </div>}
         <Finance key={business.id} active={activeTab==="finance"||activeTab==="ledger"} history={activeTab==="ledger"}
           entries={entries} settings={savedPayment} labels={SOURCE_LABELS} error={dataErrors.orders} create={openCreateInvoiceModal}
@@ -2816,7 +2700,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
             </section>
             <div className="workspace-actions">
               <button type="button" onClick={() => { remember(); setActiveTab("products"); }}><PlusCircle/>Добавить</button>
-              <button type="button" onClick={() => { remember(); setCatalogPanel("links"); setActiveTab("catalog"); }}><QrCode/>Мой QR</button>
+              <button type="button" onClick={() => { remember(); apps.openList(); }}><QrCode/>Мой QR</button>
               <button type="button" onClick={() => openSettings("cashback")}><Gift/>Бонусы</button>
               <button type="button" onClick={() => openSettings("payments")}><CreditCard/>Оплата</button>
             </div>
@@ -2825,11 +2709,11 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
               <MenuRow icon={<ShoppingBag />} title="Новые заказы" count={newOrdersCount} onClick={() => openOrders("new")} />
               <MenuRow icon={<Receipt />} title="Чеки на проверку" count={checksCount} onClick={() => openOrders("checks")} />
             </div>
-            {(homeServices.own || business.delivery_api_enabled || visitStats.totalVisits > 0 || homeServices.ai) && (
+            {(homeServices.own || business.delivery_api_enabled || accessToken || preview || homeServices.ai) && (
               <><h2 className="tb-section">Сервисы</h2><div className="tb-grid workspace-services">
                 {homeServices.own && <Card><MenuRow icon={<Truck />} title="TIYIN Доставка" description="Диспетчерская и свои курьеры" href={preview ? "/design-system/business-preview/delivery" : "/delivery"} /></Card>}
                 {business.delivery_api_enabled && <Card><MenuRow icon={<Truck />} title="Яндекс Доставка" description="Управление подключением" onClick={() => { openSettings("delivery"); setDeliveryPanel("yandex"); }} /></Card>}
-                {visitStats.totalVisits > 0 && <Card><MenuRow icon={<BarChart3 />} title="Статистика витрины" description="Источники переходов" onClick={() => openSettings("share")} /></Card>}
+                <Card><MenuRow icon={<BarChart3 />} title="Статистика витрин" description="Переходы по витринам и источникам" onClick={() => openSettings("share")} /></Card>
                 {homeServices.ai && <Card><MenuRow icon={<Sparkles />} title="TIYIN AI" description="Диалоги и настройки ассистента" onClick={() => openSettings("ai")} /></Card>}
               </div></>
             )}
@@ -2926,7 +2810,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
                   </p>
                   <button
                     type="button"
-                    onClick={() => openSettings("share")}
+                    onClick={() => { remember(); apps.openList(); }}
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-semibold tiyin-press"
                   >
                     <QrCode className="w-4 h-4" />
@@ -3740,7 +3624,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
         )}
         {activeTab === "connect" && preview && <div data-testid="demo-connect"><ConnectWorkspace embedded /></div>}
 
-        {activeTab === "catalog" && catalogPanel==="links" && <h1>Ссылки и QR</h1>}
+        {activeTab === "catalog" && catalogPanel==="links" && <h1>Статистика витрин</h1>}
         {/* TAB 5: SETTINGS */}
         {activeTab === "settings" && (
           <div key={settingsSection} className="space-y-4">
@@ -5245,301 +5129,9 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
           </div>
         )}
 
-        {activeTab === "catalog" && catalogPanel === "links" && (() => {
-              const allSources = [
-                {
-                  key: "direct",
-                  label: "Главная ссылка",
-                  subtitle: `${origin.replace(/^https?:\/\//, "")}/${business.slug}`,
-                  count: visitStats.directCount,
-                  kind: "direct" as const,
-                },
-                {
-                  key: "qr",
-                  label: "QR-код витрины",
-                  subtitle: "Сканирования с кассы, визиток и стендов",
-                  count: visitStats.qrCount,
-                  kind: "qr" as const,
-                },
-                ...trackingLinks.map((lnk) => ({
-                  key: lnk.code,
-                  label: lnk.label,
-                  subtitle: `${origin.replace(/^https?:\/\//, "")}/${business.slug}?ref=${lnk.code}`,
-                  count: visitStats.customCounts[lnk.code] || 0,
-                  kind: "custom" as const,
-                })),
-              ];
-
-              const totalTraffic = allSources.reduce((acc, s) => acc + s.count, 0);
-
-              return (
-                <div className="space-y-5">
-                  <div>
-                    <h1 className="text-[24px] font-bold tracking-[-0.025em] text-tiyin-ink">
-                      Ссылка и QR-код витрины
-                    </h1>
-                    <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
-                      Делитесь витриной и отслеживайте, откуда приходят ваши клиенты
-                    </p>
-                  </div>
-
-                  {/* 1. MAIN LINK + PRINTABLE QR */}
-                  <div className="tb-panel flex flex-col md:flex-row items-center gap-6">
-                    <div className="p-4 bg-white rounded-[18px] border border-[#E5E5EA] shadow-sm shrink-0">
-                      <QRCodeSVG value={qrPublicUrl} size={168} />
-                    </div>
-                    <div className="flex-1 space-y-4 w-full">
-                      <div>
-                        <label className="text-xs font-medium text-tiyin-muted block mb-1.5">
-                          Главная ссылка на витрину
-                        </label>
-                        <div className="flex flex-col sm:flex-row gap-2">
-                          <input
-                            type="text"
-                            readOnly
-                            value={publicUrl}
-                            className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-sm text-tiyin-ink"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(publicUrl);
-                              setCopied(true);
-                              setTimeout(() => setCopied(false), 2000);
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-[#1D1D1F] text-white text-sm font-semibold hover:bg-[#2C2C2E] tiyin-press shrink-0"
-                          >
-                            {copied ? (
-                              <Check className="w-4 h-4" />
-                            ) : (
-                              <Copy className="w-4 h-4" />
-                            )}
-                            {copied ? "Скопировано" : "Копировать"}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => window.print()}
-                          className="px-4 py-2 rounded-[12px] bg-tiyin-bg hover:bg-[#EBEBF0] border border-[#E5E5EA] text-xs sm:text-sm font-semibold text-tiyin-ink tiyin-press"
-                        >
-                          Распечатать QR-код
-                        </button>
-                        <span className="text-[11px] text-tiyin-muted">
-                          Переходы по QR считаются отдельно от главной ссылки
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 2. CUSTOM LINK GENERATOR WITH EXPLANATION */}
-                  <div className="tb-panel space-y-4">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-[10px] bg-[#0071E3]/[0.1] text-[#0071E3] flex items-center justify-center shrink-0">
-                          <Link2 className="w-4 h-4" />
-                        </span>
-                        <h2 className="text-[16px] font-semibold text-tiyin-ink tracking-[-0.015em]">
-                          Ссылки для рекламы и соцсетей
-                        </h2>
-                      </div>
-                      <p className="text-xs sm:text-[13px] text-tiyin-muted leading-relaxed">
-                        Создайте отдельную ссылку для любой площадки — TikTok, Instagram, шапка профиля, блогер или ваш сайт. Назовите её как угодно, скопируйте и разместите там, где нужно — счётчик ниже покажет, откуда приходит больше клиентов.
-                      </p>
-                    </div>
-
-                    <form
-                      onSubmit={handleCreateTrackingLink}
-                      className="flex flex-col sm:flex-row gap-2"
-                    >
-                      <input
-                        type="text"
-                        value={newTrackLabel}
-                        onChange={(e) => {
-                          setNewTrackLabel(e.target.value);
-                          if (trackLinkError) setTrackLinkError("");
-                        }}
-                        placeholder="Назовите ссылку (например: TikTok, Instagram, Сайт)"
-                        maxLength={50}
-                        className="flex-1 px-3.5 py-2.5 rounded-[12px] bg-tiyin-bg border border-[#E5E5EA] text-sm text-tiyin-ink placeholder:text-tiyin-muted focus:outline-none focus:bg-white focus:border-[#0071E3] transition"
-                      />
-                      <button
-                        type="submit"
-                        disabled={creatingTrackLink}
-                        className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-[12px] bg-tiyin-blue hover:bg-[#0062C4] text-white text-sm font-semibold tiyin-press disabled:opacity-50 shrink-0"
-                      >
-                        <Plus className="w-4 h-4" />
-                        <span>
-                          {creatingTrackLink ? "Создаём..." : "Сгенерировать ссылку"}
-                        </span>
-                      </button>
-                    </form>
-
-                    {trackLinkError && (
-                      <div className="text-xs text-[#FF3B30] font-medium">
-                        {trackLinkError}
-                      </div>
-                    )}
-
-                    {trackingLinks.length > 0 && (
-                      <div className="rounded-[16px] border border-[#E5E5EA] divide-y divide-[#E5E5EA]/70 overflow-hidden">
-                        {trackingLinks.map((lnk) => {
-                          const fullTrackUrl = `${publicUrl}?ref=${lnk.code}`;
-                          const isCopiedThis = copiedLinkCode === lnk.code;
-                          return (
-                            <div
-                              key={lnk.id}
-                              className="px-4 py-3 bg-[#FBFBFD] flex items-center justify-between gap-3"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="text-sm font-semibold text-tiyin-ink truncate">
-                                  {lnk.label}
-                                </div>
-                                <div className="text-xs text-tiyin-muted truncate mt-0.5">
-                                  {fullTrackUrl.replace(/^https?:\/\//, "")}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    navigator.clipboard.writeText(fullTrackUrl);
-                                    setCopiedLinkCode(lnk.code);
-                                    setTimeout(() => setCopiedLinkCode(null), 2000);
-                                  }}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[10px] bg-white hover:bg-tiyin-bg border border-[#E5E5EA] text-xs font-semibold text-tiyin-ink tiyin-press"
-                                >
-                                  {isCopiedThis ? (
-                                    <>
-                                      <Check className="w-3.5 h-3.5 text-[#34C759]" />
-                                      <span className="text-[#248A3D]">Скопировано</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="w-3.5 h-3.5 text-tiyin-muted" />
-                                      <span>Копировать</span>
-                                    </>
-                                  )}
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteTrackingLink(lnk.id)}
-                                  title="Удалить ссылку"
-                                  className="p-2 rounded-[10px] text-tiyin-muted hover:text-[#FF3B30] hover:bg-[#FF3B30]/[0.08] transition"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 3. TRAFFIC FLOW COUNTER BY SOURCE */}
-                  <div className="tb-panel space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-[10px] bg-tiyin-bg text-tiyin-ink flex items-center justify-center shrink-0">
-                          <BarChart3 className="w-4 h-4" />
-                        </span>
-                        <div>
-                          <h2 className="text-[16px] font-semibold text-tiyin-ink tracking-[-0.015em]">
-                            Откуда приходят клиенты
-                          </h2>
-                          <p className="text-xs text-tiyin-muted">
-                            Всего переходов за период:{" "}
-                            <strong className="text-tiyin-ink tiyin-price">
-                              {totalTraffic}
-                            </strong>
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Classic Apple iOS period switcher */}
-                      <div className="inline-flex p-1 rounded-[11px] bg-[#E5E5EA]/80 self-start">
-                        {(
-                          [
-                            { id: "today", label: "Сегодня" },
-                            { id: "7d", label: "7 дней" },
-                            { id: "30d", label: "30 дней" },
-                            { id: "all", label: "Всё время" },
-                          ] as const
-                        ).map((p) => (
-                          <button
-                            key={p.id}
-                            type="button"
-                            onClick={() => setVisitPeriod(p.id)}
-                            className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold transition ${
-                              visitPeriod === p.id
-                                ? "bg-white text-tiyin-ink shadow-sm"
-                                : "text-tiyin-muted hover:text-tiyin-ink"
-                            }`}
-                          >
-                            {p.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {trackingLoading ? (
-                      <div className="py-6 text-center text-xs text-tiyin-muted">
-                        Обновляем статистику переходов...
-                      </div>
-                    ) : trackingFailed ? <p role="alert">Не удалось обновить статистику.</p> : (
-                      <div className="space-y-3">
-                        {allSources.map((src) => {
-                          const pct =
-                            totalTraffic > 0
-                              ? Math.round((src.count / totalTraffic) * 100)
-                              : 0;
-                          return (
-                            <div
-                              key={src.key}
-                              className="p-3.5 rounded-[14px] bg-tiyin-bg border border-[#E5E5EA]/70 space-y-2"
-                            >
-                              <div className="flex items-center justify-between gap-3">
-                                <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-tiyin-ink truncate">
-                                    {src.label}
-                                  </div>
-                                  <div className="text-[11px] text-tiyin-muted truncate">
-                                    {src.subtitle}
-                                  </div>
-                                </div>
-                                <div className="text-right shrink-0">
-                                  <div className="text-sm font-bold text-tiyin-ink tiyin-price">
-                                    {src.count}{" "}
-                                    <span className="text-xs font-medium text-tiyin-muted">
-                                      перех.
-                                    </span>
-                                  </div>
-                                  <div className="text-[11px] font-semibold text-[#0071E3] tiyin-price">
-                                    {pct}%
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="h-1.5 w-full rounded-full bg-[#E5E5EA] overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-tiyin-blue transition-all duration-300"
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
+        {activeTab === "catalog" && catalogPanel === "links" && (
+          <StorefrontTraffic key={business.id} business={business.id} demo={Boolean(preview)} />
+        )}
       </main>
 
       {/* RECEIPT PREVIEW MODAL */}
