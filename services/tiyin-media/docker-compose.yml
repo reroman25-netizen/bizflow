@@ -15,6 +15,9 @@ services:
     security_opt: [no-new-privileges:true]
     pids_limit: 64
     stop_grace_period: 30s
+    networks:
+      - default
+      - tiyin-apps-private
     environment:
       TIYIN_MEDIA_WORKER_DATABASE_URL: ${TIYIN_MEDIA_WORKER_DATABASE_URL:?required}
       TIYIN_MEDIA_SUPABASE_URL: ${TIYIN_MEDIA_SUPABASE_URL:?required}
@@ -26,3 +29,8 @@ services:
       interval: 60s
       timeout: 5s
       retries: 3
+
+networks:
+  tiyin-apps-private:
+    external: true
+    name: tiyin-apps-private
