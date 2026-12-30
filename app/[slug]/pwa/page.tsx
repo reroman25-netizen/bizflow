@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import BusinessStorefrontPage from "../page";
+import BusinessStorefrontPage from "../Storefront";
 import { getStorefrontPwa } from "@/lib/storefrontPwaServer";
 
 export default async function StorefrontLaunch({ params, searchParams }: {

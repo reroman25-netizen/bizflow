@@ -14,6 +14,7 @@ import { getSupabaseClient } from "@/lib/supabaseClient";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { providers } from "./PayOverview";
 import { useMedia } from "./AppStudio";
+import { StorefrontAddress } from "./StorefrontAddress";
 
 export const sections: Record<string, string> = {
   "Информация о приложении": "profile",
@@ -408,6 +409,9 @@ export function AppManagement({ business, id, section, done, lock }: Props) {
                 "Добавляйте изображения в медиатеке. Пустые поля наследуют данные бизнеса."}
             </p>
             {field("name", "Название витрины", 40)}
+            {process.env.NEXT_PUBLIC_TIYIN_APPS === "1" && (
+              <StorefrontAddress business={business} app={id} name={model.name} lock={lock} />
+            )}
             <label className="am-field">
               Тип приложения
               <select

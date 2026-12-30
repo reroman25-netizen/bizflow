@@ -1,5 +1,5 @@
 import Link from "next/link";
-import Storefront from "@/app/[slug]/page";
+import Storefront from "@/app/[slug]/Storefront";
 import PublishedApp from "@/app/apps/[key]/Client";
 import { companyApp } from "@/lib/companyStorefront.server";
 

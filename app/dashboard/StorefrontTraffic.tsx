@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Card, PrimaryButton } from "@/components/business-ui";
 import { getSupabaseClient } from "@/lib/supabaseClient";
+import { requestStorefrontAddress } from "./StorefrontAddress";
 
 type Source = { code: string; label: string; count: number };
 type StorefrontReport = { id: string | null; name: string; total: number; sources: Source[] };
@@ -59,6 +60,21 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
     return () => controller.abort();
   }, [app, business, period, version, demo]);
 
+  const [address, setAddress] = useState<{ slug: string | null }>();
+  const [addressError, setAddressError] = useState("");
+  const [addressAttempt, retryAddress] = useState(0);
+  useEffect(() => {
+    if (mode !== "links" || !app || !url || demo) return;
+    setAddress(undefined);
+    setAddressError("");
+    const controller = new AbortController();
+    void requestStorefrontAddress(business, app, { signal: controller.signal }).then(
+      (value) => { if (!controller.signal.aborted) setAddress(value); },
+      (error) => { if (!controller.signal.aborted) setAddressError(error.message); },
+    );
+    return () => controller.abort();
+  }, [business, app, url, mode, demo, addressAttempt]);
+
   async function updateLink(e: FormEvent | null, id?: string) {
     e?.preventDefault();
     if (busy || (!id && !label.trim())) return;
@@ -96,8 +112,14 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
 
   if (mode === "links") {
     if (!url) return <Card><p>Публичная ссылка появится, когда витрина станет доступна покупателям.</p></Card>;
+    if (addressError) return <Card><p role="alert">{addressError}</p>
+      <button type="button" onClick={() => retryAddress((count) => count + 1)}>Повторить</button>
+    </Card>;
+    if (!address) return <p role="status">Загрузка ссылки…</p>;
+    const publicUrl = address.slug ? new URL("/" + address.slug, url).href : url;
     const refUrl = (code: string) => {
-      const target = new URL(url);
+      const target = new URL(publicUrl);
+      if (address.slug && code === "qr") target.searchParams.set("via", "app");
       target.searchParams.set("ref", code);
       return target.href;
     };
@@ -106,9 +128,9 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
         <div className="space-y-3 text-center" style={{ overflowWrap: "anywhere" }}>
           <strong>{name}</strong>
           <div><QRCodeSVG value={refUrl("qr")} marginSize={4} size={200} /></div>
-          <a href={url} target="_blank" rel="noopener">{url}</a>
+          <a href={publicUrl} target="_blank" rel="noopener">{publicUrl}</a>
           <div className="flex flex-wrap justify-center gap-2">
-            <button type="button" onClick={() => void copy(url)}>Скопировать ссылку</button>
+            <button type="button" onClick={() => void copy(publicUrl)}>Скопировать ссылку</button>
             <button type="button" onClick={() => window.print()}>Распечатать QR-код</button>
           </div>
           <p className="tb-muted">Переходы по QR учитываются отдельно.</p>
