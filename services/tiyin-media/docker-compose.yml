@@ -11,6 +11,13 @@ services:
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=536870912,mode=1777
+    volumes:
+      - type: bind
+        source: /opt/tiyin/certificates/postgres-ca.crt
+        target: /run/tiyin/postgres-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     pids_limit: 64
