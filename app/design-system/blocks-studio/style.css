@@ -759,3 +759,26 @@
   width: 36px;
   height: 36px;
 }
+
+.tiyin-blocks .photo-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border-radius: var(--radius, 12px);
+}
+.tiyin-blocks .photo > .photo-retry {
+  position: relative;
+  z-index: 1;
+  padding: 8px;
+  text-decoration: underline;
+}
+.tiyin-blocks .photo > .photo-preview {
+  position: absolute;
+  inset: 0;
+}
+.tiyin-blocks .photo > .photo-upgrade {
+  opacity: 0;
+}
+.tiyin-blocks .image-wrap:has(.photo-open:active) > .photo {
+  transform: scale(0.97);
+}

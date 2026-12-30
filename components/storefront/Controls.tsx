@@ -91,8 +91,29 @@ export function Gallery({ photos, name }: { photos: string[]; name: string }) {
   );
 }
 
-export function SlideVideo({ src, paused }: { src: string; paused: boolean }) {
+export function SlideVideo({ src, paused, poster, defer, fallback }: {
+  src: string;
+  paused: boolean;
+  poster?: string;
+  defer?: boolean;
+  fallback?: string;
+}) {
+  const [visibleSource, setVisibleSource] = useState(!defer);
+  const [original, setOriginal] = useState(false);
   const ref = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    if (!defer || visibleSource) return;
+    const video = ref.current!;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisibleSource(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setVisibleSource(true);
+    });
+    observer.observe(video);
+    return () => observer.disconnect();
+  }, [defer, visibleSource]);
   useEffect(() => {
     const video = ref.current!;
     if (paused || matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -101,7 +122,7 @@ export function SlideVideo({ src, paused }: { src: string; paused: boolean }) {
     }
     let visible = true;
     function update() {
-      if (visible && !document.hidden) void video.play().catch(() => {});
+      if (visible && !document.hidden && visibleSource) void video.play().catch(() => {});
       else video.pause();
     }
     const observer =
@@ -122,11 +143,13 @@ export function SlideVideo({ src, paused }: { src: string; paused: boolean }) {
       document.removeEventListener("visibilitychange", update);
       video.pause();
     };
-  }, [paused, src]);
+  }, [paused, src, visibleSource, original]);
   return (
     <video
       ref={ref}
-      src={src}
+      src={visibleSource ? (original ? fallback : src) : undefined}
+      poster={poster}
+      onError={() => { if (fallback && src !== fallback) setOriginal(true); }}
       muted
       loop
       playsInline

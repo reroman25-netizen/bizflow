@@ -1,10 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { slideMediaLimits } from "@/lib/businessMediaLimits";
 import { verifyBusinessOwnerRequest } from "@/lib/supabaseAdmin";
+import { storeVariants } from "@/lib/storefrontVariants.cjs";
+import { invalidateViewManifest } from "@/lib/appMedia.server";
 import { validateSlideMedia } from "@/lib/slideMediaFormat";
 import { storePublicStorefrontMedia, storefrontImageBucket, storefrontVideoBucket } from "@/lib/storefrontMedia";
 
 export const runtime = "nodejs";
+let processing = Promise.resolve();
+let queued = 0;
 
 async function readFile(request: NextRequest) {
   const reader = request.body?.getReader();
@@ -65,6 +69,29 @@ export async function POST(request: NextRequest) {
       return failure(isVideo
         ? "Не удалось сохранить видео. Повторите попытку. Если ошибка повторится, проверьте подключение хранилища видео."
         : "Не удалось сохранить фото в хранилище. Повторите попытку.", 502);
+    }
+    const business = owner.business.id;
+    invalidateViewManifest(business);
+    if (process.env.TIYIN_MEDIA_PROCESSING === "1" && upload.path) {
+      const path = upload.path;
+      after(async () => {
+        if (queued >= 4) {
+          console.warn("[storefront-media] worker queue full, originals retained");
+          return;
+        }
+        queued++;
+        processing = processing.then(async () => {
+          try {
+            await storeVariants(owner.admin, isVideo ? storefrontVideoBucket : storefrontImageBucket, path, media.bytes);
+          } catch (error) {
+            console.error("[storefront-media] derivative creation failed", error instanceof Error ? error.name : "processing");
+          } finally {
+            queued--;
+            invalidateViewManifest(business);
+          }
+        });
+        await processing;
+      });
     }
     return NextResponse.json({ url: upload.url, mediaType: media.mediaType });
   } catch {

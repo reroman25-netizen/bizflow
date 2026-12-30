@@ -23,20 +23,23 @@ export default function Client({ appKey, initialProduct }) {
       ?.register(root + "/sw.js", { scope: root })
       .catch(() => {});
     let ticket = 0,
-      old = "", previous = "";
+      old = "", previous = "", etag = "";
+    let pending = false;
     const refresh = async () => {
+      if (document.hidden || pending) return;
       const seq = ++ticket;
-      if (document.hidden) {
-        return;
-      }
+      pending = true;
       try {
         const r = await fetch(root + "/view", {
           cache: "no-store",
           credentials: "same-origin",
+          headers: etag ? { "If-None-Match": etag } : undefined,
         });
+        if (r.status === 304) return;
         if (!r.ok) throw Error();
         const raw = await r.text();
         if (ticket !== seq) return;
+        etag = r.headers.get("etag") || "";
         if (raw === previous) {
           set((current) => current || JSON.parse(raw));
           return;
@@ -54,16 +57,18 @@ export default function Client({ appKey, initialProduct }) {
         set(view);
       } catch {
         if (seq === ticket) set((current) => current?.blocksStudio ? current : false);
+      } finally {
+        pending = false;
       }
     };
     refresh();
     const timer = setInterval(refresh, 12000);
-    for (const e of ["pageshow", "focus", "visibilitychange", "pagehide"])
+    for (const e of ["pageshow", "focus", "visibilitychange", "pagehide", "online"])
       window.addEventListener(e, refresh);
     return () => {
       ticket++;
       clearInterval(timer);
-      for (const e of ["pageshow", "focus", "visibilitychange", "pagehide"])
+      for (const e of ["pageshow", "focus", "visibilitychange", "pagehide", "online"])
         window.removeEventListener(e, refresh);
     };
   }, [root]);

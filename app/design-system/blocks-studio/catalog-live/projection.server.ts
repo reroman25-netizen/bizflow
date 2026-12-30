@@ -25,7 +25,7 @@ export function projectBuyer(plan: StudioPlan, buyer: Catalog) {
     ...buyer,
     categories: buyer.categories.filter((item) =>
       categories.has(item.id) || [...buyer.products, ...buyer.services].some((p) => p.categoryId === item.id))
-      .map((item) => categories.has(item.id) ? item : { ...item, image: "" }),
+      .map((item) => categories.has(item.id) ? item : { ...item, image: "", optimized: undefined }),
     media: buyer.media.filter((item) => media.has(item.id)),
   };
   return { plan: { ...plan, blocks }, storefront };

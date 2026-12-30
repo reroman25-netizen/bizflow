@@ -5,7 +5,7 @@ import { variantLabel } from "@/lib/catalogVariants";
 import type { Profile, View } from "@/components/pwa/Renderer";
 import type { Catalog, Media, Social } from "../model";
 
-type Asset = View["assets"][number];
+type Asset = View["assets"][number] & { variants?: import("@/lib/appMedia.server").MediaVariants };
 type Offer = {
   id: string;
   name: string;
@@ -64,22 +64,22 @@ export function makeCatalog(
   brand?: { cover_url?: string | null; tagline?: string | null },
 ): Catalog {
   const inventory = new Map(assets.map((asset) => [asset.id, asset]));
-  const photos = new Set(
-    assets.filter((asset) => asset.kind === "image").map((asset) => asset.url),
-  );
+  const photos = new Map(assets.filter((asset) => asset.kind === "image").map((asset) => [asset.url, asset.variants]));
   const categories = new Map<
     string,
-    { id: string; name: string; image: string }
+    Catalog["categories"][number]
   >();
   const media: Media[] = [];
   for (const section of sections) {
     for (const name of section.categories) {
       const id = section.categoryIds?.[name];
       if (!id) continue;
+      const icon = inventory.get(section.icons?.[name] ?? "");
       categories.set(name, {
         id,
         name,
-        image: inventory.get(section.icons?.[name] ?? "")?.url ?? "",
+        image: icon?.url ?? "",
+        optimized: icon?.variants,
       });
     }
     for (const slide of section.slides) {
@@ -88,6 +88,7 @@ export function makeCatalog(
       media.push({
         id: slide.key,
         name: slide.title,
+        optimized: asset.variants,
         image: asset.kind === "image" ? asset.url : "",
         video: asset.kind === "video" ? asset.url : undefined,
       });
@@ -122,6 +123,14 @@ export function makeCatalog(
   };
   for (const offer of offers) {
     const config = offer.catalog_variants;
+    const urls = [offer.image_url, ...(offer.gallery_urls ?? [])];
+    const images = [...new Set(urls.filter((url): url is string => !!url && photos.has(url)))];
+    const optimized: NonNullable<Catalog["products"][number]["optimized"]> = {};
+    for (const url of [...images, ...(config?.variants.map((variant) => variant.photo) ?? [])]) {
+      if (!url) continue;
+      const variant = photos.get(url);
+      if (variant) optimized[url] = variant;
+    }
     const entry = {
       id: offer.id,
       name: offer.name,
@@ -129,13 +138,8 @@ export function makeCatalog(
       oldPrice: offer.old_price ?? undefined,
       description: offer.description ?? "",
       categoryId: categories.get(offer.category ?? "")?.id ?? "",
-      images: [
-        ...new Set(
-          [offer.image_url, ...(offer.gallery_urls ?? [])].filter(
-            (url): url is string => !!url && photos.has(url),
-          ),
-        ),
-      ],
+      images,
+      optimized: Object.keys(optimized).length ? optimized : undefined,
       available: offer.is_available !== false,
       variants: config?.variants.map((variant) => ({
         id: variant.id,

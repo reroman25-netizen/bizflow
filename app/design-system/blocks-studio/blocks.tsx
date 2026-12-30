@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react";
 import { lockPageScroll, trackOverlayViewport } from "@/components/ui/overlayViewport";
+import type { MediaVariants } from "@/lib/appMedia.server";
 import { SlideVideo } from "@/components/storefront/Controls";
 import {
   type Block,
@@ -55,23 +56,83 @@ export type Actions = {
   share?: () => void;
 };
 const ratio = (r: string) => r.replace(":", " / ");
+const loadedThumbnails = new Set<string>();
+function ResponsiveImage({ src, optimized, alt, large, priority, sizes, retryable }: {
+  src: string;
+  optimized?: MediaVariants;
+  alt: string;
+  large: boolean;
+  priority?: "high" | "eager";
+  sizes: string;
+  retryable: boolean;
+}) {
+  const [original, useOriginal] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [failed, fail] = useState(false);
+  const [ready, setReady] = useState(false);
+  const variant = original ? undefined : large ? optimized?.large ?? optimized?.small : optimized?.small;
+  const thumbnail = optimized?.small?.url;
+  const preview = large && !ready && thumbnail && variant?.url !== thumbnail && loadedThumbnails.has(thumbnail);
+  const source = variant?.url ?? src;
+  const refreshed = attempt ? source + (source.includes("?") ? "&" : "?") + "retry=" + attempt : source;
+  const choices = large && optimized?.small && variant && optimized.small.width < variant.width
+    ? [optimized.small, variant] : variant ? [variant] : [];
+  return (
+    <>
+      {preview && <img className="photo-preview" alt="" aria-hidden="true" src={thumbnail} />}
+      {failed ? (retryable ? (
+        <button className="photo-retry" type="button" onClick={(event) => {
+          event.stopPropagation();
+          retry((count) => count + 1);
+          fail(false);
+        }}>Повторить загрузку фото</button>
+      ) : <span>Не удалось загрузить фото</span>) : (
+        <img
+          className={preview ? "photo-upgrade" : undefined}
+          src={refreshed}
+          srcSet={choices.length && !attempt ? choices.map(({url, width}) => `${url} ${width}w`).join(", ") : undefined}
+          sizes={variant && !attempt ? sizes : undefined}
+          alt={alt}
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority === "high" ? "high" : undefined}
+          onLoad={(event) => {
+            setReady(true);
+            if (thumbnail && event.currentTarget.currentSrc === new URL(thumbnail, location.href).href) {
+              if (loadedThumbnails.size >= 128) loadedThumbnails.delete(loadedThumbnails.values().next().value!);
+              loadedThumbnails.add(thumbnail);
+            }
+          }}
+          onError={() => {
+            if (variant) useOriginal(true);
+            else fail(true);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
 export function Photo({
-  src,
-  video,
-  autoplay = false,
-  aspect = "1:1",
-  alt = "",
+  src, video, optimized, autoplay = false, aspect = "1:1", alt = "",
+  large = false, priority, retryable = false, sizes = "(max-width: 430px) 50vw, 215px",
 }: {
   src?: string;
   video?: string;
+  optimized?: MediaVariants;
   autoplay?: boolean;
   aspect?: string;
   alt?: string;
+  large?: boolean;
+  retryable?: boolean;
+  priority?: "high" | "eager";
+  sizes?: string;
 }) {
   return (
     <div className="photo" style={{ aspectRatio: ratio(aspect) }}>
-      {video ? <SlideVideo key={video} src={video} paused={!autoplay} />
-        : src ? <img src={src} alt={alt} loading="lazy" /> : <span>Нет фото</span>}
+      {video ? <SlideVideo key={video} src={optimized?.video ?? video} fallback={video}
+        poster={optimized?.poster} paused={!autoplay} defer />
+        : src ? <ResponsiveImage key={src} src={src} optimized={optimized} alt={alt} large={large}
+          priority={priority} sizes={sizes} retryable={retryable} /> : <span>Нет фото</span>}
     </div>
   );
 }
@@ -81,12 +142,14 @@ export function ProductCard({
   a,
   settings,
   service,
+  priority,
 }: {
   p: Product;
   b: Block;
   a: Actions;
   settings: StoreSettings;
   service?: Service;
+  priority?: "high" | "eager";
 }) {
   const price = p.variants?.length
     ? Math.min(
@@ -116,13 +179,20 @@ export function ProductCard({
       }
     >
       <div className="image-wrap">
-        <button className="image-button" onClick={open} aria-label={p.name}>
-          <Photo
-            src={p.images[0]}
-            aspect={b.layout === "list" ? "1:1" : b.ratio}
-            alt={p.name}
-          />
-        </button>
+        <Photo
+          src={p.images[0]}
+          optimized={p.optimized?.[p.images[0]]}
+          priority={priority}
+          large={b.size === "L"}
+          sizes={b.layout === "list" ? "105px" : b.layout === "rail"
+            ? ({ S: 108, M: service ? 166 : 150, L: 260 }[b.size]) + "px"
+            : b.size === "L" ? "(max-width: 430px) 100vw, 430px"
+            : b.size === "S" ? "(max-width: 430px) 33vw, 143px" : undefined}
+          retryable
+          aspect={b.layout === "list" ? "1:1" : b.ratio}
+          alt={p.name}
+        />
+        <button className="image-button photo-open" onClick={open} aria-label={p.name} />
         {old && old > shown ? (
           <span className="discount">
             −{Math.round(100 * (1 - shown / old))}%
@@ -227,7 +297,8 @@ export function ProductDetails({
   return (
     <Sheet close={close} full>
       <div className="details-photo">
-        <Photo src={photos[photo] ?? photos[0]} alt={p.name} />
+        <Photo src={photos[photo] ?? photos[0]} optimized={p.optimized?.[photos[photo] ?? photos[0]]}
+          alt={p.name} large retryable priority="high" sizes="(max-width: 430px) 100vw, 430px" />
         <div className="dots">
           {photos.map((_, i) => (
             <button
@@ -365,7 +436,7 @@ export function Sheet({
     </div>
   );
 }
-function Banner({ b, media, a }: { b: Block; media: Media[]; a: Actions }) {
+function Banner({ b, media, a, priority }: { b: Block; media: Media[]; a: Actions; priority?: boolean }) {
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
   const count = media.length;
@@ -386,7 +457,8 @@ function Banner({ b, media, a }: { b: Block; media: Media[]; a: Actions }) {
     >
       <button className="image-button" aria-label={m.video ? "Воспроизвести: " + m.name : undefined}
         onClick={() => a.media(m)}>
-        <Photo src={m.image} video={m.video} autoplay={b.autoplay} aspect={b.ratio} alt={m.name} />
+        <Photo src={m.image} video={m.video} optimized={m.optimized} autoplay={b.autoplay} aspect={b.ratio} alt={m.name}
+          sizes="(max-width: 430px) 100vw, 430px" priority={priority && index === 0 ? "high" : undefined} />
       </button>
       {b.indicator && count > 1 && b.bannerMode !== "single" && (
         <div className="dots">
@@ -414,11 +486,13 @@ export function BlockView({
   c,
   a,
   settings,
+  priority,
 }: {
   b: Block;
   c: Catalog;
   a: Actions;
   settings: StoreSettings;
+  priority?: boolean;
 }) {
   const selected = <T extends { id: string }>(items: T[]) =>
     b.ids
@@ -443,7 +517,7 @@ export function BlockView({
         </header>
       )}
       {b.kind === "banner" ? (
-        <Banner b={b} media={selected(c.media)} a={a} />
+        <Banner b={b} media={selected(c.media)} a={a} priority={priority} />
       ) : b.kind === "product" || b.kind === "service" ? (
         <div
           className={`collection ${b.layout} size-${b.size} ${b.kind === "service" ? "services" : ""}`}
@@ -451,7 +525,7 @@ export function BlockView({
           {(b.kind === "product"
             ? selected(c.products)
             : selected(c.services)
-          ).map((p) => (
+          ).map((p, index) => (
             <ProductCard
               key={p.id}
               p={p}
@@ -459,6 +533,7 @@ export function BlockView({
               a={a}
               settings={settings}
               service={b.kind === "service" ? (p as Service) : undefined}
+              priority={priority && index < 2 ? (index === 0 ? "high" : "eager") : undefined}
             />
           ))}
         </div>
@@ -471,7 +546,7 @@ export function BlockView({
               style={{ width: b.categorySize ?? 64 }}
             >
               {b.categoryStyle !== "text" && (
-                <Photo src={cat.image} alt={cat.name} />
+                <Photo src={cat.image} optimized={cat.optimized} alt={cat.name} sizes={(b.categorySize ?? 64) + "px"} />
               )}
               <span>{cat.name}</span>
             </button>
@@ -483,7 +558,7 @@ export function BlockView({
             <div key={m.id}>
               <button className="media-tile" aria-label={m.video ? "Воспроизвести: " + m.name : undefined}
                 onClick={() => a.media(m)}>
-                <Photo src={m.image} video={m.image ? undefined : m.video} aspect={b.ratio} alt={m.name} />
+                <Photo src={m.image} video={m.image ? undefined : m.video} optimized={m.optimized} aspect={b.ratio} alt={m.name} />
                 {b.mode === "video" && b.play !== false && (
                   <span className="play">
                     <Play fill="white" size={18} />

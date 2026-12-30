@@ -1,3 +1,5 @@
+import type { MediaVariants } from "@/lib/appMedia.server";
+
 export type Size = "S" | "M" | "L";
 export type Layout = "rail" | "grid" | "list";
 export type Kind =
@@ -24,6 +26,7 @@ export type Product = {
   description: string;
   categoryId: string;
   images: string[];
+  optimized?: Record<string, MediaVariants>;
   variants?: Variant[];
   available?: boolean;
 };
@@ -32,8 +35,9 @@ export type Service = Product & {
   action: "book" | "reserve" | "request" | "buy" | "details";
   priceMode: "from" | "exact";
 };
-export type Category = { id: string; name: string; image: string };
+export type Category = { id: string; name: string; image: string; optimized?: MediaVariants };
 export type Media = {
+  optimized?: MediaVariants;
   id: string;
   name: string;
   image: string;

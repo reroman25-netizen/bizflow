@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import sharp from "sharp";
 import { published, checkCart, buyerProducts, type Snapshot } from "@/lib/pwa.server";
 import { appsPool } from "@/lib/appsPool.server.cjs";
-import { manifest } from "@/lib/appMedia.server";
+import { manifest, viewManifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { entries } from "@/lib/auth/entry.server";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
@@ -117,7 +118,7 @@ async function handle(req: Request, { params }: Context) {
   }
   const files =
     stage || released || process.env.TIYIN_APPS_MEDIA === "1"
-      ? await manifest(getSupabaseAdmin(), row.business)
+      ? await (file === "view" ? viewManifest : manifest)(getSupabaseAdmin(), row.business)
       : [];
   const inventory = files.map((x) => ({
     ...x,
@@ -191,13 +192,18 @@ async function handle(req: Request, { params }: Context) {
     const catalog = isolated?.snapshot && blocks
       ? makeCatalog(v.name, v.profile, products, isolated.snapshot.sections ?? [], inventory, enabled && v.shop, released, brand ?? undefined)
       : null;
-    return Response.json({
+    const json = JSON.stringify({
       ...v,
       products,
       ...(catalog ? { blocksStudio: projectBuyer(isolated?.document?.plan ?? initialBlocks(catalog), catalog) } : {}),
       checkout: enabled && v.shop,
       account: account ? { key, endpoint: base, google } : undefined,
     });
+    const etag = '"' + createHash("sha256").update(json).digest("base64url") + '"';
+    const headers = { ETag: etag, "Content-Type": "application/json" };
+    return req.headers.get("if-none-match") === etag
+      ? new Response(null, { status: 304, headers })
+      : new Response(json, { headers });
   }
   if (file === "manifest.webmanifest")
     return Response.json(

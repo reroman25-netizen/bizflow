@@ -610,6 +610,12 @@ export default function Storefront({
           l.quantity
       );
     }, 0);
+  const pageBlocks = blocks.filter((block) => onPage(block) && (editing || block.visible));
+  const firstPhotoBlock = !editing && pageBlocks.find((block) => block.ids.some((id) => (
+    block.kind === "product" ? c.products.some((product) => product.id === id && product.images.length > 0) :
+    block.kind === "service" ? c.services.some((service) => service.id === id && service.images.length > 0) :
+    block.kind === "banner" && c.media.some((media) => media.id === id && media.image)
+  )));
   const showPageBlocks = page === "home" || (isOverview && !query && !cat && !scope);
   const listing = [...c.products, ...c.services].filter(
     (p) =>
@@ -753,9 +759,7 @@ export default function Storefront({
             )}
           {showPageBlocks && (
             <>
-              {blocks
-                .filter((b) => onPage(b) && (editing || b.visible))
-                .map((b) => (
+              {pageBlocks.map((b) => (
                   <div
                     key={b.id}
                     data-block-id={b.id}
@@ -819,7 +823,7 @@ export default function Storefront({
                         </button>
                       </div>
                     )}
-                    <BlockView b={b} c={c} a={a} settings={settings} />
+                    <BlockView b={b} c={c} a={a} settings={settings} priority={!!firstPhotoBlock && firstPhotoBlock.id === b.id} />
                   </div>
                 ))}
               {editing && (
@@ -858,7 +862,7 @@ export default function Storefront({
                 </div>
               )}
               <div className="collection grid size-M">
-                {listing.map((p) => (
+                {listing.map((p, index) => (
                   <ProductCard
                     key={p.id}
                     p={p}
@@ -870,6 +874,7 @@ export default function Storefront({
                     a={actions}
                     settings={settings}
                     service={"duration" in p ? (p as Service) : undefined}
+                    priority={index < 2 && (!showPageBlocks || !firstPhotoBlock) ? (index === 0 ? "high" : "eager") : undefined}
                   />
                 ))}
               </div>
@@ -1068,8 +1073,13 @@ export default function Storefront({
               <video
                 controls
                 playsInline
-                poster={media.image}
-                src={media.video}
+                poster={media.optimized?.poster || media.image}
+                src={media.optimized?.video || media.video}
+                onError={(event) => {
+                  if (media.optimized?.video && event.currentTarget.src === media.optimized.video) {
+                    event.currentTarget.src = media.video!;
+                  }
+                }}
               />
             ) : (
               <>

@@ -20,7 +20,7 @@ export async function storePublicStorefrontMedia(
 ) {
   const { path, bucket, error } = await storeBusinessObject(supabase, businessId, target.bucket, target.folder, body, extension, contentType, "3600");
   if (error) return { error };
-  return { url: bucket.getPublicUrl(path).data.publicUrl };
+  return { url: bucket.getPublicUrl(path).data.publicUrl, path };
 }
 
 export async function storePrivateConnectMedia(
