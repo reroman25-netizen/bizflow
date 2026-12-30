@@ -1,0 +1,8 @@
+**
+!services/
+!services/tiyin-media/
+!services/tiyin-media/package.json
+!services/tiyin-media/package-lock.json
+!services/tiyin-media/worker.cjs
+!lib/
+!lib/storefrontVariants.cjs

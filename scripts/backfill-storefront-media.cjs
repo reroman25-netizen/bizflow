@@ -1,5 +1,6 @@
 const { parseArgs } = require("node:util");
 const { createClient } = require("@supabase/supabase-js");
+const { enqueueMedia } = require("../lib/tiyinMediaQueue.cjs");
 const { storeVariants } = require("../lib/storefrontVariants.cjs");
 const { values } = parseArgs({ options: {
   business: { type: "string" }, apply: { type: "boolean" },
@@ -15,7 +16,8 @@ async function main() {
   const limit = Number(values.limit);
   if (!uuid.test(values.business ?? "") || !Number.isInteger(limit) || limit < 1 || limit > 100)
     throw Error("Specify a business UUID and a batch limit between 1 and 100.");
-  if (values.apply && process.env.TIYIN_MEDIA_PROCESSING !== "1")
+  const useService = process.env.TIYIN_MEDIA_SERVICE === "1";
+  if (values.apply && !useService && process.env.TIYIN_MEDIA_PROCESSING !== "1")
     throw Error("Enable processing only on the approved Kazakhstan media worker.");
   const client = createClient(
     process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -44,12 +46,18 @@ async function main() {
     }
     if (batch.length >= limit) break;
   }
+  let queued = 0;
   let converted = 0;
   let skipped = 0;
   let failed = 0;
   if (values.apply) {
     for (const path of batch) {
       try {
+        if (useService) {
+          if (await enqueueMedia(values.business, bucket, path)) queued++;
+          else skipped++;
+          continue;
+        }
         const { data, error } = await storage.download(path);
         if (error || !data || data.size > (values.video ? 50 : 30) * 1024 * 1024) throw Error();
         const outputs = await storeVariants(client, bucket, path, Buffer.from(await data.arrayBuffer()));
@@ -62,7 +70,7 @@ async function main() {
     }
   }
   console.log(JSON.stringify({ mode: values.apply ? "apply" : "dry-run", candidates: batch.length,
-    converted, skipped, failed, after: batch.at(-1) ?? values.after }));
+    queued, converted, skipped, failed, after: batch.at(-1) ?? values.after }));
   if (failed) process.exitCode = 1;
 }
 main().catch((error) => { console.error(error.message); process.exitCode = 1; });
