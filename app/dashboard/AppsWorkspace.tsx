@@ -46,6 +46,7 @@ import {
   Metrics,
   PrimaryButton,
 } from "@/components/business-ui";
+import { Button } from "@/components/ui/Button";
 import { Navigation } from "@/components/ui/Navigation";
 import { Sheet } from "@/components/ui/Sheet";
 import { useAppOrders } from "./useAppOrders";
@@ -455,6 +456,10 @@ export function AppsWorkspace({
   const { current: x, route, go, update } = m,
     raw = x.draft;
   const blocksMode = x.blocksWorkspace === true && !m.demo;
+  const [logos, setLogos] = useState<Record<string, string | undefined>>({});
+  const rememberLogo = useCallback((app: string, logo: string | undefined) => {
+    setLogos((old) => old[app] === logo ? old : { ...old, [app]: logo });
+  }, []);
   const [visited, visit] = useState<string[]>([]);
   useEffect(() => {
     if (blocksMode && route === "design")
@@ -775,68 +780,82 @@ export function AppsWorkspace({
   );
   return (
     <section className="ta-space tb-stack">
-      <div className="tb-row">
-        <button className="tb-icon" aria-label="Назад" onClick={back}>
-          <ChevronLeft />
-        </button>
-        <div className="tb-grow">
-          <small>
-            {!blocksMode && route === "design" && !m.demo && x.revision && !x.dirty
-              ? "Сохранено · версия " + x.revision
-              : m.demo
-                ? "TIYIN APPS · ДЕМО"
-                : "TIYIN APPS"}
-          </small>
+      {blocksMode && route !== "list" ? (
+        <div className="ta-app-header">
+          <Button size="icon" variant="ghost" aria-label="Назад" onClick={back}>
+            <ChevronLeft size={20} />
+          </Button>
+          <Button variant="ghost" className="ta-name ta-app-switch" aria-haspopup="dialog"
+            onClick={() => tool("Мои приложения")}>
+            <span className="ta-app-logo" aria-hidden="true">
+              {logos[x.id] ? <img src={logos[x.id]} alt="" /> : x.name.slice(0, 1)}
+            </span>
+            <span className="ta-app-name">{x.name}</span>
+            <ChevronsUpDown size={16} />
+          </Button>
+          <small className="ta-app-brand">TIYIN APPS</small>
+        </div>
+      ) : (
+        <div className="tb-row">
+          <button className="tb-icon" aria-label="Назад" onClick={back}>
+            <ChevronLeft />
+          </button>
+          <div className="tb-grow">
+            <small>
+              {!blocksMode && route === "design" && !m.demo && x.revision && !x.dirty
+                ? "Сохранено · версия " + x.revision
+                : m.demo
+                  ? "TIYIN APPS · ДЕМО"
+                  : "TIYIN APPS"}
+            </small>
+            {route === "list" ? (
+              <h1>Мои приложения</h1>
+            ) : (
+              <button className="ta-name" onClick={() => tool("Мои приложения")}>
+                {x.name}
+                <ChevronsUpDown size={17} />
+              </button>
+            )}
+          </div>
+          {!blocksMode && route === "design" && undo.length > 0 && (
+            <button
+              className="tb-icon"
+              aria-label="Отменить изменение оформления"
+              disabled={m.busy}
+              onClick={() => {
+                const step = undo[undo.length - 1];
+                update({ draft: step.draft });
+                select(step.page);
+                setUndo(undo.slice(0, -1));
+              }}
+            >
+              <Undo2 size={17} />
+            </button>
+          )}
           {route === "list" ? (
-            <h1>Мои приложения</h1>
+            <button
+              className="tb-icon"
+              aria-label="Создать приложение"
+              onClick={() => tool("Создать приложение")}
+            >
+              <Plus />
+            </button>
           ) : (
-            <button className="ta-name" onClick={() => tool("Мои приложения")}>
-              {x.name}
-              <ChevronsUpDown size={17} />
+            <button
+              className="tb-icon"
+              aria-label="Клиентский предпросмотр"
+              onClick={() => tool("Предпросмотр")}
+            >
+              <Eye />
+            </button>
+          )}
+          {!blocksMode && route === "design" && (
+            <button className="ta-publish" onClick={() => tool("Публикация")}>
+              Опубликовать
             </button>
           )}
         </div>
-        {!blocksMode && route === "design" && undo.length > 0 && (
-          <button
-            className="tb-icon"
-            aria-label="Отменить изменение оформления"
-            disabled={m.busy}
-            onClick={() => {
-              const step = undo[undo.length - 1];
-              update({ draft: step.draft });
-              select(step.page);
-              setUndo(undo.slice(0, -1));
-            }}
-          >
-            <Undo2 size={17} />
-          </button>
-        )}
-        {route === "list" ? (
-          <button
-            className="tb-icon"
-            aria-label="Создать приложение"
-            onClick={() => tool("Создать приложение")}
-          >
-            <Plus />
-          </button>
-        ) : (
-          <button
-            className="tb-icon"
-            aria-label="Клиентский предпросмотр"
-            onClick={() => {
-              if (blocksMode) go("design");
-              else tool("Предпросмотр");
-            }}
-          >
-            <Eye />
-          </button>
-        )}
-        {!blocksMode && route === "design" && (
-          <button className="ta-publish" onClick={() => tool("Публикация")}>
-            Опубликовать
-          </button>
-        )}
-      </div>
+      )}
       {m.busy && <p role="status">Загрузка…</p>}
       {m.warning && (
         <p role="alert">
@@ -1083,7 +1102,7 @@ export function AppsWorkspace({
             <BlocksWorkspace
               app={item.id} embedded activeScreen={active && !panel}
               connectBack={active ? m.connectPreviewBack : undefined}
-              publicHref={"/apps/" + item.id}
+              onLogo={rememberLogo}
             />
           </div>;
       })}

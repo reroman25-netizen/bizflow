@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import dynamic from "next/dynamic";
+import { Button } from "@/components/ui/Button";
 import {
   House,
   LayoutGrid,
@@ -511,6 +512,7 @@ export default function Storefront({
   const [draft, setDraft] = useState<Block | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  const [manualShare, setManualShare] = useState(false);
   const change = (id: string, delta: number, v?: string) => {
     if (!commerce) {
       setCart((old) => changeCart(old, id, v, delta));
@@ -541,7 +543,8 @@ export default function Storefront({
   useEffect(() => {
     if (!connected.connectBack) return;
     connected.connectBack(() => {
-      if (draft) setDraft(null);
+      if (manualShare) setManualShare(false);
+      else if (draft) setDraft(null);
       else if (library) setLibrary(false);
       else if (detail) setDetail(null);
       else if (media) setMedia(null);
@@ -550,7 +553,7 @@ export default function Storefront({
       return true;
     });
     return () => connected.connectBack?.(null);
-  }, [connected.connectBack, draft, library, detail, media, page]);
+  }, [connected.connectBack, draft, library, detail, media, page, manualShare]);
   const navigate = (p: StorefrontPage) => {
     setPage(p);
     setScope(null);
@@ -640,23 +643,34 @@ export default function Storefront({
       price: undefined,
       id: line.variantId ?? line.productId,
     }));
-  const share = async () => {
+  async function share() {
     if (!connected.publicHref) return;
     const url = new URL(connected.publicHref, window.location.origin).href;
-    if (navigator.share) await navigator.share({ url });
-    else await navigator.clipboard.writeText(url);
-  };
+    if (navigator.share) {
+      try {
+        await navigator.share({ url });
+        return;
+      } catch (error) {
+        if (!connected.embedded || (error instanceof Error && error.name === "AbortError")) return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      if (connected.embedded) setNotice("Ссылка скопирована");
+    } catch {
+      if (connected.embedded) setManualShare(true);
+    }
+  }
+  function toggleEditor() {
+    navigate(isOverview ? "overview" : "home");
+    setEditing((open) => !open);
+  }
   return (
     <div className="tiyin-blocks">
-      {!connected.readOnly && (
+      {!connected.readOnly && !connected.embedded && (
         <aside className="studio">
           {connected.demo && connected.tools}
-          <button
-            onClick={() => {
-              navigate(isOverview ? "overview" : "home");
-              setEditing((x) => !x);
-            }}
-          >
+          <button onClick={toggleEditor}>
             {editing ? "Вид покупателя" : "Редактировать"}
           </button>
         </aside>
@@ -686,23 +700,30 @@ export default function Storefront({
           </span>
           <div className="grow">
             <strong>{c.company.name}</strong>
-            <small className="muted">{c.company.subtitle}</small>
+            {!connected.embedded && <small className="muted">{c.company.subtitle}</small>}
           </div>
-          <button
-            className="round"
-            aria-label="Избранное"
-            onClick={() => navigate("favorites")}
-          >
-            <Heart size={20} />
-          </button>
-          <button
-            className="round"
-            aria-label="Поделиться"
-            disabled={!connected.publicHref}
-            onClick={() => void share().catch(() => undefined)}
-          >
-            <Share2 size={20} />
-          </button>
+          {connected.embedded ? (
+            <>
+              <Button type="button" variant="secondary" size="sm" className="store-editor-toggle"
+                leftIcon={<Pencil size={16} />} onClick={toggleEditor}>
+                {editing ? "Вид покупателя" : "Редактировать"}
+              </Button>
+              <Button type="button" variant="secondary" size="icon" className="store-editor-share"
+                aria-label="Поделиться" disabled={!connected.publicHref} onClick={() => void share()}>
+                <Share2 size={20} />
+              </Button>
+            </>
+          ) : (
+            <>
+              <button className="round" aria-label="Избранное" onClick={() => navigate("favorites")}>
+                <Heart size={20} />
+              </button>
+              <button className="round" aria-label="Поделиться" disabled={!connected.publicHref}
+                onClick={() => void share()}>
+                <Share2 size={20} />
+              </button>
+            </>
+          )}
         </header>
         <div className="screen">
           {notice && (
@@ -713,7 +734,7 @@ export default function Storefront({
               </button>
             </div>
           )}
-          {!editing &&
+          {!connected.embedded && !editing &&
             settings.search &&
             ["home", "overview"].includes(page) && (
               <label className="search">
@@ -972,6 +993,17 @@ export default function Storefront({
           ))}
         </nav>
       </main>
+      {manualShare && connected.publicHref && (
+        <Sheet title="Поделиться" close={() => setManualShare(false)}>
+          <div className="panel">
+            <label>
+              Ссылка на витрину
+              <input readOnly value={new URL(connected.publicHref, window.location.origin).href}
+                onFocus={(event) => event.currentTarget.select()} />
+            </label>
+          </div>
+        </Sheet>
+      )}
       {library && (
         <Library
           c={c}

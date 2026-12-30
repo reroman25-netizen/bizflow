@@ -4,7 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Card, PrimaryButton } from "@/components/business-ui";
 import { getSupabaseClient } from "@/lib/supabaseClient";
-import { requestStorefrontAddress } from "./StorefrontAddress";
+import { requestStorefrontAddress, storefrontPublicUrl } from "./StorefrontAddress";
 
 type Source = { code: string; label: string; count: number };
 type StorefrontReport = { id: string | null; name: string; total: number; sources: Source[] };
@@ -116,7 +116,7 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
       <button type="button" onClick={() => retryAddress((count) => count + 1)}>Повторить</button>
     </Card>;
     if (!address) return <p role="status">Загрузка ссылки…</p>;
-    const publicUrl = address.slug ? new URL("/" + address.slug, url).href : url;
+    const publicUrl = storefrontPublicUrl(address.slug, url);
     const refUrl = (code: string) => {
       const target = new URL(publicUrl);
       if (address.slug && code === "qr") target.searchParams.set("via", "app");

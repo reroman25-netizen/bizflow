@@ -727,3 +727,35 @@
     font-size: max(16px, 1em) !important;
   }
 }
+
+.tiyin-blocks [data-workspace] .app-header {
+  padding: 12px;
+  background: var(--tiyin-surface);
+}
+.tiyin-blocks [data-workspace] .app-header .logo {
+  overflow: hidden;
+}
+.tiyin-blocks [data-workspace] .app-header .grow {
+  min-width: 0;
+}
+.tiyin-blocks [data-workspace] .app-header .grow > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tiyin-blocks [data-workspace] .app-header :is(.store-editor-toggle, .store-editor-share) {
+  flex: none;
+  color: var(--tiyin-ink);
+  background: var(--tiyin-bg);
+}
+.tiyin-blocks [data-workspace] .app-header .store-editor-toggle {
+  padding-inline: 8px;
+  gap: 4px;
+}
+.tiyin-blocks [data-workspace] .app-header .store-editor-share {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import Storefront from "./Storefront";
+import { requestStorefrontAddress, storefrontPublicUrl } from "@/app/dashboard/StorefrontAddress";
 import { captureStorefrontAnchor, restoreStorefrontAnchor } from "./scrollAnchor";
 import type { StudioPlan } from "./model";
 import type { StudioData } from "./catalog-live/model";
@@ -21,12 +22,12 @@ export async function accessToken() {
   return data.session.access_token;
 }
 
-export function Workspace({ app, guest = false, embedded, activeScreen = true, publicHref, connectBack }: {
+export function Workspace({ app, guest = false, embedded, activeScreen = true, onLogo, connectBack }: {
   app: string;
   guest?: boolean;
   embedded?: boolean;
   activeScreen?: boolean;
-  publicHref?: string;
+  onLogo?: (app: string, logo: string | undefined) => void;
   connectBack?: (handler: (() => boolean) | null) => void;
 }) {
   const [data, setData] = useState<StudioData>();
@@ -157,6 +158,43 @@ export function Workspace({ app, guest = false, embedded, activeScreen = true, p
     if (!status.current) void flush();
   }
 
+  const business = data?.owner?.business.id;
+  const logo = data?.owner?.catalog.company.logoImage;
+  const [publicHref, setPublicHref] = useState<string>();
+  const published = data?.published === true;
+  useEffect(() => {
+    if (business) onLogo?.(app, logo);
+  }, [app, business, logo, onLogo]);
+
+  useEffect(() => {
+    setPublicHref(undefined);
+    if (!embedded || !activeScreen || !business || !published) return;
+    let pending: AbortController | undefined;
+    const refresh = () => {
+      if (document.hidden) return;
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      void requestStorefrontAddress(business, app, { signal: request.signal }).then(
+        ({ slug }) => {
+          if (!request.signal.aborted) {
+            const fallback = new URL("/apps/" + app, window.location.origin).href;
+            setPublicHref(storefrontPublicUrl(slug, fallback));
+          }
+        },
+        () => { if (!request.signal.aborted) setPublicHref(undefined); },
+      );
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      pending?.abort();
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [app, business, embedded, activeScreen, published]);
+
   if (!data) return <p role={error ? "alert" : "status"}>{error || "Загрузка витрины…"}</p>;
   const owner = data.owner;
   return <>
@@ -181,7 +219,7 @@ export function Workspace({ app, guest = false, embedded, activeScreen = true, p
             }}>{saveError === 409 ? "Сохранить мою версию" : "Повторить сохранение"}</button>
           </div>
         ) : saving ? <div className="studio-save" role="status">Сохранение…</div> : null,
-        publicHref: data.published ? publicHref ?? "/apps/" + app : undefined,
+        publicHref: published ? (embedded ? publicHref : "/apps/" + app) : undefined,
       }} />
     </div>
   </>;

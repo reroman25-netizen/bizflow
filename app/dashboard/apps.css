@@ -588,3 +588,46 @@
 .ta-space>.tb-row>.tb-grow{min-width:0}
 @media(max-width:380px){.ta-space .ta-studio-bar button{font-size:12px;gap:3px;padding:6px}.ta-space .ta-publish{padding:10px 7px;font-size:12px}.ta-space>.tb-row{gap:5px}.ta-space>.tb-row small{font-size:10px}}
 .ta-space>.tb-row>.tb-grow>small{font-size:10px;line-height:1.1}.ta-space .ta-studio-bar button:first-child{color:var(--accent)}
+
+.ta-app-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.ta-app-header > button:first-child {
+  flex: none;
+}
+.ta-app-header .ta-app-switch {
+  background: var(--tiyin-surface);
+  padding-inline: 5px 10px;
+  border-radius: 12px;
+  font-size: 16px;
+  min-width: 0;
+}
+.ta-app-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ta-app-logo {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--ui-graphite, var(--tiyin-ink));
+  color: var(--tiyin-surface);
+}
+.ta-app-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ta-space .ta-app-brand {
+  margin-left: auto;
+  color: var(--tiyin-muted);
+  font-weight: 500;
+  white-space: nowrap;
+}

@@ -27,6 +27,10 @@ export async function requestStorefrontAddress(business: string, app: string, op
   return data;
 }
 
+export function storefrontPublicUrl(slug: string | null, fallback: string) {
+  return slug ? new URL("/" + slug, fallback).href : fallback;
+}
+
 export function StorefrontAddress({ business, app, name, lock }: {
   business: string; app: string; name: string; lock: (busy: boolean) => void;
 }) {
