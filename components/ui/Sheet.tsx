@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, ReactNode } from "react";
 import { X } from "lucide-react";
 import { useTelegramBack } from "./interaction";
+import { lockPageScroll, trackOverlayViewport } from "./overlayViewport";
 
 // Native modal focus isolation. The panel follows the pointer without React renders.
 export function Sheet({
@@ -97,32 +98,22 @@ export function Sheet({
   useTelegramBack(dismiss);
   useLayoutEffect(() => {
     const el = dialog.current!;
-    const root = document.documentElement;
-    const prev = root.style.overflow;
-    const y = window.scrollY;
     const trigger = document.activeElement;
-    root.style.overflow = "hidden";
+    const unlock = lockPageScroll();
+    const untrack = trackOverlayViewport(el);
+    // Focus the dialog itself before animating the offscreen panel. Focusing
+    // a control inside the translated panel can scroll its clipping box.
+    el.setAttribute("autofocus", "");
     el.showModal();
-    const viewport = window.visualViewport;
-    function resize() {
-      el.style.height = (viewport?.height ?? innerHeight) + "px";
-      el.style.top = (viewport?.offsetTop ?? 0) + "px";
-    }
-    resize();
-    viewport?.addEventListener("resize", resize);
-    viewport?.addEventListener("scroll", resize);
     paint(panel.current!.offsetHeight + 32);
     settle();
     return () => {
       cancelAnimationFrame(state.current.frame);
       el.close();
-      root.style.overflow = prev;
+      untrack();
+      unlock();
       if (trigger instanceof HTMLElement && trigger.isConnected)
         trigger.focus({ preventScroll: true });
-      if (window.scrollY !== y)
-        window.scrollTo({ top: y, behavior: "instant" });
-      viewport?.removeEventListener("resize", resize);
-      viewport?.removeEventListener("scroll", resize);
     };
   }, []);
   return (

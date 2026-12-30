@@ -667,6 +667,7 @@ export default function Storefront({
       <main
         className="phone"
         data-page={page}
+        data-live-nav={commerce ? settings.nav : undefined}
         style={
           {
             background: settings.background,

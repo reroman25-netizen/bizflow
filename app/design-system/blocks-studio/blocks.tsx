@@ -1,6 +1,8 @@
 "use client";
 import React, {
   useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
   type ReactNode,
   type CSSProperties,
@@ -24,6 +26,7 @@ import {
   LayoutGrid,
   X,
 } from "lucide-react";
+import { lockPageScroll, trackOverlayViewport } from "@/components/ui/overlayViewport";
 import { SlideVideo } from "@/components/storefront/Controls";
 import {
   type Block,
@@ -319,6 +322,20 @@ export function Sheet({
   close: () => void;
   full?: boolean;
 }) {
+  const overlay = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const trigger = document.activeElement;
+    const unlock = lockPageScroll();
+    const untrack = trackOverlayViewport(overlay.current!);
+    sheet.current?.focus({ preventScroll: true });
+    return () => {
+      untrack();
+      unlock();
+      if (trigger instanceof HTMLElement && trigger.isConnected)
+        trigger.focus({ preventScroll: true });
+    };
+  }, []);
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
@@ -327,8 +344,10 @@ export function Sheet({
     return () => window.removeEventListener("keydown", f);
   }, [close]);
   return (
-    <div className="overlay" onClick={close}>
+    <div ref={overlay} className="overlay" onClick={close}>
       <section
+        ref={sheet}
+        tabIndex={-1}
         className={"sheet " + (full ? "full" : "")}
         role="dialog"
         aria-modal="true"

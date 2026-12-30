@@ -537,7 +537,8 @@
 }
 .tiyin-blocks .overlay {
   position: fixed;
-  inset: 0;
+  inset: var(--overlay-top, 0px) 0 auto;
+  height: var(--overlay-height, 100dvh);
   background: #0006;
   /* The embedded editor must cover the existing TIYIN cabinet dock. */
   z-index: 46;
@@ -547,7 +548,7 @@
 }
 .tiyin-blocks .sheet {
   width: min(100%, 430px);
-  max-height: 90dvh;
+  max-height: min(90dvh, 90%);
   overflow: auto;
   background: white;
   border-radius: 16px 16px 0 0;
@@ -555,9 +556,12 @@
   flex-direction: column;
   overscroll-behavior: contain;
 }
+.tiyin-blocks .sheet:focus {
+  outline: none;
+}
 .tiyin-blocks .sheet.full {
-  height: 96dvh;
-  max-height: 96dvh;
+  height: min(96dvh, 96%);
+  max-height: 96%;
 }
 .tiyin-blocks .sheet-top {
   display: flex;
@@ -691,5 +695,36 @@
   .tiyin-blocks, .tiyin-blocks * {
     scroll-behavior: auto !important;
     transition: none !important;
+  }
+}
+
+/* Live storefronts own their dock. The editor and its preview keep the embedded layout. */
+.tiyin-blocks .phone[data-live-nav] {
+  --store-dock-gap: 0px;
+  --store-dock-space: calc(56px + var(--store-dock-gap) + var(--ui-bottom));
+  min-height: calc(100svh - var(--ui-top));
+  padding-bottom: var(--store-dock-space);
+}
+.tiyin-blocks .phone[data-live-nav="floating"] {
+  --store-dock-gap: 8px;
+}
+.tiyin-blocks .phone[data-live-nav="none"] {
+  --store-dock-space: var(--ui-bottom);
+}
+.tiyin-blocks .phone[data-live-nav] > nav {
+  position: fixed;
+  inset: auto 0 var(--store-dock-gap);
+  width: min(calc(100% - 2 * var(--store-dock-gap)), calc(430px - 2 * var(--store-dock-gap)));
+  margin: 0 auto;
+  padding-bottom: var(--ui-bottom);
+}
+.tiyin-blocks .phone[data-live-nav] .cart-bar {
+  bottom: var(--store-dock-space);
+}
+@supports (-webkit-touch-callout: none) {
+  .tiyin-blocks input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+  .tiyin-blocks select,
+  .tiyin-blocks textarea {
+    font-size: max(16px, 1em) !important;
   }
 }
