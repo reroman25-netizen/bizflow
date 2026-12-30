@@ -209,7 +209,7 @@ async function run(browser) {
     await category.scrollIntoViewIfNeeded();
     const top = await buyer.evaluate(() => scrollY);
     await category.click();
-    await buyer.getByRole("heading",{name:"Каталог",exact:true}).waitFor();
+    await buyer.getByRole("heading",{name:"Обзор",exact:true}).waitFor();
     await buyer.goBack();
     await category.waitFor();
     await buyer.waitForFunction(previous => Math.abs(scrollY-previous)<3,top);

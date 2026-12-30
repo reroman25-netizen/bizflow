@@ -43,12 +43,13 @@ const choices: Record<string, string[]> = {
 };
 const editable = new Map(Object.entries(Object.assign(
   // Older storefront documents still store their card background separately.
-  { mode: "", labels: false, cardSurface: "white" },
+  { mode: "", labels: false, cardSurface: "white", page: "overview" },
   ...kinds.map((kind) => createBlock(kind, [], { id: "" })),
 )));
 function validValue(key: string, value: unknown, example: unknown) {
   if (typeof value !== typeof example) return false;
   if (key === "id") return typeof value === "string" && uuid.test(value);
+  if (key === "page") return value === "overview";
   if (key === "kind") return kinds.includes(value as Kind);
   if (key === "title") return typeof value === "string" && value.length <= 120 && !/[<>\u0000-\u001f]/.test(value);
   if (key === "accent" || key === "background") return typeof value === "string" && /^#[\da-f]{6}$/i.test(value);

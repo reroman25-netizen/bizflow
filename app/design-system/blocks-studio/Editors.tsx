@@ -454,16 +454,6 @@ export function StoreControls({
       <div className="panel">
         <h2>Настройки витрины</h2>
         <SelectSetting
-          label="Нижнее меню"
-          value={value.nav}
-          options={[
-            ["floating", "Плавающее"],
-            ["fixed", "Обычное"],
-            ["none", "Без меню"],
-          ]}
-          onChange={(nav) => patch({ nav: nav as StoreSettings["nav"] })}
-        />
-        <SelectSetting
           label="Шапка"
           value={value.header}
           options={[
@@ -502,14 +492,6 @@ export function StoreControls({
           options={[8, 12, 16, 20]}
           onChange={(raw) => patch({ gap: Number(raw) })}
         />
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={value.navLabels}
-            onChange={(e) => patch({ navLabels: e.target.checked })}
-          />
-          Подписи в нижнем меню
-        </label>
         <label className="check">
           <input
             type="checkbox"

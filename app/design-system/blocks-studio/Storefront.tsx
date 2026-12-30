@@ -445,6 +445,7 @@ export type StorefrontConnection = {
   publicHref?: string;
   connectBack?: (handler: (() => boolean) | null) => void;
   demo?: boolean;
+  embedded?: boolean;
   initialProduct?: string;
   commerce?: {
     change: (
@@ -471,6 +472,8 @@ export type StorefrontConnection = {
   };
   readOnly?: boolean;
 };
+type StorefrontPage = "home" | "overview" | "cart" | "profile" | "favorites" | "media";
+
 export default function Storefront({
   connected,
 }: {
@@ -478,13 +481,23 @@ export default function Storefront({
 }) {
   const { settings, blocks } = connected.plan;
   const { commerce } = connected;
-  const setBlocks = (update: (value: Block[]) => Block[]) =>
-    connected.save?.({ settings, blocks: update(blocks) });
-  const setSettings = (update: (value: StoreSettings) => StoreSettings) =>
-    connected.save?.({ blocks, settings: update(settings) });
   const [editing, setEditing] = useState(false);
-  const c = editing ? connected.catalog : connected.buyer;
-  const [page, setPage] = useState("home");
+  const [page, setPage] = useState<StorefrontPage>("home");
+  const isOverview = page === "overview";
+  const editablePage = page === "home" || isOverview;
+  const c = editing && editablePage ? connected.catalog : connected.buyer;
+  const onPage = (block: Block) => (block.page === "overview") === isOverview;
+  function setBlocks(update: (value: Block[]) => Block[]) {
+    if (!editablePage) return;
+    const other = blocks.filter((block) => !onPage(block));
+    const next = update(blocks.filter(onPage));
+    if (isOverview) {
+      const overview = next.map((block): Block => ({ ...block, page: "overview" }));
+      connected.save?.({ settings, blocks: [...other, ...overview] });
+    } else {
+      connected.save?.({ settings, blocks: [...next, ...other] });
+    }
+  }
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("");
   const [scope, setScope] = useState<string[] | null>(null);
@@ -538,7 +551,7 @@ export default function Storefront({
     });
     return () => connected.connectBack?.(null);
   }, [connected.connectBack, draft, library, detail, media, page]);
-  const navigate = (p: string) => {
+  const navigate = (p: StorefrontPage) => {
     setPage(p);
     setScope(null);
     setCat("");
@@ -562,7 +575,7 @@ export default function Storefront({
         .reduce((n, l) => n + l.quantity, 0),
     change: (id, d) => change(id, d),
     category: (id) => {
-      navigate("catalog");
+      navigate("overview");
       setCat(id);
     },
     all: (b) => {
@@ -570,7 +583,7 @@ export default function Storefront({
         navigate("media");
         setScope(b.ids);
       } else {
-        navigate("catalog");
+        navigate("overview");
         if (b.kind !== "category") setScope(b.ids);
       }
     },
@@ -581,7 +594,7 @@ export default function Storefront({
       ? () => void share().catch(() => undefined)
       : undefined,
   };
-  const a = editing ? { ...inert, notice: setNotice } : actions;
+  const a = editing && editablePage ? { ...inert, notice: setNotice } : actions;
   const total =
     commerce?.total ??
     cart.reduce((sum, l) => {
@@ -594,6 +607,7 @@ export default function Storefront({
           l.quantity
       );
     }, 0);
+  const showPageBlocks = page === "home" || (isOverview && !query && !cat && !scope);
   const listing = [...c.products, ...c.services].filter(
     (p) =>
       (!query || p.name.toLowerCase().includes(query.toLowerCase())) &&
@@ -639,35 +653,20 @@ export default function Storefront({
           {connected.demo && connected.tools}
           <button
             onClick={() => {
-              navigate("home");
+              navigate(isOverview ? "overview" : "home");
               setEditing((x) => !x);
             }}
           >
             {editing ? "Вид покупателя" : "Редактировать"}
           </button>
-          <label>
-            Меню{" "}
-            <select
-              value={settings.nav}
-              onChange={(e) =>
-                setSettings((s) => ({
-                  ...s,
-                  nav: e.target.value as StoreSettings["nav"],
-                }))
-              }
-            >
-              <option value="floating">Плавающее</option>
-              <option value="fixed">Обычное</option>
-              <option value="none">Без меню</option>
-            </select>
-          </label>
         </aside>
       )}
       {connected.saveFeedback}
       <main
         className="phone"
         data-page={page}
-        data-live-nav={commerce ? settings.nav : undefined}
+        data-live-nav={commerce ? "floating" : undefined}
+        data-workspace={connected.embedded || undefined}
         style={
           {
             background: settings.background,
@@ -716,7 +715,7 @@ export default function Storefront({
           )}
           {!editing &&
             settings.search &&
-            ["home", "catalog"].includes(page) && (
+            ["home", "overview"].includes(page) && (
               <label className="search">
                 <Search size={18} />
                 <input
@@ -724,17 +723,17 @@ export default function Storefront({
                   placeholder="Поиск по каталогу"
                   onChange={(e) => {
                     setQuery(e.target.value);
-                    setPage("catalog");
+                    setPage("overview");
                     setCat("");
                     setScope(null);
                   }}
                 />
               </label>
             )}
-          {page === "home" ? (
+          {showPageBlocks && (
             <>
               {blocks
-                .filter((b) => editing || b.visible)
+                .filter((b) => onPage(b) && (editing || b.visible))
                 .map((b) => (
                   <div
                     key={b.id}
@@ -808,10 +807,11 @@ export default function Storefront({
                 </button>
               )}
             </>
-          ) : page === "catalog" || page === "favorites" ? (
+          )}
+          {page === "home" || (isOverview && editing) ? null : page === "overview" || page === "favorites" ? (
             <>
-              <h2>{page === "favorites" ? "Избранное" : "Каталог"}</h2>
-              {page === "catalog" && (
+              <h2>{page === "favorites" ? "Избранное" : "Обзор"}</h2>
+              {page === "overview" && (
                 <div className="pills">
                   <button
                     className={!cat ? "selected" : ""}
@@ -952,35 +952,25 @@ export default function Storefront({
             Корзина · {count} <span>{money(total)}</span>
           </button>
         )}
-        {settings.nav !== "none" && !editing && (
-          <nav className={settings.nav} aria-label="Меню витрины">
-            {[
-              { id: "home", n: "Главная", I: House },
-              { id: "catalog", n: "Каталог", I: LayoutGrid },
-              { id: "cart", n: "Корзина", I: ShoppingBag },
-              { id: "profile", n: "Профиль", I: UserRound },
-            ].map(({ id, n, I }) => (
-              <button
-                key={id}
-                className={page === id ? "active" : ""}
-                aria-label={n}
-                aria-current={page === id ? "page" : undefined}
-                onClick={() => navigate(id)}
-              >
-                <I size={22} />
-                {settings.navLabels && <small>{n}</small>}
-              </button>
-            ))}
-          </nav>
-        )}
-        {editing && (
-          <button
-            className="cta dark cart-bar"
-            onClick={() => setLibrary(true)}
-          >
-            <Plus size={18} /> Добавить блок
-          </button>
-        )}
+        <nav className="floating" aria-label="Меню витрины">
+          {([
+            { id: "home", n: "Главная", I: House },
+            { id: "overview", n: "Обзор", I: LayoutGrid },
+            { id: "cart", n: "Корзина", I: ShoppingBag },
+            { id: "profile", n: "Профиль", I: UserRound },
+          ] as const).map(({ id, n, I }) => (
+            <button
+              key={id}
+              className={page === id ? "active" : ""}
+              aria-label={n}
+              aria-current={page === id ? "page" : undefined}
+              onClick={() => navigate(id)}
+            >
+              <I size={22} />
+              <small>{n}</small>
+            </button>
+          ))}
+        </nav>
       </main>
       {library && (
         <Library

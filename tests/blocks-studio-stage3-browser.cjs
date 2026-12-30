@@ -175,7 +175,7 @@ async function run(browser) {
     const top=await guest.evaluate(()=>scrollY);
     const height=await category.evaluate(node=>node.getBoundingClientRect().height);
     await category.click();
-    await heading(guest,"Каталог").waitFor();
+    await heading(guest,"Обзор").waitFor();
     await guest.goBack();
     await guest.waitForFunction(previous=>Math.abs(scrollY-previous)<3,top);
     assert.equal(await category.evaluate(node=>node.getBoundingClientRect().height),height);

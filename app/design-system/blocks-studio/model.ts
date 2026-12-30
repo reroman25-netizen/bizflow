@@ -72,6 +72,8 @@ export type Catalog = {
 export type Block = {
   id: string;
   kind: Kind;
+  // Stored alongside the original placements so the shared catalog still sees both pages.
+  page?: "overview";
   title: string;
   visible: boolean;
   ids: string[];

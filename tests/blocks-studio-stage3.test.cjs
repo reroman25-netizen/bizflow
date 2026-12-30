@@ -31,6 +31,7 @@ test("Blocks Studio uses scoped revisions and preserves both catalog identities 
   const plan={settings:{},blocks:[
     {id:randomUUID(),kind:"product",ids:[product]},
     {id:randomUUID(),kind:"category",ids:[category]},
+    {id:randomUUID(),kind:"product",page:"overview",ids:[product]},
   ]};
   const write=(actor,scope,id,version,document)=>one("select public.tiyin_blocks_document($1,$2,$3,$4,$5) result",[actor,scope,id,version,document]);
   await db.exec("set role service_role");
@@ -42,7 +43,7 @@ test("Blocks Studio uses scoped revisions and preserves both catalog identities 
   await assert.rejects(write(otherOwner,business,app,2,plan),{code:"42501"});
   await assert.rejects(write(owner,business,foreign,0,plan),{code:"P0002"});
   const invalid=structuredClone(plan);
-  invalid.blocks[0].ids=[foreignProduct];
+  invalid.blocks[2].ids=[foreignProduct];
   await assert.rejects(write(owner,business,app,2,invalid),{code:"P4220"});
 
   const renamed=[{...old[0],categories:["New"],categoryIds:{New:category}}];
@@ -51,6 +52,7 @@ test("Blocks Studio uses scoped revisions and preserves both catalog identities 
   const publicSnapshot=await one("select public.tiyin_blocks_snapshot($1,null) result",[app]);
   assert.equal(publicSnapshot.snapshot.products[0].category,"New");
   assert.equal(publicSnapshot.document.plan.blocks[1].ids[0],category);
+  assert.deepEqual(publicSnapshot.document.plan.blocks[2],plan.blocks[2]);
   assert.deepEqual(publicSnapshot.snapshot.document,legacy);
   assert.equal(await one("select public.tiyin_blocks_snapshot($1,$2) result",[app,otherBusiness]),null);
   await db.exec("reset role; set role authenticated");

@@ -149,7 +149,7 @@ async function layout(page) {
     await category.scrollIntoViewIfNeeded();
     const previousTop = await page.evaluate(() => scrollY);
     await category.click();
-    await page.getByRole("heading", { name: "Каталог" }).waitFor();
+    await page.getByRole("heading", { name: "Обзор" }).waitFor();
     assert.equal(await page.locator("main .item-card").count(), 1);
     await page
       .getByRole("textbox", { name: "Поиск по каталогу" })
@@ -227,9 +227,7 @@ async function layout(page) {
 
     await page.getByRole("button", { name: "Настройки витрины" }).click();
     const settings = show(page, "Настройки витрины");
-    await settings
-      .getByRole("combobox", { name: "Нижнее меню" })
-      .selectOption("none");
+    assert.equal(await settings.getByRole("combobox", { name: "Нижнее меню" }).count(), 0);
     await settings
       .getByRole("combobox", { name: "Шапка" })
       .selectOption("center");
@@ -237,7 +235,7 @@ async function layout(page) {
     await page.getByRole("button", { name: "Вид покупателя" }).click();
     assert.equal(
       await page.getByRole("navigation", { name: "Меню витрины" }).count(),
-      0,
+      1,
     );
     assert.equal(
       await page.locator("main header.app-header").getAttribute("data-header"),

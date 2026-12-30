@@ -168,6 +168,7 @@ export function Workspace({ app, guest = false, embedded, activeScreen = true, p
         buyer: data.storefront,
         save,
         readOnly: guest,
+        embedded,
         connectBack,
         saveFeedback: saveError ? (
           <div className="studio-save" role="alert">

@@ -506,7 +506,7 @@
   flex: 1;
 }
 .tiyin-blocks nav button.active {
-  color: var(--accent);
+  color: var(--tiyin-blue);
 }
 .tiyin-blocks nav small {
   font-size: 11px;
@@ -699,17 +699,16 @@
 }
 
 /* Live storefronts own their dock. The editor and its preview keep the embedded layout. */
+@media (max-width: 767px) {
+  .tiyin-blocks .phone[data-workspace] > nav.floating {
+    bottom: calc(70px + var(--ui-bottom));
+  }
+}
 .tiyin-blocks .phone[data-live-nav] {
-  --store-dock-gap: 0px;
+  --store-dock-gap: 8px;
   --store-dock-space: calc(56px + var(--store-dock-gap) + var(--ui-bottom));
   min-height: calc(100svh - var(--ui-top));
   padding-bottom: var(--store-dock-space);
-}
-.tiyin-blocks .phone[data-live-nav="floating"] {
-  --store-dock-gap: 8px;
-}
-.tiyin-blocks .phone[data-live-nav="none"] {
-  --store-dock-space: var(--ui-bottom);
 }
 .tiyin-blocks .phone[data-live-nav] > nav {
   position: fixed;

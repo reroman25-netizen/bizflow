@@ -8,7 +8,7 @@ const root = "/apps/" + app;
 const title = "Фильтр для масла";
 const item = {
   id: "bd4299d5-317d-4580-83b0-339c28d8eee9", name: title, price: 700, description: "Описание товара",
-  available: true, categoryId: "", images: [], icon: "🔧",
+  available: true, categoryId: "parts", images: [], icon: "🔧",
 };
 const block = {
   kind: "product", ids: [item.id], title: "Популярное", visible: true,
@@ -25,11 +25,14 @@ const view = (nav) => ({
   blocksStudio: {
     plan: {
       settings: { nav, navLabels: true, header: "compact", search: true, background: "#fff", accent: "#db4545", padding: 8, gap: 12 },
-      blocks: Array.from({ length: 9 }, (_, i) => ({ ...block, id: "block-" + i })),
+      blocks: [
+        ...Array.from({ length: 9 }, (_, i) => ({ ...block, id: "block-" + i })),
+        { ...block, id: "overview-1", page: "overview", title: "Подборка обзора" },
+      ],
     },
     storefront: {
       company: { name: "Витрина", logo: "T" }, products: [item],
-      services: [], categories: [], media: [], socials: [],
+      services: [], categories: [{ id: "parts", name: "Запчасти", image: "" }], media: [], socials: [],
     },
   },
 });
@@ -60,11 +63,22 @@ async function check(browser, width, nav) {
 
     await dock.waitFor();
     const firstDock = await dockY();
-    for (const tabName of ["Каталог", "Корзина", "Профиль", "Главная"]) {
+    assert.equal(await dock.getAttribute("class"), "floating");
+    assert.deepEqual(await dock.getByRole("button").allTextContents(), ["Главная", "Обзор", "Корзина", "Профиль"]);
+    assert.equal(await tab("Главная").evaluate((node) => getComputedStyle(node).color), "rgb(8, 104, 222)");
+    for (const tabName of ["Обзор", "Корзина", "Профиль", "Главная"]) {
       await tab(tabName).click();
       assert.equal(await tab(tabName).getAttribute("aria-current"), "page");
       assert.equal(await dockY(), firstDock, "dock moves on " + tabName);
     }
+
+    assert.equal(await page.getByText("Подборка обзора", { exact: true }).count(), 0);
+    await tab("Обзор").click();
+    await page.getByText("Подборка обзора", { exact: true }).waitFor();
+    await page.getByRole("button", {name: "Запчасти", exact: true}).click();
+    assert.equal(await page.getByText("Подборка обзора", { exact: true }).count(), 0);
+    await page.getByRole("button", {name: title, exact: true}).first().waitFor();
+    await tab("Главная").click();
 
     const card = page.getByRole("button", { name: title, exact: true }).nth(4);
     await card.scrollIntoViewIfNeeded();
@@ -113,10 +127,70 @@ async function check(browser, width, nav) {
   }
 }
 
+async function checkEditor(browser) {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  page.setDefaultTimeout(8000);
+  try {
+    await page.route("**/*", (route) => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    await page.goto(base + "/design-system/blocks-studio");
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const dock = page.getByRole("navigation", { name: "Меню витрины" });
+    const tab = (name) => dock.getByRole("button", { name, exact: true });
+    const ids = () => page.locator("main [data-block-id]").evaluateAll((nodes) => nodes.map((node) => node.dataset.blockId));
+    const add = async (title) => {
+      await button("Добавить блок").click();
+      await button("Добавить Сетка товаров").click();
+      const editor = page.getByRole("dialog");
+      await editor.getByLabel("Название", { exact: true }).fill(title);
+      await editor.getByRole("button", { name: "Сохранить изменения" }).click();
+      await editor.waitFor({ state: "hidden" });
+    };
+
+    await button("Редактировать").click();
+    await button("Вид покупателя").waitFor();
+    await tab("Обзор").click();
+    await tab("Главная").click();
+    const home = await ids();
+    assert(home.length > 0);
+    await tab("Обзор").click();
+    await button("Вид покупателя").waitFor();
+    assert.deepEqual(await ids(), []);
+    await add("Витрина недели");
+    await add("Ещё одна подборка");
+    const overview = page.locator("main [data-block-id]");
+    const initialOrder = await ids();
+    await overview.last().getByRole("button", { name: "Вверх" }).click();
+    await overview.first().getByRole("button", { name: "Видимость" }).click();
+    const order = initialOrder.toReversed();
+    assert.deepEqual(await ids(), order);
+    for (const tabName of ["Корзина", "Профиль"]) {
+      await tab(tabName).click();
+      await button("Вид покупателя").waitFor();
+      assert.equal(await button("Добавить блок").count(), 0);
+    }
+    await tab("Главная").click();
+    assert.deepEqual(await ids(), home);
+    await tab("Обзор").click();
+    assert.deepEqual(await ids(), order);
+    await button("Вид покупателя").click();
+    assert.deepEqual(await ids(), [order[1]]);
+    await page.reload();
+    await tab("Обзор").click();
+    await page.getByText("Витрина недели", { exact: true }).waitFor();
+    assert.deepEqual(await ids(), [order[1]]);
+    await button("Редактировать").first().click();
+    assert.deepEqual(await ids(), order);
+    console.log("PASS overview editor, independent blocks, system pages and reload");
+  } finally {
+    await page.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.TIYIN_CHROMIUM || "/usr/bin/chromium", args: ["--no-sandbox"] });
   try {
-    for (const [width, nav] of [[320, "fixed"], [390, "floating"], [1280, "floating"]]) await check(browser, width, nav);
+    for (const [width, nav] of [[320, "fixed"], [390, "none"], [1280, "floating"]]) await check(browser, width, nav);
+    await checkEditor(browser);
   } finally {
     await browser.close();
   }
