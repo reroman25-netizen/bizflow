@@ -8,10 +8,12 @@ set local lock_timeout = '2s';
 do $$
 declare
   source text;
-  writable_keys constant text := $keys$v-array['name','shop','description','phone','address','hours','telegram','instagram','whatsapp','logo']$keys$;
-  readable_keys constant text := $keys$f.key in ('description','address','phone','hours','telegram','instagram','whatsapp','logo')$keys$;
-  profile_update constant text := $update$app.settings:=app.settings||jsonb_build_object('shop',v->'shop','profile',v-'name'-'shop');$update$;
-  profile_check constant text := $check$or jsonb_typeof(v->'shop') is distinct from 'boolean'$check$;
+  -- Match SQL tokens independently of the line breaks used by Supabase.
+  writable_keys constant text := $keys$\mv\s*-\s*array\s*\[\s*'name'\s*,\s*'shop'\s*,\s*'description'\s*,\s*'phone'\s*,\s*'address'\s*,\s*'hours'\s*,\s*'telegram'\s*,\s*'instagram'\s*,\s*'whatsapp'\s*,\s*'logo'\s*\]$keys$;
+  readable_keys constant text := $keys$\mf\.key\s+in\s*\(\s*'description'\s*,\s*'address'\s*,\s*'phone'\s*,\s*'hours'\s*,\s*'telegram'\s*,\s*'instagram'\s*,\s*'whatsapp'\s*,\s*'logo'\s*\)$keys$;
+  profile_update constant text := $update$\mapp\.settings\s*:=\s*app\.settings\s*\|\|\s*jsonb_build_object\s*\(\s*'shop'\s*,\s*v\s*->\s*'shop'\s*,\s*'profile'\s*,\s*v\s*-\s*'name'\s*-\s*'shop'\s*\)\s*;$update$;
+  profile_check constant text := $check$\mor\s+jsonb_typeof\s*\(\s*v\s*->\s*'shop'\s*\)\s+is\s+distinct\s+from\s+'boolean'$check$;
+  marker record;
 begin
   source := pg_get_functiondef(to_regprocedure('public.tiyin_apps_management(uuid,text,uuid,jsonb)'));
   if source is null then
@@ -20,27 +22,33 @@ begin
   if position($check$when v ? 'brandColor'$check$ in source) > 0 then
     return;
   end if;
-  if position(writable_keys in source) = 0 or position(readable_keys in source) = 0
-    or position(profile_check in source) = 0 or position(profile_update in source) = 0 then
-    raise exception 'Unexpected TIYIN Apps management function; review its installed definition';
-  end if;
+  for marker in select * from (values
+    ('writable profile keys', writable_keys),
+    ('readable profile keys', readable_keys),
+    ('profile assignment', profile_update),
+    ('shop validation', profile_check)
+  ) as anchors(label, pattern)
+  loop
+    if regexp_count(source, marker.pattern, 1, 'i') <> 1 then
+      raise exception 'Unexpected TIYIN Apps management function: %', marker.label;
+    end if;
+  end loop;
 
-  source := replace(source, writable_keys,
-    $keys$v-array['name','shop','description','phone','address','hours','telegram','instagram','whatsapp','logo','pwaIcon','pwaShortName','brandColor']$keys$);
-  source := replace(source, readable_keys,
-    $keys$(f.key in ('description','address','phone','hours','telegram','instagram','whatsapp','logo')
-   or (p_args->'identity' = 'true'::jsonb and f.key in ('pwaIcon','pwaShortName','brandColor')))$keys$);
-  source := replace(source, profile_update,
+  source := regexp_replace(source, writable_keys,
+    $keys$v-array['name','shop','description','phone','address','hours','telegram','instagram','whatsapp','logo','pwaIcon','pwaShortName','brandColor']$keys$, 'i');
+  source := regexp_replace(source, readable_keys,
+    $keys$(\& or (p_args->'identity' = 'true'::jsonb and f.key in ('pwaIcon','pwaShortName','brandColor')))$keys$, 'i');
+  source := regexp_replace(source, profile_update,
     $update$if p_action='configure' and p_args->'identity' is distinct from 'true'::jsonb then
     v:=v||coalesce((select jsonb_object_agg(f.key,f.value)
       from jsonb_each(app.settings->'profile') f
       where f.key in ('pwaIcon','pwaShortName','brandColor')), '{}');
    end if;
-   app.settings:=app.settings||jsonb_build_object('shop',v->'shop','profile',v-'name'-'shop');$update$);
-  source := replace(source, profile_check,
+   \&$update$, 'i');
+  source := regexp_replace(source, profile_check,
     $check$or (case when v ? 'brandColor' then coalesce(v->>'brandColor','') !~ '^#[[:xdigit:]]{6}$' else false end)
    or (v ? 'pwaShortName' and coalesce(length(btrim(v->>'pwaShortName')),0) not between 1 and 12)
-   or jsonb_typeof(v->'shop') is distinct from 'boolean'$check$);
+   \&$check$, 'i');
   execute source;
 end
 $$;
