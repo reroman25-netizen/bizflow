@@ -91,12 +91,13 @@ export function Gallery({ photos, name }: { photos: string[]; name: string }) {
   );
 }
 
-export function SlideVideo({ src, paused, poster, defer, fallback }: {
+export function SlideVideo({ src, paused, poster, defer, fallback, onFrame }: {
   src: string;
   paused: boolean;
   poster?: string;
   defer?: boolean;
   fallback?: string;
+  onFrame?: (frame: HTMLVideoElement | null) => void;
 }) {
   const [visibleSource, setVisibleSource] = useState(!defer);
   const [original, setOriginal] = useState(false);
@@ -149,11 +150,17 @@ export function SlideVideo({ src, paused, poster, defer, fallback }: {
       ref={ref}
       src={visibleSource ? (original ? fallback : src) : undefined}
       poster={poster}
-      onError={() => { if (fallback && src !== fallback) setOriginal(true); }}
+      onEmptied={onFrame ? () => onFrame(null) : undefined}
+      onLoadedData={onFrame ? (event) => onFrame(event.currentTarget) : undefined}
+      onPlaying={onFrame ? (event) => onFrame(event.currentTarget) : undefined}
+      onError={() => {
+        onFrame?.(null);
+        if (fallback && src !== fallback) setOriginal(true);
+      }}
       muted
       loop
       playsInline
-      preload="metadata"
+      preload={onFrame && visibleSource ? "auto" : "metadata"}
       className="w-full h-full object-cover"
     />
   );

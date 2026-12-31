@@ -591,6 +591,7 @@ export default function Storefront({
       }
     },
     media: (m) => setMedia(m),
+    pauseBanner: Boolean(media || detail),
     notice: setNotice,
     preview: !!connected.demo,
     share: connected.publicHref

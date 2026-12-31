@@ -365,8 +365,44 @@
   display: grid;
   place-items: center;
 }
+.tiyin-blocks .banner-window {
+  display: block;
+}
+.tiyin-blocks .banner-rail {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+}
 .tiyin-blocks .banner-swipe {
-  touch-action: pan-y pinch-zoom;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.tiyin-blocks .banner-swipe::-webkit-scrollbar {
+  display: none;
+}
+.tiyin-blocks .banner-slide {
+  position: relative;
+  flex: 0 0 100%;
+  background: transparent;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+.tiyin-blocks .banner-artwork,
+.tiyin-blocks .banner-video,
+.tiyin-blocks .banner-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+.tiyin-blocks .banner-artwork:not([data-ready]),
+.tiyin-blocks .banner-video:not([data-ready]) {
+  visibility: hidden;
 }
 .tiyin-blocks .dots {
   display: flex;
