@@ -1,4 +1,5 @@
 "use client";
+import { businessHref, tiyinOsHome, type BusinessDestination } from "@/lib/tiyinOsRoutes";
 import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
 import { Finance } from "./Finance";
 import { confirmed } from "./finance";
@@ -193,9 +194,9 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview, unified = false, launch = false, blocksOnly = false }: { preview?: BusinessPreviewData; unified?: boolean; launch?: boolean; blocksOnly?: boolean }) {
+export default function Dashboard({ preview, unified = false, launch = false, blocksOnly = false, initialService, ecosystemHref = tiyinOsHome }: { preview?: BusinessPreviewData; unified?: boolean; launch?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; ecosystemHref?: string }) {
   const dashboardPath = launch ? "/business/launch" : unified ? "/business" : "/dashboard";
-  const authEntry = "/auth?returnTo=" + dashboardPath;
+  const authEntry = "/auth?returnTo=" + encodeURIComponent(initialService ? businessHref(initialService) : dashboardPath);
   const router = useRouter();
   const [loading, setLoading] = useState(!preview);
   const [userId, setUserId] = useState<string | null>(null);
@@ -209,8 +210,15 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
   const [deliveriesByOrder, setDeliveriesByOrder] = useState<Record<string, DeliveryRecord>>({});
   const [clients, setClients] = useState<ClientRecord[]>(preview?.clients ?? []);
 
-  const [activeTab, setActiveTab] = useState<MainTab>("home");
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>("menu");
+  const [activeTab, setActiveTab] = useState<MainTab>(() => {
+    if (initialService === "apps") return "services";
+    if (initialService === "catalog") return "catalog";
+    if (initialService === "notifications") return "alerts";
+    if (initialService === "support") return "connect";
+    if (initialService) return "settings";
+    return "home";
+  });
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialService === "pay" ? "payments" : initialService === "delivery" ? "delivery" : initialService === "profile" ? "account" : "menu");
   const [analyticsPeriod, setAnalyticsPeriod] = useState<RevenuePeriod>("all");
   const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriod>("all");
   const [orderFocus, setOrderFocus] = useState<"new" | "checks" | "paid" | null>(null);
@@ -228,6 +236,12 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
   const entries = useMemo(()=>confirmed(orders,business?.id || ""),[orders,business?.id]);
   const offsets = useRef(new Map<MainTab,number>());
   const apps = useAppsWorkspace(business?.id ?? "", preview?.orders, orders);
+  const openedApps = useRef(false);
+  useEffect(() => {
+    if (initialService !== "apps" || !business || loading || openedApps.current) return;
+    openedApps.current = true;
+    apps.openList();
+  }, [initialService, business, loading, apps.openList]);
   const inApps = activeTab === "services" && apps.route !== "os";
   const inApp = inApps && apps.route !== "list";
   const appOrders = inApp && apps.route === "orders";
@@ -249,7 +263,8 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
     const parent = trail.at(-1);
     setUploadError("");
     if (!parent) {
-      setActiveTab("services");
+      if (initialService) router.push(ecosystemHref);
+      else setActiveTab("services");
       return;
     }
     scrollTarget.current = parent.offset;
@@ -270,7 +285,8 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
       else { apps.go("os"); goBack(); }
       return;
     }
-    if(nested) goBack();
+    if(initialService && !trail.length) router.push(ecosystemHref);
+    else if(nested) goBack();
     else handleSelectMainTab(activeTab==="alerts"||activeTab==="connect"?"orders":"home");
   }
   const canBack=nested||activeTab!=="home";
@@ -590,7 +606,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
       setOrigin(preview ? "https://example.com" : window.location.origin);
       const urlTab = new URLSearchParams(window.location.search).get("tab");
       const allowedTabs: MainTab[] = ["home", "finance", "alerts", "orders", "connect", "ai", "catalog", "settings", "services", "products"];
-      if (urlTab && allowedTabs.includes(urlTab as MainTab)) {
+      if (!initialService && urlTab && allowedTabs.includes(urlTab as MainTab)) {
         if (urlTab === "ai") {
           setActiveTab("settings");
           setSettingsSection("ai");
@@ -1779,7 +1795,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
     router.push("/");
   };
 
-  if (loading) {
+  if (loading || (initialService === "apps" && business && !openedApps.current)) {
     return <Loading label="Загрузка кабинета…" />;
   }
 
@@ -1791,7 +1807,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
         setCreateError("Предпросмотр · данные не отправлены");
       } : undefined}>
         <div className="ui-onboarding tb-content max-w-lg w-full">
-          {unified && <BusinessAppActions />}
+          {unified && <BusinessAppActions ecosystemHref={ecosystemHref} />}
           {preview && <a className="tb-muted underline" href="/design-system/business-preview">‹ К предпросмотру кабинета</a>}
           <div className="mb-5">
             <BrandLogo size="sm" />
@@ -2290,6 +2306,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
       showNotice("Демонстрационный режим · данные не отправлены");
     } : undefined} onClickCapture={preview ? event => {
       const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
+      if (link?.origin === location.origin && link.pathname === "/design-system/tiyin-os" && ecosystemHref === link.pathname) return;
       if (preview?.isolatedOrder && link?.origin === location.origin && link.pathname.startsWith("/pwa51/")) return;
       if (link && !link.pathname.startsWith("/design-system/business-preview")) {
         event.preventDefault();
@@ -2310,7 +2327,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
               sidebarExpanded ? "justify-between" : "flex-col gap-3"
             }`}
           >
-            <Link href="/" title="На главную TIYIN OS" className="tiyin-press">
+            <Link href={ecosystemHref} title="На главную TIYIN OS" className="tiyin-press">
               {sidebarExpanded ? (
                 <BrandLogo size="sm" />
               ) : (
@@ -2425,8 +2442,8 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
       {!inApps && activeTab !== "home" && <header className="tb-mobile-header md:hidden bg-white/85 backdrop-blur-xl border-b border-[#E5E5EA] px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
-            href="/"
-            aria-label="TIYIN OS"
+            href={ecosystemHref}
+            aria-label="На главную TIYIN OS"
             className="shrink-0 tiyin-press"
           >
             <TiyinLogo variant="icon" size="sm" />
@@ -2546,7 +2563,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
 
       {/* MAIN CONTENT AREA */}
       <main className="tb-content flex-1 w-full max-w-[960px] mx-auto px-4 pt-4 pb-28 md:py-8 md:px-8">
-        {unified && !inApps && <BusinessAppActions />}
+        {unified && !inApps && !initialService && <BusinessAppActions ecosystemHref={ecosystemHref} />}
 
         {preview && <p className="tb-preview-label">Предпросмотр · демонстрационные данные <a className="underline" href="/design-system/business-preview?state=create">Первый запуск</a></p>}
         {saveNotice && (
@@ -2592,7 +2609,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
             } else openSettings(key);
           }}/>
         </div>}
-        {(activeTab === "products" || (activeTab==="catalog"&&catalogPanel==="editor")) && (dataErrors.products?<p role="alert">Не удалось загрузить каталог</p>:<CatalogV2 key={business.id} library={{business,products,onProductsChange:setProducts}} preview={!!preview} apps={()=>{remember();setActiveTab("services");apps.openList()}}/>)}
+        {(activeTab === "products" || (activeTab==="catalog"&&catalogPanel==="editor")) && (dataErrors.products?<p role="alert">Не удалось загрузить каталог</p>:<CatalogV2 key={"catalog:" + business.id} library={{business,products,onProductsChange:setProducts}} preview={!!preview} apps={()=>{remember();setActiveTab("services");apps.openList()}}/>)}
         {activeTab === "analytics" && <div className="tb-stack">
           <h1>Аналитика</h1>
           {dataErrors.orders ? <p role="alert">Не удалось загрузить заказы.</p> : <>
@@ -2613,7 +2630,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
           </>}
           <div className="tb-card tb-menu"><MenuRow icon={<BarChart3/>} title="Статистика витрин" description="Переходы по витринам и источникам" onClick={() => openSettings("share")} /></div>
         </div>}
-        <Finance key={business.id} active={activeTab==="finance"||activeTab==="ledger"} history={activeTab==="ledger"}
+        <Finance key={"finance:" + business.id} active={activeTab==="finance"||activeTab==="ledger"} history={activeTab==="ledger"}
           entries={entries} settings={savedPayment} labels={SOURCE_LABELS} error={dataErrors.orders} create={openCreateInvoiceModal}
           open={target=>{
             remember();
@@ -2639,7 +2656,7 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
         {activeTab === "home" && (
           <div className="tb-stack">
             <header className="tb-row workspace-header">
-              <Link href="/" aria-label="TIYIN OS"><TiyinLogo variant="icon" size="md" /></Link>
+              <Link href={ecosystemHref} aria-label="На главную TIYIN OS"><TiyinLogo variant="icon" size="md" /></Link>
               <div className="tb-grow"><h1 className="truncate">{business.name}</h1>
                 <p className="tb-muted truncate">{[business.city, business.category].filter(Boolean).join(" · ")}</p></div>
               <button type="button" className="tb-icon" aria-label="Уведомления" onClick={() => openSettings("account")}><Bell size={20} /></button>

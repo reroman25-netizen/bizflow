@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { tiyinOsHome } from "@/lib/tiyinOsRoutes";
 import { ArrowLeft, Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { BottomSheet, Button } from "./ui";
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 
-export function BusinessAppActions() {
+export function BusinessAppActions({ ecosystemHref = tiyinOsHome }: { ecosystemHref?: string }) {
   const [prompt, setPrompt] = useState<InstallPrompt>();
   const [installed, setInstalled] = useState(false);
   const [help, setHelp] = useState(false);
@@ -47,8 +48,8 @@ export function BusinessAppActions() {
 
   return (
     <div data-ui-theme="light" className="tb-row flex-wrap justify-between gap-2 px-3 py-2">
-      <Link href="/" className="inline-flex min-h-11 items-center gap-2 text-sm">
-        <ArrowLeft size={18} aria-hidden /> В TIYIN
+      <Link href={ecosystemHref} className="inline-flex min-h-11 items-center gap-2 text-sm">
+        <ArrowLeft size={18} aria-hidden /> Главная TIYIN OS
       </Link>
       {!installed && (
         <Button variant="secondary" leftIcon={<Download size={18} />} onClick={install}>

@@ -1,6 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   agentRules: false,
+  ...(process.env.CODEX_PREVIEW_HOST ? {
+    allowedDevOrigins: [process.env.CODEX_PREVIEW_HOST, "127.0.0.1"],
+    distDir: ".next-os-preview",
+  } : {}),
   experimental: { agentUpgrade: false },
   async redirects() {
     return [{source:"/",has:[{type:"host",value:"id[.]tiyin[.]kz"}],destination:"/auth",permanent:false},{source:"/",has:[{type:"host",value:"app[.]tiyin[.]kz"}],destination:"/consumer/home",permanent:false}];
