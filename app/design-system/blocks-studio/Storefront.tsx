@@ -431,6 +431,7 @@ export type StorefrontConnection = {
   saveFeedback?: React.ReactNode;
   tools?: React.ReactNode;
   publicHref?: string;
+  brandColor?: string;
   connectBack?: (handler: (() => boolean) | null) => void;
   demo?: boolean;
   embedded?: boolean;
@@ -680,7 +681,7 @@ export default function Storefront({
             background: settings.background,
             "--padding": settings.padding + "px",
             "--spacing": settings.gap + "px",
-            "--accent": settings.accent,
+            "--accent": connected.brandColor ?? settings.accent,
           } as React.CSSProperties
         }
       >

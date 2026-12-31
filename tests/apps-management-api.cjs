@@ -86,6 +86,9 @@ module.exports = async ({
     hours: "09–18",
     telegram: "@atelier",
     logo: "p_" + photo + "_webp",
+    pwaIcon: "p_" + photo + "_webp",
+    pwaShortName: "Ателье",
+    brandColor: "#125f83",
   };
   assert.equal(
     (
@@ -110,6 +113,11 @@ module.exports = async ({
       .status,
     400,
   );
+  assert.equal((await write(original, 0, "profile", { ...profile,
+    pwaIcon: "p_" + otherPhoto + "_webp",
+  })).status, 422);
+  assert.equal((await write(original, 0, "profile", { ...profile, brandColor: "red" })).status, 400);
+  assert.equal((await write(original, 0, "profile", { ...profile, pwaShortName: "Long storefront name" })).status, 400);
   const first = await write(original, 0, "payments", pay);
   assert.equal(first.status, 200);
   assert.deepEqual((await get()).data.payments, pay);
@@ -154,6 +162,23 @@ module.exports = async ({
  set role service_role`);
   const saved = (await get()).data;
   assert.equal(saved.profile.logo, profile.logo);
+  assert.equal(saved.profile.pwaIcon, profile.pwaIcon);
+  assert.equal(saved.profile.pwaShortName, profile.pwaShortName);
+  assert.equal(saved.profile.brandColor, profile.brandColor);
+  assert.equal((await get(id)).data.profile.brandColor, undefined);
+  const [legacy] = await query("select public.tiyin_apps_management($1,'management',$2,$3) as data", [
+    (await query("select owner_id from public.businesses where id=$1", [a]))[0].owner_id, original, { business: a },
+  ]);
+  assert.equal(legacy.data.profile.pwaShortName, undefined);
+  await exec("savepoint legacy_profile_edit");
+  const { pwaIcon, pwaShortName, brandColor, ...oldFields } = profile;
+  await query("select public.tiyin_apps_management($1,'configure',$2,$3)", [
+    (await query("select owner_id from public.businesses where id=$1", [a]))[0].owner_id,
+    original, { business: a, section: "profile", expected: 5, value: oldFields },
+  ]);
+  assert.equal((await get()).data.profile.pwaShortName, profile.pwaShortName);
+  await exec("rollback to savepoint legacy_profile_edit");
+  await exec("release savepoint legacy_profile_edit");
   assert.equal(saved.name, profile.name);
   assert.equal(saved.profile.address, undefined);
   assert.equal(saved.defaults.address, "Алматы, пр. Абая, 44");

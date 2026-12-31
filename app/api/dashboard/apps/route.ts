@@ -82,6 +82,9 @@ function validSettings(section: unknown, raw: unknown) {
       instagram: 64,
       whatsapp: 40,
       logo: 64,
+      pwaIcon: 64,
+      pwaShortName: 12,
+      brandColor: 7,
     };
     return (
       allowed(["shop", ...Object.keys(limits)]) &&
@@ -90,6 +93,7 @@ function validSettings(section: unknown, raw: unknown) {
       Object.entries(v).every(([k, val]) => {
         if (k === "shop") return true;
         if (!plain(val, limits[k])) return false;
+        if (k === "brandColor") return /^#[0-9a-f]{6}$/i.test(String(val));
         if (k === "instagram" || k === "telegram")
           return /^@?[a-z0-9_.]+$/i.test(String(val));
         if (k === "phone" || k === "whatsapp")
@@ -221,6 +225,7 @@ async function handle(req: Request) {
     const business = req.headers.get("x-tiyin-business");
     if (!business || !uuid.test(business)) return error(400);
     const args: Record<string, unknown> = { business };
+    if (action === "management" || action === "configure") args.identity = true;
     if (action === "configure" || action === "settings") {
       fields.push("expected");
       if (
@@ -415,12 +420,13 @@ async function handle(req: Request) {
     if (
       action === "configure" &&
       input.section === "profile" &&
-      input.value.logo
+      (input.value.logo || input.value.pwaIcon)
     ) {
       const own = await call("management");
       if (own.error) return failure(own.error.code);
       const images = await manifest(admin, business);
-      if (!images.some((a) => a.kind === "image" && a.id === input.value.logo))
+      if ([input.value.logo, input.value.pwaIcon].some((id) =>
+        id && !images.some((a) => a.kind === "image" && a.id === id)))
         return error(422);
     }
     if (action === "media" || action === "archive") {

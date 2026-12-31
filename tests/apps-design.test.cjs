@@ -163,6 +163,28 @@ test("Published collections keep only placed products of the right type and owne
     view.assets.map((a) => a.id),
     [file],
   );
+
+  const icon = "s_22222222-2222-4222-8222-222222222222_webp";
+  const otherIcon = "s_33333333-3333-4333-8333-333333333333_webp";
+  const asset = (id, business) => ({ id, business, url: "/pwa51/files/" + business + "/" + id, kind: "image" });
+  const binding = { enabled: true, business: "biz", app: "app" };
+  const profile = { logo: file, pwaIcon: icon, pwaShortName: "Приложение", brandColor: "#125F83" };
+  const customized = await mod.exports.published(binding, async () => [{ ...snapshot, profile }],
+    [asset(file, "biz"), asset(icon, "biz"), asset(otherIcon, "other")]);
+  assert.equal(mod.exports.appIcon(customized).id, icon);
+  const base = "/apps/app";
+  const oldManifest = mod.exports.appManifest(base, view);
+  const next = mod.exports.appManifest(base, customized);
+  for (const key of ["id", "scope", "start_url"]) assert.equal(next[key], oldManifest[key]);
+  assert.deepEqual(next.icons, oldManifest.icons);
+  assert.equal(next.short_name, "Приложение");
+  assert.equal(next.theme_color, "#125F83");
+  assert.equal(oldManifest.short_name, "Test");
+
+  const scoped = await mod.exports.published(binding,
+    async () => [{ ...snapshot, profile: { ...profile, pwaIcon: otherIcon } }],
+    [asset(file, "biz"), asset(otherIcon, "other")]);
+  assert.equal(mod.exports.appIcon(scoped).id, file);
 });
 test('Menu labels, category icon ownership and slide ratios',()=>{
  const group={type:'categories',layout:'rail',size:1,hideTitle:false,items:[{id:'Шины',icon:'s_safe'}]}

@@ -188,9 +188,10 @@ async function handle(req: Request) {
       }
     }
   }
-  const {plan: publicPlan, storefront} = projectBuyer(document.plan, buyerCatalog(view));
+  const {plan: publicPlan, storefront} = projectBuyer(document.plan, buyerCatalog(view), view.profile.brandColor);
   const payload = {
     plan: owner ? document.plan : publicPlan,
+    ...(owner && view.profile.brandColor ? { brandColor: view.profile.brandColor } : {}),
     revision: document.revision,
     published: mutation || publishedBinding,
     storefront,

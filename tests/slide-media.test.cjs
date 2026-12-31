@@ -20,6 +20,7 @@ require.extensions[".ts"] = (module, filename) => {
 };
 
 const businessId = "11111111-1111-4111-8111-111111111111";
+const appId = "22222222-2222-4222-8222-222222222222";
 const storageOrigin = "https://storage.example";
 const requests = [];
 let rejectVideo = false;
@@ -33,12 +34,20 @@ const admin = createClient(storageOrigin, "synthetic-key", {
       : Response.json({ Key: "synthetic" });
   } },
 });
+admin.rpc = async (name, args) => {
+  assert.equal(name, "tiyin_apps_management");
+  assert.equal(args.p_args.business, businessId);
+  assert.equal(args.p_action, "management");
+  return args.p_id === appId
+    ? { data: { id: appId, business: businessId } }
+    : { error: { code: "42501" } };
+};
 const adminModule = path.join(root, "lib/supabaseAdmin.ts");
 require.cache[adminModule] = {
   id: adminModule, filename: adminModule, loaded: true,
   exports: {
     verifyBusinessOwnerRequest: async (header) => header === "Bearer demo-owner"
-      ? { ok: true, business: { id: businessId }, admin }
+      ? { ok: true, business: { id: businessId }, user: { id: "owner" }, admin }
       : { ok: false, error: "Недействительная сессия" },
   },
 };
@@ -101,6 +110,26 @@ test("photo and iPhone MOV uploads select their actual format, tenant path and s
     assert.equal(headers.get("x-upsert"), "false");
     assert.deepEqual(Buffer.from(upload.body), body);
   }
+});
+
+test("app identity uploads require ownership of the selected app and return an image asset", async () => {
+  const image = await sharp({ create: { width: 8, height: 8, channels: 3, background: "red" } }).jpeg().toBuffer();
+  const before = requests.length;
+  assert.equal((await POST(request(image, { "x-tiyin-app": businessId }))).status, 403);
+  assert.equal((await POST(request(image, {
+    "x-tiyin-app": appId, "content-length": String(slideMediaLimits.image + 1),
+  }))).status, 413);
+  const video = Buffer.concat([
+    atom("ftyp", Buffer.from("qt  0000")), atom("moov", Buffer.from([1])), atom("mdat", Buffer.from([2])),
+  ]);
+  assert.equal((await POST(request(video, { "x-tiyin-app": appId }))).status, 415);
+  assert.equal(requests.length, before);
+  const response = await POST(request(image, { "x-tiyin-app": appId }));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.match(result.assetId, /^s_[a-f0-9-]{36}_jpg$/);
+  assert.equal(result.mediaType, "image");
+  assert(result.url.includes("/tiyin-media/" + businessId + "/slides/"));
 });
 
 test("replacement uploads allocate a fresh object instead of overwriting the current slide", async () => {

@@ -31,8 +31,8 @@ export function storefrontPublicUrl(slug: string | null, fallback: string) {
   return slug ? new URL("/" + slug, fallback).href : fallback;
 }
 
-export function StorefrontAddress({ business, app, name, lock }: {
-  business: string; app: string; name: string; lock: (busy: boolean) => void;
+export function StorefrontAddress({ business, app, name, lock, onSaved }: {
+  business: string; app: string; name: string; lock: (busy: boolean) => void; onSaved?: () => void;
 }) {
   const [value, setValue] = useState("");
   const [current, setCurrent] = useState<string | null>(null);
@@ -68,6 +68,7 @@ export function StorefrontAddress({ business, app, name, lock }: {
       setCurrent(result.slug);
       setValue(result.slug ?? suggestion);
       setNotice("Адрес сохранён.");
+      onSaved?.();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Не удалось сохранить адрес.");
     } finally {
@@ -80,7 +81,7 @@ export function StorefrontAddress({ business, app, name, lock }: {
     <label className="am-field">
       Короткий адрес витрины
       <span className="flex items-center gap-2">
-        <span className="tb-muted">tiyin.kz/</span>
+        <span className="tb-muted shrink-0 whitespace-nowrap">tiyin.kz/</span>
         <input className="ta-input min-w-0" value={value} placeholder="moy-magazin"
           autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={40}
           disabled={!ready || saving} onChange={(event) => {

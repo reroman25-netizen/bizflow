@@ -20,7 +20,6 @@ import {
   Plus,
   Eye,
   PenLine,
-  Palette,
   Images,
   Layers,
   Files,
@@ -391,14 +390,13 @@ export function useAppsWorkspace(
   };
 }
 const management = [
-  ["Информация о приложении", Info, "Название и тип"],
+  ["Информация о приложении", Info, "Оформление, контакты и установка"],
   ["Оплата", WalletCards, "TIYIN PAY и оплата при получении"],
   ["Доставка", Truck, "Курьеры и тарифы"],
   ["Бонусы", Gift, "Участие в программе бизнеса"],
   ["Клиенты", Users, "Клиенты этого приложения"],
   ["Регистрация", UserCheck, "Отдельный вход в приложение"],
   ["Продвижение", Megaphone, "Каналы привлечения"],
-  ["Ссылки и QR", QrCode, "Адрес клиентского приложения"],
   ["Публикация", Globe, "Черновик и опубликованная версия"],
 ] as const;
 function status(x: Item) {
@@ -469,6 +467,7 @@ export function AppsWorkspace({
     open("");
     edit(null);
     notify("");
+    showIdentityLinks(false);
   }, [x.id]);
   const d =
     x.shop &&
@@ -516,6 +515,8 @@ export function AppsWorkspace({
   const [starter, setStarter] = useState("store");
   const [form, edit] = useState<string | null>(null);
   const [notice, notify] = useState("");
+  const [identityLinks, showIdentityLinks] = useState(false);
+  const [addressRevision, updateAddress] = useState(0);
   const catalog = useAppCatalog(
     m.scope,
     ["Предпросмотр", "Опубликованная версия", "Каталог"].includes(panel)
@@ -532,6 +533,7 @@ export function AppsWorkspace({
       media.refresh();
     }
     open("");
+    showIdentityLinks(false);
     notify("");
   };
   const live = panel === "Опубликованная версия";
@@ -757,7 +759,7 @@ export function AppsWorkspace({
       view={{
         name: x.name,
         profile: media.profile,
-        design: doc,
+        design: media.profile.brandColor ? { ...doc, accent: media.profile.brandColor } : doc,
         assets: media.assets,
         products: catalog.visible,
         shop: x.shop,
@@ -1045,8 +1047,8 @@ export function AppsWorkspace({
               <MenuRow icon={<Store />} title="Товары и услуги" onClick={() => tool("Общий каталог")} />
               <MenuRow icon={<WalletCards />} title="Финансы" description="Финансы бизнеса" onClick={finance} />
               <MenuRow icon={<Users />} title="Клиенты" description="База бизнеса" onClick={clients} />
-              {management.filter(([title]) => ["Оплата", "Доставка", "Информация о приложении"].includes(title)).map(([title, Icon]) => (
-                <MenuRow key={title} icon={<Icon />} title={title === "Информация о приложении" ? "Настройки PWA" : title}
+              {management.filter(([title]) => ["Оплата", "Доставка"].includes(title)).map(([title, Icon]) => (
+                <MenuRow key={title} icon={<Icon />} title={title}
                   onClick={() => tool(title)} />
               ))}
             </> : publish}
@@ -1059,10 +1061,6 @@ export function AppsWorkspace({
             <button onClick={() => tool("Общий каталог")}>
               <Store size={17} />
               Каталог
-            </button>
-            <button onClick={() => tool("Дизайн")}>
-              <Palette size={17} />
-              Дизайн
             </button>
             <button
               disabled={blocks.length >= 32}
@@ -1118,12 +1116,10 @@ export function AppsWorkspace({
             {management.filter(([title]) => !blocksMode || title !== "Публикация").map(([title, Icon, description]) => (
               <MenuRow
                 key={title}
-                title={title === "Информация о приложении" ? "О витрине" : title}
+                title={title}
                 icon={<Icon />}
                 description={
-                  pending[title] && !(link && title === "Ссылки и QR")
-                    ? "Ожидает подключения"
-                    : title === "Информация о приложении" ? "Название, логотип и контакты" : description
+                  pending[title] ? "Ожидает подключения" : description
                 }
                 onClick={() => {
                   notify("");
@@ -1162,7 +1158,7 @@ export function AppsWorkspace({
       )}
       {panel && form === null && (
         <Sheet
-          title={panel === "Информация о приложении" ? "О витрине" : panel}
+          title={panel}
           close={close}
           busy={
             configBusy ||
@@ -1917,34 +1913,6 @@ export function AppsWorkspace({
                 />
               </>
             )}
-            {panel === "Дизайн" && (
-              <label className="tb-row">
-                Цвет акцента
-                <input
-                  type="color"
-                  value={
-                    d.accent ??
-                    { ocean: "#1477dd", clay: "#844e31", forest: "#25564b" }[
-                      d.theme
-                    ]
-                  }
-                  onChange={(e) => change({ accent: e.target.value })}
-                />
-              </label>
-            )}
-            {panel === "Дизайн" &&
-              (["clay", "forest", "ocean"] as const).map((theme, i) => (
-                <button
-                  key={theme}
-                  onClick={() => {
-                    change({ theme, accent: undefined });
-                    close();
-                  }}
-                >
-                  {["Терракота", "Хвоя", "Океан"][i]}{" "}
-                  {theme === d.theme ? "✓" : ""}
-                </button>
-              ))}
             {panel === "Клиентское меню" && (
               <>
                 <MenuRow
@@ -2128,16 +2096,34 @@ export function AppsWorkspace({
                 </PrimaryButton>
               </>
             )}
-            {blocksMode && panel === "Информация о приложении" && (
-              <MenuRow title="Ссылки, QR и установка" icon={<QrCode />} onClick={() => tool("Ссылки и QR")} />
+            {panel === "Информация о приложении" && link && (
+              <>
+                <MenuRow title="Ссылки, QR и установка" icon={<QrCode />} aria-expanded={identityLinks}
+                  onClick={() => showIdentityLinks((open) => !open)} />
+                {identityLinks && (!m.demo && !previewHost ? (
+                  <StorefrontTraffic key={x.id + ":" + addressRevision} mode="links"
+                    business={context.business} app={x.id} name={x.name} url={x.live ? link : undefined} />
+                ) : (
+                  <Card>
+                    {x.live ? <>
+                      <QRCodeSVG value={link} marginSize={4} size={200} />
+                      <a href={link} target="_blank" rel="noopener">{link}</a>
+                      <button type="button" onClick={() => navigator.clipboard.writeText(link)}>
+                        Скопировать ссылку
+                      </button>
+                    </> : <p>Сначала опубликуйте приложение.</p>}
+                  </Card>
+                ))}
+              </>
             )}
             {sections[panel] && !m.demo && (
               <AppManagement
-                key={panel}
+                key={x.id + ":" + panel}
                 section={sections[panel]}
                 business={context.business}
                 id={x.id}
                 lock={lockConfig}
+                onAddressSaved={() => updateAddress((revision) => revision + 1)}
                 done={(name, shop) => {
                   update({ name, shop });
                   close();
@@ -2167,36 +2153,11 @@ export function AppsWorkspace({
             {panel === "Статистика витрины" && (
               <StorefrontTraffic key={x.id} business={context.business} app={x.id} />
             )}
-            {link && panel === "Ссылки и QR" && !m.demo && !previewHost ? (
-              <StorefrontTraffic key={x.id} mode="links" business={context.business} app={x.id}
-                name={x.name} url={x.live ? link : undefined} />
-            ) : link && panel === "Ссылки и QR" ? (
+            {pending[panel] && (
               <Card>
-                {x.live ? (
-                  <div
-                    style={{ textAlign: "center", overflowWrap: "anywhere" }}
-                  >
-                    <QRCodeSVG value={link} marginSize={4} size={200} />
-                    <p>
-                      <a href={link} target="_blank" rel="noopener">
-                        {link}
-                      </a>
-                    </p>
-                    <button onClick={() => navigator.clipboard.writeText(link)}>
-                      Скопировать ссылку
-                    </button>
-                  </div>
-                ) : (
-                  <p>Сначала опубликуйте приложение.</p>
-                )}
+                <strong>Ожидает подключения</strong>
+                <p>{pending[panel]}</p>
               </Card>
-            ) : (
-              pending[panel] && (
-                <Card>
-                  <strong>Ожидает подключения</strong>
-                  <p>{pending[panel]}</p>
-                </Card>
-              )
             )}
           </div>
         </Sheet>

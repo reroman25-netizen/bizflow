@@ -138,6 +138,15 @@ module.exports = async function (api, business, writeProduct, orders) {
       await page.goto("http://localhost/");
       return page;
     }
+    if (process.env.APPS_UI === "identity") {
+      const dashboard = await bundle(business, orders);
+      await require("./apps-management-browser.cjs")(await open(390, dashboard), "New");
+      await require("./apps-management-browser.cjs").concurrent(
+        await open(390, dashboard), await open(320, dashboard),
+      );
+      assert.deepEqual(errors, []);
+      return;
+    }
     const tap = (p, s) => p.getByText(s, { exact: true }).last().click();
     async function edit(p, title) {
       await p.locator(".pw-title").last().click();

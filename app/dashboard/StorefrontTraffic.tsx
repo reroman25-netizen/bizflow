@@ -137,6 +137,11 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
         </div>
       </Card>
       <Card>
+        <h3>Установка на телефон</h3>
+        <p>Откройте витрину в Safari на iPhone и выберите «Поделиться → На экран Домой». В Chrome на Android откройте меню и выберите установку или добавление на главный экран.</p>
+        <a className="ta-action" href={url} target="_blank" rel="noopener">Открыть для установки</a>
+      </Card>
+      <Card>
         <form className="space-y-3" onSubmit={(event) => void updateLink(event)}>
           <h3>Ссылки для рекламы и соцсетей</h3>
           <label className="am-field">Название ссылки

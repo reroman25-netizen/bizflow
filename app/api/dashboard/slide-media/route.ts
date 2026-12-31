@@ -7,10 +7,11 @@ import { validateSlideMedia } from "@/lib/slideMediaFormat";
 import { storePublicStorefrontMedia, storefrontImageBucket, storefrontVideoBucket } from "@/lib/storefrontMedia";
 
 export const runtime = "nodejs";
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 let processing = Promise.resolve();
 let queued = 0;
 
-async function readFile(request: NextRequest) {
+async function readFile(request: NextRequest, limit: number) {
   const reader = request.body?.getReader();
   if (!reader) return Buffer.alloc(0);
 
@@ -21,7 +22,7 @@ async function readFile(request: NextRequest) {
       const { value, done } = await reader.read();
       if (done) return Buffer.concat(chunks, length);
       length += value.byteLength;
-      if (length > slideMediaLimits.video) {
+      if (length > limit) {
         await reader.cancel().catch(() => {});
         return null;
       }
@@ -45,18 +46,31 @@ export async function POST(request: NextRequest) {
       return failure("Загрузка доступна только для вашего бизнеса. Обновите кабинет.", 403);
     }
 
-    const tooLarge = "Видео должно быть до 50 МиБ, фото — до 15 МиБ.";
-    if (Number(request.headers.get("content-length")) > slideMediaLimits.video) return failure(tooLarge, 413);
+    const app = request.headers.get("x-tiyin-app");
+    if (app !== null) {
+      if (!uuid.test(app)) return failure("Выберите приложение.", 400);
+      const scope = await owner.admin.rpc("tiyin_apps_management", {
+        p_actor: owner.user.id, p_action: "management", p_id: app,
+        p_args: { business: owner.business.id },
+      });
+      if (scope.error || scope.data?.id !== app || scope.data?.business !== owner.business.id)
+        return failure("Приложение недоступно.", 403);
+    }
+
+    const limit = app ? slideMediaLimits.image : slideMediaLimits.video;
+    const tooLarge = app ? "Изображение должно быть до 15 МиБ." : "Видео должно быть до 50 МиБ, фото — до 15 МиБ.";
+    if (Number(request.headers.get("content-length")) > limit) return failure(tooLarge, 413);
     if (request.headers.get("content-type") !== "application/octet-stream") {
       return failure("Отправьте один медиафайл.", 415);
     }
-    const data = await readFile(request);
+    const data = await readFile(request, limit);
     if (!data) return failure(tooLarge, 413);
     if (data.length === 0) return failure("Выбранный файл пуст.", 400);
 
     const media = await validateSlideMedia(data);
     if ("error" in media) return failure(media.error, media.status);
     const isVideo = media.mediaType === "video";
+    if (app && isVideo) return failure("Выберите изображение.", 415);
     const upload = await storePublicStorefrontMedia(owner.admin, {
       businessId: owner.business.id,
       target: { folder: "slides", bucket: isVideo ? storefrontVideoBucket : storefrontImageBucket },
@@ -93,7 +107,8 @@ export async function POST(request: NextRequest) {
         await processing;
       });
     }
-    return NextResponse.json({ url: upload.url, mediaType: media.mediaType });
+    const assetId = app && upload.path ? "s_" + upload.path.split("/").at(-1)?.replace(".", "_") : undefined;
+    return NextResponse.json({ url: upload.url, mediaType: media.mediaType, assetId });
   } catch {
     return failure("Не удалось загрузить медиафайл. Проверьте соединение и повторите попытку.", 500);
   }

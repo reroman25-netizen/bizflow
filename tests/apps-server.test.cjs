@@ -66,6 +66,8 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     "02_history",
     "02_orders",
     "02_management",
+    "app_identity",
+    "app_identity",
     "catalog_sections",
   ])
     await exec(read("apps/" + file));
