@@ -21,12 +21,12 @@ const railSelector = ".banner-rail";
 const isWebKit = process.env.TIYIN_TEST_WEBKIT === "1";
 
 async function swipe(page, cdp, xDistance, yDistance = 0, midway) {
-  const rail = page.locator(railSelector);
   if (!cdp) {
-    await rail.evaluate((node, delta) => node.scrollBy({ left: -delta, behavior: "smooth" }), xDistance);
+    const current = Number((await page.locator(".dots .active").getAttribute("aria-label")).split(" ").at(-1));
+    await page.getByRole("button", { name: "Слайд " + (3 - current) }).click();
     return;
   }
-  const box = await rail.boundingBox();
+  const box = await page.locator(".banner-window").boundingBox();
   const x = box.x + box.width / 2 - xDistance / 2;
   const y = box.y + box.height / 2 - yDistance / 2;
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
@@ -145,9 +145,12 @@ async function main() {
     await open({ media: [photo("first"), photo("second")] });
     await artwork();
     if (cdp) {
-      const start = await page.locator(railSelector).evaluate((elm) => elm.scrollLeft);
+      const start = await page.locator(railSelector).evaluate((elm) => new DOMMatrixReadOnly(getComputedStyle(elm).transform).m41);
       await swipe(page, cdp, -280, 0, async () => {
-        await page.waitForFunction((left) => document.querySelector(".banner-rail").scrollLeft > left + 20, start);
+        await page.waitForFunction((left) => {
+          const track = document.querySelector(".banner-rail");
+          return new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 < left - 20;
+        }, start);
         assert.equal(await page.locator(".dots .active").getAttribute("aria-label"), "Слайд 1");
       });
     } else await swipe(page, cdp, -390);
@@ -160,7 +163,7 @@ async function main() {
       await swipe(page, cdp, 280);
       await page.waitForFunction(() => {
         const track = document.querySelector(".banner-rail");
-        return Math.abs(track.scrollLeft - track.clientWidth) < 2;
+        return Math.abs(new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 + track.clientWidth) < 2;
       });
       await waitForSlide(1);
       await page.evaluate(() => {
@@ -193,7 +196,7 @@ async function main() {
 
     await open({ media: [video("first", false), video("second", false)], autoplay: true, slow: true });
     await waitForPlayback();
-    assert.equal(requested.has("second.mp4"), false);
+    await page.waitForFunction(() => document.querySelector(".banner-window video").currentTime > 0);
     await swipe(page, cdp, cdp ? -280 : -390);
     await waitForSlide(2);
     assert.equal(await page.locator(".banner-window video").count(), 1);
@@ -207,6 +210,14 @@ async function main() {
     assert.equal(await page.locator(".banner-window video").count(), 1);
     console.log("PASS two legacy videos with no posters, last frame retained until decode, one active stream");
 
+    await open({ media: [video("first", false), video("second", false), video("third", false)], interval: 30, autoplay: true });
+    await waitForPlayback();
+    await page.locator('.banner-frame[data-frame="1"][data-ready]').first().waitFor({ state: "attached" });
+    assert.equal(requested.has("second.mp4"), true);
+    assert.equal(requested.has("third.mp4"), false);
+    assert.equal(await page.locator(".banner-window video").count(), 1);
+    console.log("PASS only the next legacy video is prepared; its frame belongs to that slide");
+
     await open({ media: [photo("first"), photo("second")], autoplay: true, interval: 3 });
     await artwork();
     if (cdp) await swipe(page, cdp, -280, 0, async () => {
@@ -214,8 +225,14 @@ async function main() {
       assert.equal(await page.locator(".dots .active").getAttribute("aria-label"), "Слайд 1");
     });
     await waitForSlide(2);
+    await page.waitForFunction(() => {
+      const track = document.querySelector(".banner-rail");
+      const distance = -new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 / track.clientWidth;
+      return distance > 2.05 && distance < 2.95 &&
+        document.querySelector(".dots .active").getAttribute("aria-label") === "Слайд 2";
+    });
     await waitForSlide(1);
-    console.log("PASS autoplay pauses during a held swipe and resumes after settling");
+    console.log("PASS autoplay pauses during a held swipe and animates across the loop seam before updating the indicator");
 
     await page.setViewportSize({ width: 1366, height: 900 });
     await open({ media: [photo("first"), video("second")] });

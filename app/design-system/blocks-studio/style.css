@@ -372,26 +372,18 @@
   position: absolute;
   inset: 0;
   display: flex;
-  overflow: hidden;
 }
 .tiyin-blocks .banner-swipe {
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-}
-.tiyin-blocks .banner-swipe::-webkit-scrollbar {
-  display: none;
+  touch-action: pan-y pinch-zoom;
 }
 .tiyin-blocks .banner-slide {
   position: relative;
   flex: 0 0 100%;
   background: transparent;
-  scroll-snap-align: start;
-  scroll-snap-stop: always;
 }
 .tiyin-blocks .banner-artwork,
 .tiyin-blocks .banner-video,
+.tiyin-blocks .banner-frame,
 .tiyin-blocks .banner-backdrop {
   position: absolute;
   inset: 0;
@@ -400,8 +392,21 @@
   object-fit: cover;
   pointer-events: none;
 }
+.tiyin-blocks .banner-video {
+  opacity: 0;
+}
+.tiyin-blocks .banner-video[data-ready] {
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tiyin-blocks .banner-video[data-ready] {
+    transition: none;
+  }
+}
 .tiyin-blocks .banner-artwork:not([data-ready]),
-.tiyin-blocks .banner-video:not([data-ready]) {
+.tiyin-blocks .banner-frame:not([data-ready]),
+.tiyin-blocks .banner-backdrop:not([data-ready]) {
   visibility: hidden;
 }
 .tiyin-blocks .dots {
