@@ -365,6 +365,9 @@
   display: grid;
   place-items: center;
 }
+.tiyin-blocks .banner-swipe {
+  touch-action: pan-y pinch-zoom;
+}
 .tiyin-blocks .dots {
   display: flex;
   justify-content: center;

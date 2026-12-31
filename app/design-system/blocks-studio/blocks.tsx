@@ -438,29 +438,66 @@ export function Sheet({
 }
 function Banner({ b, media, a, priority }: { b: Block; media: Media[]; a: Actions; priority?: boolean }) {
   const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [touching, setTouching] = useState(false);
+  const touch = useRef<{ id: number; x: number; y: number } | null>(null);
+  const ignoreClick = useRef(false);
   const count = media.length;
+  const carousel = count > 1 && b.bannerMode !== "single";
   useEffect(() => {
-    if (!b.autoplay || paused || count < 2 || b.bannerMode === "single") return;
-    const t = setInterval(
+    if (!b.autoplay || hovered || touching || !carousel) return;
+    const timer = setInterval(
       () => setIndex((i) => (i + 1) % count),
       (b.interval ?? 5) * 1000,
     );
-    return () => clearInterval(t);
-  }, [b.autoplay, b.interval, count, paused, b.bannerMode]);
+    return () => clearInterval(timer);
+  }, [b.autoplay, b.interval, carousel, count, hovered, touching]);
+
   if (!count) return null;
   const m = media[index % count];
   return (
     <div
-      onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
+      onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(true); }}
+      onPointerLeave={(event) => { if (event.pointerType === "mouse") setHovered(false); }}
     >
-      <button className="image-button" aria-label={m.video ? "Воспроизвести: " + m.name : undefined}
-        onClick={() => a.media(m)}>
+      <button
+        className={carousel ? "image-button banner-swipe" : "image-button"}
+        aria-label={m.video ? "Воспроизвести: " + m.name : undefined}
+        onPointerDown={(event) => {
+          ignoreClick.current = false;
+          if (!carousel || event.pointerType !== "touch" || !event.isPrimary) return;
+          touch.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+          setTouching(true);
+        }}
+        onPointerCancel={(event) => {
+          if (touch.current?.id !== event.pointerId) return;
+          touch.current = null;
+          setTouching(false);
+        }}
+        onPointerUp={(event) => {
+          const start = touch.current;
+          if (!start || start.id !== event.pointerId) return;
+          touch.current = null;
+          setTouching(false);
+          const x = event.clientX - start.x;
+          const y = event.clientY - start.y;
+          if (!carousel || Math.abs(x) < 36 || Math.abs(x) <= Math.abs(y)) return;
+          ignoreClick.current = true;
+          const direction = x < 0 ? 1 : -1;
+          setIndex((i) => (i + direction + count) % count);
+        }}
+        onClick={(event) => {
+          if (ignoreClick.current && event.detail !== 0) {
+            ignoreClick.current = false;
+            return;
+          }
+          a.media(m);
+        }}
+      >
         <Photo src={m.image} video={m.video} optimized={m.optimized} autoplay={b.autoplay} aspect={b.ratio} alt={m.name}
           sizes="(max-width: 430px) 100vw, 430px" priority={priority && index === 0 ? "high" : undefined} />
       </button>
-      {b.indicator && count > 1 && b.bannerMode !== "single" && (
+      {b.indicator && carousel && (
         <div className="dots">
           {media.map((x, i) => (
             <button
