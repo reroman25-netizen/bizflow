@@ -1,5 +1,5 @@
 "use client";
-import { businessHref, tiyinOsHome, type BusinessDestination } from "@/lib/tiyinOsRoutes";
+import { businessHref, businessTab, tiyinOsHome, type BusinessDestination } from "@/lib/tiyinOsRoutes";
 import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
 import { Finance } from "./Finance";
 import { confirmed } from "./finance";
@@ -194,8 +194,8 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview, unified = false, launch = false, blocksOnly = false, initialService, ecosystemHref = tiyinOsHome }: { preview?: BusinessPreviewData; unified?: boolean; launch?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; ecosystemHref?: string }) {
-  const dashboardPath = launch ? "/business/launch" : unified ? "/business" : "/dashboard";
+export default function Dashboard({ preview, unified = false, blocksOnly = false, initialService, ecosystemHref = tiyinOsHome }: { preview?: BusinessPreviewData; unified?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; ecosystemHref?: string }) {
+  const dashboardPath = unified ? "/business" : "/dashboard";
   const authEntry = "/auth?returnTo=" + encodeURIComponent(initialService ? businessHref(initialService) : dashboardPath);
   const router = useRouter();
   const [loading, setLoading] = useState(!preview);
@@ -604,13 +604,12 @@ export default function Dashboard({ preview, unified = false, launch = false, bl
   useEffect(() => {
     if (typeof window !== "undefined") {
       setOrigin(preview ? "https://example.com" : window.location.origin);
-      const urlTab = new URLSearchParams(window.location.search).get("tab");
-      const allowedTabs: MainTab[] = ["home", "finance", "alerts", "orders", "connect", "ai", "catalog", "settings", "services", "products"];
-      if (!initialService && urlTab && allowedTabs.includes(urlTab as MainTab)) {
+      const urlTab = businessTab(new URLSearchParams(window.location.search).get("tab"));
+      if (!initialService && urlTab) {
         if (urlTab === "ai") {
           setActiveTab("settings");
           setSettingsSection("ai");
-        } else setActiveTab(urlTab as MainTab);
+        } else setActiveTab(urlTab);
       }
     }
 

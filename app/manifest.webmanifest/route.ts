@@ -1,14 +1,15 @@
 import type { MetadataRoute } from "next";
 import { NextResponse } from "next/server";
+import { tiyinOsHome } from "@/lib/tiyinOsRoutes";
 
 export function GET() {
   const manifest: MetadataRoute.Manifest = {
-    name: "TIYIN OS — Бизнес-кабинет",
+    name: "TIYIN OS",
     short_name: "TIYIN OS",
     description:
-      "Управление заказами, счетами на оплату, доставкой и ИИ-ассистентом бизнеса.",
+      "Главная TIYIN OS, кабинет бизнеса и сервисы платформы.",
     id: "/dashboard",
-    start_url: "/business/launch",
+    start_url: tiyinOsHome,
     scope: "/business/",
     display: "standalone",
     orientation: "portrait",

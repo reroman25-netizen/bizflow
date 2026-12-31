@@ -73,10 +73,19 @@ async function verify() {
       await desktop.locator(".os-header").waitFor();
       assert(await desktop.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
-    await desktop.goto(origin + "/business?service=delivery");
+    const manifest = await (await desktop.request.get(origin + "/manifest.webmanifest")).json();
+    assert.deepEqual([manifest.id, manifest.start_url, manifest.scope], ["/dashboard", "/business/os", "/business/"]);
+    for (const entry of [manifest.start_url, "/business/launch"]) {
+      await desktop.goto(origin + entry);
+      await desktop.waitForURL(origin + "/business/os");
+      await desktop.getByRole("link", { name: "Войти или создать бизнес" }).waitFor();
+    }
+    await desktop.getByRole("link", { name: /^TIYIN DELIVERY/ }).click();
     await desktop.waitForURL((url) => url.pathname === "/auth");
     assert.equal(new URL(desktop.url()).searchParams.get("returnTo"), "/business?service=delivery");
-    console.log("PASS: mobile swipe, Telegram insets, help, four service entries, return, onboarding, 320–1440px, login destination");
+    const previousOrderLink = await desktop.request.get(origin + "/business/launch?tab=orders", { maxRedirects: 0 });
+    assert.equal(previousOrderLink.headers().location, "/business?tab=orders");
+    console.log("PASS: mobile swipe, Telegram insets, service navigation, layout, and signed-out PWA launch from both addresses");
   } finally {
     await browser.close();
   }

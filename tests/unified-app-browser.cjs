@@ -11,7 +11,7 @@ const consumer = { account: null, companies: [business], popular: [], items: [pr
 
 (async () => {
   const manifest = await (await fetch(base + "/manifest.webmanifest")).json();
-  assert.deepEqual([manifest.id, manifest.start_url, manifest.scope], ["/dashboard", "/business/launch", "/business/"]);
+  assert.deepEqual([manifest.id, manifest.start_url, manifest.scope], ["/dashboard", "/business/os", "/business/"]);
   for (const icon of manifest.icons) {
     const { width, height } = await require("sharp")(
       Buffer.from(await (await fetch(base + icon.src)).arrayBuffer())
@@ -99,8 +99,8 @@ const consumer = { account: null, companies: [business], popular: [], items: [pr
       }
       assert.equal(ownerFilter, "eq." + user.id);
       assert.equal(await page.getByRole("navigation", { name: "TIYIN" }).count(), 0);
-      await page.getByRole("link", { name: /В TIYIN/ }).click();
-      await page.waitForURL(base + "/");
+      await page.getByRole("link", { name: "Главная TIYIN OS", exact: true }).click();
+      await page.waitForURL(base + "/business/os");
       console.log("PASS Unified App", ownsCompany ? "verified owner" : "authenticated onboarding");
       await page.close();
     }
