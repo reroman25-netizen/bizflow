@@ -244,7 +244,7 @@ const toggles = {
   hours: "Режим работы",
   contacts: "Контакты",
   visible: "Видимость",
-  autoplay: "Автопрокрутка",
+  autoplay: "Автовоспроизведение видео",
   indicator: "Точки карусели",
   brandColors: "Фирменные цвета",
   discount: "Скидка",
@@ -350,7 +350,6 @@ export function Editor({
           ["peek", "Видно следующий"],
           ["single", "Один слайд"],
         ])}
-        {setOption("interval", "Интервал, сек", [3, 5, 7])}
         {setOption("categorySize", "Размер категории", [48, 64, 80])}
         {setOption("categoryStyle", "Вид категорий", [
           ["icons", "Иконки"],

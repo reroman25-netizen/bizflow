@@ -218,21 +218,27 @@ async function main() {
     assert.equal(await page.locator(".banner-window video").count(), 1);
     console.log("PASS only the next legacy video is prepared; its frame belongs to that slide");
 
-    await open({ media: [photo("first"), photo("second")], autoplay: true, interval: 3 });
-    await artwork();
-    if (cdp) await swipe(page, cdp, -280, 0, async () => {
-      await pause(3200);
-      assert.equal(await page.locator(".dots .active").getAttribute("aria-label"), "Слайд 1");
-    });
+    await open({ media: [video("first"), photo("second")], autoplay: true, interval: 1 });
+    await waitForPlayback();
+    await pause(1600);
+    assert.equal(await page.locator(".dots .active").getAttribute("aria-label"), "Слайд 1");
+    assert.equal(await visible.locator("video").evaluate((element) => element.paused), false);
+
+    await swipe(page, cdp, cdp ? -280 : -390);
     await waitForSlide(2);
-    await page.waitForFunction(() => {
-      const track = document.querySelector(".banner-rail");
-      const distance = -new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 / track.clientWidth;
-      return distance > 2.05 && distance < 2.95 &&
-        document.querySelector(".dots .active").getAttribute("aria-label") === "Слайд 2";
+    await pause(1600);
+    assert.equal(await page.locator(".dots .active").getAttribute("aria-label"), "Слайд 2");
+    await swipe(page, cdp, cdp ? -280 : -390, 0, async () => {
+      await page.waitForFunction(() => {
+        const track = document.querySelector(".banner-rail");
+        const distance = -new DOMMatrixReadOnly(getComputedStyle(track).transform).m41 / track.clientWidth;
+        return distance > 2.05 && distance < 2.95 &&
+          document.querySelector(".dots .active").getAttribute("aria-label") === "Слайд 2";
+      });
     });
     await waitForSlide(1);
-    console.log("PASS autoplay pauses during a held swipe and animates across the loop seam before updating the indicator");
+    await waitForPlayback();
+    console.log("PASS playback and saved interval do not advance the carousel; swipe still loops");
 
     await page.setViewportSize({ width: 1366, height: 900 });
     await open({ media: [photo("first"), video("second")] });

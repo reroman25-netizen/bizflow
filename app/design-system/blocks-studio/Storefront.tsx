@@ -349,27 +349,14 @@ function Editor({
           </select>
         </label>
         {b.kind === "banner" && (
-          <>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={d.autoplay}
-                onChange={(e) => patch({ autoplay: e.target.checked })}
-              />
-              Автопрокрутка
-            </label>
-            <label>
-              Интервал
-              <select
-                value={d.interval}
-                onChange={(e) => patch({ interval: Number(e.target.value) })}
-              >
-                {[3, 5, 7].map((n) => (
-                  <option key={n}>{n}</option>
-                ))}
-              </select>
-            </label>
-          </>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={d.autoplay}
+              onChange={(e) => patch({ autoplay: e.target.checked })}
+            />
+            Автовоспроизведение видео
+          </label>
         )}
         {(
           [

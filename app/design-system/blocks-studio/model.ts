@@ -174,7 +174,6 @@ export function createBlock(
       ratio: "21:9",
       bannerMode: "full",
       autoplay: true,
-      interval: 5,
       indicator: true,
     },
     product: {

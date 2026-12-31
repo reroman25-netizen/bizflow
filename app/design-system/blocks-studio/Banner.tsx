@@ -107,7 +107,6 @@ function Track({ block, media, open, priority, paused }: Props) {
   const [target, setTarget] = useState<number | null>(null);
   const [moving, setMoving] = useState(false);
   const [touching, setTouching] = useState(false);
-  const [hovered, setHovered] = useState(false);
   const [visible, setVisible] = useState(false);
   const [decodedVideo, setDecodedVideo] = useState<string>();
   const previewed = useRef(new Set<string>());
@@ -201,25 +200,6 @@ function Track({ block, media, open, priority, paused }: Props) {
     observer.observe(rail.current!.parentElement!);
     return () => observer.disconnect();
   }, []);
-
-  useEffect(() => {
-    if (!loop || !block.autoplay || !visible || paused || moving || touching || hovered) return;
-    let timer: ReturnType<typeof setTimeout>;
-    function schedule() {
-      clearTimeout(timer);
-      if (!document.hidden && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        timer = setTimeout(() => {
-          if (!animation.current && !gesture.current) go(settledSlot.current + 1);
-        }, (block.interval ?? 5) * 1000);
-      }
-    }
-    schedule();
-    document.addEventListener("visibilitychange", schedule);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", schedule);
-    };
-  }, [block.autoplay, block.interval, go, hovered, loop, moving, paused, touching, visible, active]);
 
   // Prepare one legacy neighbor after the current image is available. Once a
   // frame is decoded, release the temporary player and retain only its canvas.
@@ -318,10 +298,7 @@ function Track({ block, media, open, priority, paused }: Props) {
 
   const slots = loop ? [count - 1, ...media.map((_, i) => i), 0] : [0];
   return (
-    <div
-      onPointerEnter={(event) => { if (event.pointerType === "mouse") setHovered(true); }}
-      onPointerLeave={(event) => { if (event.pointerType === "mouse") setHovered(false); }}
-    >
+    <div>
       <div className="photo banner-window" style={{ aspectRatio: block.ratio.replace(":", " / ") }}>
         <canvas ref={backdrop} width={0} height={0} className="banner-backdrop" aria-hidden="true" />
         <div
