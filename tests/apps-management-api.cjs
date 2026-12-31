@@ -154,6 +154,12 @@ module.exports = async ({
  set role service_role`);
   const saved = (await get()).data;
   assert.equal(saved.profile.logo, profile.logo);
+  const homeApps = (await call("list", { logos: "1" })).data;
+  const logo = homeApps.find((app) => app.id === original).logoUrl;
+  assert.equal(logo, "https://fixture.invalid/" + a + "/products/" + photo + ".webp");
+  assert.equal(homeApps.find((app) => app.id === id).logoUrl, undefined);
+  const otherApps = (await call("list", { logos: "1" }, "two", b)).data;
+  assert(!otherApps.some((app) => app.id === original || app.logoUrl === logo));
   assert.equal(saved.name, profile.name);
   assert.equal(saved.profile.address, undefined);
   assert.equal(saved.defaults.address, "Алматы, пр. Абая, 44");

@@ -7,7 +7,7 @@ import { ArrowUpRight } from "lucide-react";
 import type { BusinessDestination } from "@/lib/tiyinOsRoutes";
 import type { Banner } from "./content";
 
-export function Carousel({ items, destination }: { items: readonly Banner[]; destination: (service: BusinessDestination) => string }) {
+export function Carousel({ items, destination, open }: { items: readonly Banner[]; destination: (service: BusinessDestination) => string; open?: (service: BusinessDestination) => void }) {
   const [active, setActive] = useState(0);
   const track = useRef<HTMLUListElement>(null);
   function go(index: number) {
@@ -34,9 +34,13 @@ export function Carousel({ items, destination }: { items: readonly Banner[]; des
           <span className="os-banner-label">{banner.label}</span>
           <h2>{banner.title}</h2>
           <p>{banner.description}</p>
-          <Link href={destination(banner.destination)} className="os-cta">
-            {banner.action}<ArrowUpRight size={15} aria-hidden />
-          </Link>
+          {open
+            ? <button type="button" className="os-cta" onClick={() => open(banner.destination)}>
+              {banner.action}<ArrowUpRight size={13} aria-hidden />
+            </button>
+            : <Link href={destination(banner.destination)} className="os-cta">
+              {banner.action}<ArrowUpRight size={13} aria-hidden />
+            </Link>}
         </div>
         {banner.image
           ? <Image className="os-banner-art" alt="" src={banner.image} fill sizes="(max-width: 600px) 47vw, 315px" preload={index === 0} />

@@ -91,11 +91,12 @@ const consumer = { account: null, companies: [business], popular: [], items: [pr
       await page.waitForURL(base + "/business");
       if (!ownsCompany) await page.getByRole("heading", { name: "Новая витрина" }).waitFor();
       else {
-        await page.getByRole("button", { name: "Установить приложение" }).waitFor();
+        await page.getByRole("heading", { name: "TIYIN OS", exact: true }).waitFor();
         const dock = page.getByRole("navigation", { name: "Разделы кабинета" });
         assert.equal(await dock.getAttribute("data-ui-navigation"), null);
         assert.equal(await dock.evaluate(el => getComputedStyle(el).borderRadius), "40px");
         assert.notEqual(await dock.locator(".ui-selection").evaluate(el => getComputedStyle(el).backgroundColor), "rgb(32, 33, 36)");
+        await dock.getByRole("button", { name: "Профиль", exact: true }).click();
       }
       assert.equal(ownerFilter, "eq." + user.id);
       assert.equal(await page.getByRole("navigation", { name: "TIYIN" }).count(), 0);

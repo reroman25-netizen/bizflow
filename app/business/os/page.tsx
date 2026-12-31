@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Home } from "./Home";
+import Dashboard from "@/app/dashboard/Dashboard";
+import { blocksFinalReleaseEnabled } from "@/lib/blocksStudioStage";
 
 export const metadata: Metadata = {
   title: "TIYIN OS — Business Ecosystem",
@@ -7,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Home />;
+  return <Dashboard unified publicHome blocksOnly={blocksFinalReleaseEnabled()} />;
 }

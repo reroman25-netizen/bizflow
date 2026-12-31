@@ -46,7 +46,11 @@ export default async function BusinessPreview({ searchParams }: { searchParams: 
         created_at:new Date(Date.now()-(i?i*86400000-60000:0)).toISOString()});
     });
   }
-  return <Dashboard initialService={businessDestination(service)} ecosystemHref={from === "os" ? "/design-system/tiyin-os" : undefined} key={creating ? "create" : "business"} preview={{ business: creating ? null : business, orders, traffic, products: [product], clients: orders.map(order => ({
+  if (state === "home") {
+    orders[1] = { ...orders[1], total_price: 19700, created_at: new Date(Date.now() - 86_400_000).toISOString() };
+    orders[2] = { ...orders[2], source: "invoice", total_price: 17465, created_at: new Date(Date.now() - 32 * 86_400_000).toISOString() };
+  }
+  return <Dashboard unified={from === "os-home"} publicHome={from === "os-home"} initialService={businessDestination(service)} ecosystemHref={from?.startsWith("os") ? "/design-system/tiyin-os" : undefined} key={creating ? "create" : "business"} preview={{ business: creating ? null : business, orders, traffic, products: [product], clients: orders.map(order => ({
     id: order.id, business_id: business.id, name: order.client_name, phone: order.client_phone,
     orders_count: 1, total_spent: order.total_price, last_order_at: order.created_at,
   })) }} />;

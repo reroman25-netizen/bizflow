@@ -1,7 +1,7 @@
 import { createBlock, storeDefaults, type Kind } from "@/app/design-system/blocks-studio/model";
 import { blocksFinalReleaseEnabled, blocksReleaseEnabled, blocksStudioStage, usesBlocksWorkspace } from "@/lib/blocksStudioStage";
 import { validSections } from "@/lib/catalogSections";
-import { manifest } from "@/lib/appMedia.server";
+import { manifest, viewManifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { validateDesign } from "@/lib/appDesign.server";
 
@@ -218,6 +218,8 @@ async function handle(req: Request) {
     const single = action !== "list" && action !== "create";
     if (single && (typeof id !== "string" || !uuid.test(id))) return error(400);
     const fields = ["action", ...(single ? ["id"] : [])];
+    const includeLogos = action === "list" && input.logos === "1";
+    if (includeLogos) fields.push("logos");
     const business = req.headers.get("x-tiyin-business");
     if (!business || !uuid.test(business)) return error(400);
     const args: Record<string, unknown> = { business };
@@ -491,8 +493,24 @@ async function handle(req: Request) {
       const apps = finalRelease ? data.filter((row) => !row.legacy) : data;
       const active = await activeBlocks(apps.map((row) => row.id));
       if (finalRelease && apps.some((row) => !active.has(row.id))) return error(503);
+      const logos = new Map<string, string>();
+      if (includeLogos && apps.length) {
+        const assets = new Map((await viewManifest(admin, business).catch(() => [])).map((asset) => [asset.id, asset]));
+        for (let offset = 0; assets.size && offset < apps.length; offset += 8) {
+          await Promise.all(apps.slice(offset, offset + 8).map(async (row) => {
+            if (row.business !== business) return;
+            const result = await admin.rpc("tiyin_apps_management", {
+              p_actor: user.id, p_action: "management", p_id: row.id, p_args: { business },
+            });
+            if (result.error || result.data?.business !== business || result.data?.id !== row.id) return;
+            const asset = assets.get(result.data.profile?.logo);
+            if (asset?.kind === "image") logos.set(row.id, asset.variants?.small?.url ?? asset.url);
+          }));
+        }
+      }
       return reply(apps.map((row) => ({
         ...row, blocksWorkspace: active.has(row.id) || usesBlocksWorkspace(row.id),
+        ...(logos.has(row.id) ? { logoUrl: logos.get(row.id) } : {}),
       })));
     }
     if (action === "get" && data) {

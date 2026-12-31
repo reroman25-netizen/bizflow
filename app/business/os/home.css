@@ -11,6 +11,7 @@
 
 .os-home {
   --os-gutter: clamp(16px, 4vw, 26px);
+  font-family: var(--font-onest), Onest, system-ui, sans-serif;
   width: min(100%, 760px);
   margin-inline: auto;
   padding: 22px var(--os-gutter) 20px;
@@ -92,3 +93,54 @@
 @media (prefers-reduced-motion: reduce) { .os-dots span { transition: none; } }
 .os-banners-track[data-single]::after { display: none; }
 .os-banners-track[data-single] .os-banner { flex-basis: 100%; }
+
+.os-workspace-shell, .os-shell {
+  --os-safe-top: calc(max(env(safe-area-inset-top), var(--os-device-top, 0px)) + var(--os-content-top, 0px));
+  --os-safe-bottom: calc(max(env(safe-area-inset-bottom), var(--os-device-bottom, 0px)) + var(--os-content-bottom, 0px));
+}
+.os-workspace-shell .os-dashboard-main { padding: 0 0 calc(104px + var(--os-safe-bottom)); }
+.os-workspace-shell .os-dashboard-main .os-home { padding-top: calc(14px + var(--os-safe-top)); }
+.os-workspace-shell .tb-nav { bottom: calc(8px + var(--os-safe-bottom)); }
+.os-workspace-shell .tb-nav button { white-space: nowrap; }
+.os-home { gap: 10px; }
+.os-header :is(a, button) { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--tiyin-surface); }
+.os-banner { min-height: 106px; height: 106px; }
+.os-banner-copy { padding: 8px 0 8px 12px; width: min(67%, 340px); gap: 3px; }
+.os-banner h2 { max-width: 18ch; font-size: 17px; letter-spacing: -.035em; }
+.os-banner p { display: none; }
+.os-cta { min-height: 29px; padding: 0; color: var(--tiyin-violet); background: transparent; font-size: 12px; }
+.os-banner[data-tone="blue"] .os-cta { color: var(--tiyin-blue); }
+.os-banner .os-banner-art { width: 46% !important; object-position: 80% 48%; }
+.os-banner-symbol { width: 20%; inset-inline-end: 6%; }
+.os-dots { margin: 0 0 -5px; }
+.os-dots button { min-height: 21px; }
+.os-section > h2, .os-section-line h2 { font-size: 18px; font-weight: 730; letter-spacing: -.025em; }
+.os-section-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.os-section-link { color: var(--tiyin-blue); min-height: 32px; display: inline-flex; align-items: center; gap: 3px; font-size: 13px; }
+.os-turnover { padding: 9px 13px 12px; }
+.os-turnover h2 { color: var(--tiyin-muted); font-size: 14px; font-weight: 590; }
+.os-turnover-amount { display: block; margin-block: 1px 4px; font-size: clamp(24px, 7vw, 34px); font-weight: 770; letter-spacing: -.045em; line-height: 1.15; }
+.os-turnover-details { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; color: var(--tiyin-muted); font-size: 12px; min-height: 25px; }
+.os-turnover-details[data-tone="positive"] { color: var(--ui-success-text); --os-trend-bg: color-mix(in srgb, var(--ui-success) 12%, var(--tiyin-surface)); }
+.os-turnover-details[data-tone="negative"] { color: var(--ui-error-text); --os-trend-bg: color-mix(in srgb, var(--ui-error) 12%, var(--tiyin-surface)); }
+.os-trend { display: inline-flex; align-items: center; gap: 2px; padding: 3px 6px; border-radius: 20px; background: var(--os-trend-bg, var(--tiyin-bg)); font-weight: 660; }
+.os-period { color: var(--tiyin-muted); }
+.os-apps-rail { display: flex; overflow-x: auto; gap: 8px; padding: 10px 12px; scrollbar-width: thin; }
+.os-apps-rail button { display: grid; justify-items: center; align-content: start; gap: 5px; min-height: 71px; flex: 0 0 max(69px, min(19%, 92px)); min-width: 0; text-align: center; font-size: 12px; line-height: 1.25; overflow-wrap: anywhere; }
+.os-app-icon { display: grid; place-items: center; margin-inline: auto; width: 47px; height: 47px; border-radius: 50%; background: var(--tiyin-ink); color: var(--tiyin-surface); overflow: hidden; }
+.os-app-icon img { width: 100%; height: 100%; object-fit: cover; }
+.os-app-create { color: var(--tiyin-blue); background: var(--tiyin-blue-soft); }
+.os-app-status { margin-inline: 12px; }
+@media (min-width: 768px) {
+  .os-workspace-shell .os-dashboard-main { padding-bottom: 24px; }
+}
+.os-home[data-ui-theme] { background: transparent; }
+.os-workspace-shell { --ui-bottom: max(8px, var(--os-safe-bottom)); }
+@media (max-width: 767px) {
+  .os-workspace-shell .tiyin-business .tb-mobile-header {
+    padding-top: var(--os-safe-top);
+    min-height: calc(56px + var(--os-safe-top));
+  }
+  .os-workspace-shell .tb-content:not(.os-dashboard-main) { padding-bottom: calc(96px + var(--os-safe-bottom)); }
+  .os-workspace-shell .os-apps-main { padding-top: calc(12px + var(--os-safe-top)); }
+}

@@ -22,7 +22,7 @@ export type Banner = {
 
 export const banners = [
   {
-    id: "apps", destination: "apps", label: "TIYIN APPS", title: "У вашего бизнеса будет своё приложение",
+    id: "apps", destination: "apps", label: "TIYIN APPS", title: "Ваш бизнес. Ваше приложение.",
     description: "Витрина, каталог и заказы в одном приложении.",
     action: "Создать приложение", tone: "violet", icon: Smartphone, image: "/tiyin-os/apps-banner.webp",
   },

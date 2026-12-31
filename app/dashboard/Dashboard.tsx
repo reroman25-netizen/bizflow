@@ -1,6 +1,10 @@
 "use client";
 import { businessHref, businessTab, tiyinOsHome, type BusinessDestination } from "@/lib/tiyinOsRoutes";
 import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
+import { Home as EcosystemHome } from "@/app/business/os/Home";
+import { TelegramInsets } from "@/app/business/os/TelegramInsets";
+import { BusinessTurnover, MyApps } from "@/app/business/os/BusinessSummary";
+import { useMonthlyTurnover } from "./useMonthlyTurnover";
 import { Finance } from "./Finance";
 import { confirmed } from "./finance";
 import { CatalogV2 } from "./CatalogV2";
@@ -23,7 +27,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { StorefrontTraffic } from "./StorefrontTraffic";
 import {
-  LayoutGrid, CircleUserRound, WalletCards, Inbox, Home, MessageSquare, PlusCircle,
+  CircleUserRound, WalletCards, Inbox, Home, MessageSquare,
   ShoppingBag,
   Sparkles,
   Package,
@@ -93,7 +97,7 @@ import {
   BASE_PLAN_TRIAL_MONTHS,
   AI_AUTOPILOT_MONTHLY_PRICE,
 } from "@/lib/subscriptionPlans";
-import { Card, MenuRow, Metrics } from "@/components/business-ui";
+import { Card, MenuRow } from "@/components/business-ui";
 import "@/components/business-ui/design-tokens.css";
 import "@/components/business-ui/services.css";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -194,7 +198,7 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview, unified = false, blocksOnly = false, initialService, ecosystemHref = tiyinOsHome }: { preview?: BusinessPreviewData; unified?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; ecosystemHref?: string }) {
+export default function Dashboard({ preview, unified = false, blocksOnly = false, initialService, ecosystemHref = tiyinOsHome, publicHome = false }: { preview?: BusinessPreviewData; unified?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; ecosystemHref?: string; publicHome?: boolean }) {
   const dashboardPath = unified ? "/business" : "/dashboard";
   const authEntry = "/auth?returnTo=" + encodeURIComponent(initialService ? businessHref(initialService) : dashboardPath);
   const router = useRouter();
@@ -215,12 +219,12 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     if (initialService === "catalog") return "catalog";
     if (initialService === "notifications") return "alerts";
     if (initialService === "support") return "connect";
+    if (initialService === "profile") return "services";
     if (initialService) return "settings";
     return "home";
   });
-  const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialService === "pay" ? "payments" : initialService === "delivery" ? "delivery" : initialService === "profile" ? "account" : "menu");
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialService === "pay" ? "payments" : initialService === "delivery" ? "delivery" : "menu");
   const [analyticsPeriod, setAnalyticsPeriod] = useState<RevenuePeriod>("all");
-  const [revenuePeriod, setRevenuePeriod] = useState<RevenuePeriod>("all");
   const [orderFocus, setOrderFocus] = useState<"new" | "checks" | "paid" | null>(null);
   const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates">("menu");
   const [catalogPanel, setCatalogPanel] = useState<"editor" | "links">("editor");
@@ -242,6 +246,14 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     openedApps.current = true;
     apps.openList();
   }, [initialService, business, loading, apps.openList]);
+  const [startCreateApp, setStartCreateApp] = useState(false);
+  const listApps = useRef(apps.request);
+  listApps.current = apps.request;
+  useEffect(() => {
+    if (business?.id && !loading && activeTab === "home" && !apps.demo)
+      void listApps.current("list", { logos: "1" });
+  }, [business?.id, loading, activeTab, apps.demo]);
+  const turnover = useMonthlyTurnover(business?.id, !loading && activeTab === "home", entries, !!preview);
   const inApps = activeTab === "services" && apps.route !== "os";
   const inApp = inApps && apps.route !== "list";
   const appOrders = inApp && apps.route === "orders";
@@ -621,7 +633,8 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       const session = data.session;
 
       if (!session?.user) {
-        router.replace(authEntry);
+        if (publicHome) setLoading(false);
+        else router.replace(authEntry);
         return;
       }
 
@@ -631,7 +644,8 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
 
       if (verifiedUserErr || !verifiedUserData.user || verifiedUserData.user.is_anonymous || verifiedUserData.user.id !== session.user.id) {
         await supabase.auth.signOut({scope:"local"});
-        router.replace(authEntry);
+        if (publicHome) setLoading(false);
+        else router.replace(authEntry);
         return;
       }
 
@@ -695,7 +709,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     };
 
     init();
-  }, [router, loadBusinessData, preview, authEntry]);
+  }, [router, loadBusinessData, preview, authEntry, publicHome]);
 
   const playOrderChime = useCallback((force = false) => {
     if (!force && !soundEnabledRef.current) return;
@@ -1798,6 +1812,12 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     return <Loading label="Загрузка кабинета…" />;
   }
 
+  if (!business && publicHome) {
+    return <EcosystemHome empty={!!userId || !!preview} error={createError}
+      destination={preview ? (service) => "/design-system/business-preview?state=create&from=os" +
+        (service ? "&service=" + service : "") : undefined} />;
+  }
+
   if (!business) {
     return (
       <div className="tiyin-business tb-page-center" onSubmitCapture={preview ? event => {
@@ -2214,15 +2234,8 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     month: "2-digit",
     year: "numeric",
   });
-  const activeOrders = orders.filter(
-    (o) => o.status === "new" || o.status === "in_progress"
-  );
   const newOrdersCount = orders.filter((o) => o.status === "new").length;
   const analysisOrders = activeTab === "analytics" ? ordersInPeriod(orders,analyticsPeriod) : [];
-  const periodOrders = ordersInPeriod(orders, revenuePeriod);
-  const completedRevenue = periodOrders
-    .filter((o) => o.status !== "cancelled")
-    .reduce((sum, o) => sum + (o.total_price || 0), 0);
 
   const checksCount = orders.filter(order => order.payment_status === "pending_review").length;
   const sourceFilter = appOrders ? apps.source : orderSourceFilter;
@@ -2246,13 +2259,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     Boolean(business.halyk_enabled) ||
     Boolean(business.halyk_api_enabled) ||
     Boolean(business.freedom_api_enabled);
-  const hasContactsConfigured = Boolean(
-    business.phone?.trim() ||
-      business.whatsapp?.trim() ||
-      business.telegram?.trim() ||
-      business.instagram?.trim()
-  );
-
   const navItems: {
     id: MainTab;
     label: string;
@@ -2268,7 +2274,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       badge: newOrdersCount > 0 ? newOrdersCount : undefined,
     },
 
-    { id: "services", label: "Сервисы", icon: <LayoutGrid className="w-5 h-5" /> },
+    { id: "services", label: "Профиль", icon: <CircleUserRound className="w-5 h-5" /> },
   ];
 
   const switchScreen=(tab:MainTab)=>{
@@ -2298,7 +2304,34 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     setUploadError("");
   };
 
+  function openHomeApps(create = false) {
+    remember();
+    setStartCreateApp(create);
+    setActiveTab("services");
+    apps.openList();
+  }
+  async function openHomeApp(id: string) {
+    if (await apps.choose(id)) {
+      remember();
+      setActiveTab("services");
+    }
+  }
+  function openHomeService(service: BusinessDestination) {
+    if (service === "apps") return openHomeApps();
+    if (service === "pay") return openSettings("payments");
+    if (service === "delivery") return openSettings("delivery");
+    if (service === "profile") return handleSelectMainTab("services");
+    remember();
+    if (service === "catalog") {
+      setCatalogPanel("editor");
+      setActiveTab("catalog");
+    } else {
+      setActiveTab(service === "support" ? "connect" : "alerts");
+    }
+  }
+
   return (
+    <TelegramInsets workspace>
     <div className="tiyin-business business-workspace min-h-screen flex flex-col md:flex-row" onSubmitCapture={preview ? event => {
       event.preventDefault();
       event.stopPropagation();
@@ -2561,10 +2594,10 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       )}
 
       {/* MAIN CONTENT AREA */}
-      <main className="tb-content flex-1 w-full max-w-[960px] mx-auto px-4 pt-4 pb-28 md:py-8 md:px-8">
-        {unified && !inApps && !initialService && <BusinessAppActions ecosystemHref={ecosystemHref} />}
+      <main className={"tb-content flex-1 w-full max-w-[960px] mx-auto " +
+        (activeTab === "home" ? "os-dashboard-main" : "px-4 pt-4 pb-28 md:py-8 md:px-8" + (inApps ? " os-apps-main" : ""))}>
 
-        {preview && <p className="tb-preview-label">Предпросмотр · демонстрационные данные <a className="underline" href="/design-system/business-preview?state=create">Первый запуск</a></p>}
+        {preview && activeTab !== "home" && <p className="tb-preview-label">Предпросмотр · демонстрационные данные <a className="underline" href="/design-system/business-preview?state=create">Первый запуск</a></p>}
         {saveNotice && (
           <div role="status" className="ui-notice">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -2582,12 +2615,22 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
           <AppsWorkspace library={{business,products,onProductsChange:setProducts}}
             key={"apps:"+business.id+(apps.integration ? "" : ":"+apps.scope.app_id)}
             model={apps} back={backAction} visible={inApps}
+            startCreate={startCreateApp} onCreateShown={() => setStartCreateApp(false)}
             finance={()=>{remember();setActiveTab("finance");}}
             clients={()=>{remember();setOrdersSubTab("clients");setActiveTab("orders");}}/>
         </div>}
         {!inApps && nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
         {!inApps && activeTab === "services" && <div className="tb-stack">
-          <header className="tb-row workspace-header service-heading"><h1 className="tb-grow">Сервисы</h1><button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button></header>
+          <header className="tb-row workspace-header service-heading"><h1 className="tb-grow">Профиль</h1></header>
+          <Card>
+            <MenuRow icon={<Building2 />} title={business.name} description="Данные бизнеса и реквизиты" onClick={() => openSettings("company")} />
+            <MenuRow icon={<Settings />} title="Настройки" description="Аккаунт, тариф и управление бизнесом" onClick={() => openSettings("menu")} />
+            <MenuRow icon={<QrCode />} title="Ссылки и QR" onClick={() => openHomeApps()} />
+            <MenuRow icon={<BarChart3 />} title="Статистика витрин" onClick={() => openSettings("share")} />
+            {homeServices.own && <MenuRow icon={<Truck />} title="Диспетчерская доставки" href={preview ? "/design-system/business-preview/delivery" : "/delivery"} />}
+            {unified && <BusinessAppActions ecosystemHref={ecosystemHref} />}
+          </Card>
+          <h2>Сервисы и инструменты</h2>
           <ServiceGrid details={{
             products: dataErrors.products ? undefined : `Товары и услуги · ${products.length}`,
             crm: dataErrors.clients ? undefined : `База клиентов · ${clients.length}`,
@@ -2651,235 +2694,12 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
             <MenuRow icon={<Bell/>} title="Настройки уведомлений" onClick={()=>openSettings("account")}/>
           </div>
         </div>}
-        {/* TAB 1: HOME */}
-        {activeTab === "home" && (
-          <div className="tb-stack">
-            <header className="tb-row workspace-header">
-              <Link href={ecosystemHref} aria-label="На главную TIYIN OS"><TiyinLogo variant="icon" size="md" /></Link>
-              <div className="tb-grow"><h1 className="truncate">{business.name}</h1>
-                <p className="tb-muted truncate">{[business.city, business.category].filter(Boolean).join(" · ")}</p></div>
-              <button type="button" className="tb-icon" aria-label="Уведомления" onClick={() => openSettings("account")}><Bell size={20} /></button>
-              <button type="button" className="tb-icon" aria-label="Профиль и настройки" onClick={() => openSettings("menu")}><CircleUserRound size={22} /></button>
-            </header>
-            {(billingInfo.status === "expiring_soon" ||
-              billingInfo.status === "grace" ||
-              billingInfo.status === "overdue") && (
-              <div
-                className={`rounded-3xl p-4 sm:p-5 border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                  billingInfo.status === "overdue"
-                    ? "bg-red-50 border-red-200 text-red-950"
-                    : "bg-amber-50 border-amber-200 text-amber-950"
-                }`}
-              >
-                <div className="space-y-1">
-                  <div className="font-bold text-sm">
-                    {billingInfo.status === "expiring_soon"
-                      ? `Бесплатный период заканчивается ${formattedActiveUntil} (осталось ${Math.max(
-                          0,
-                          billingInfo.daysLeft
-                        )} дн.)`
-                      : `Срок действия тарифа истек ${formattedActiveUntil}`}
-                  </div>
-                  <p className="text-xs opacity-85">
-                    Продлите кабинет за {formatKZT(BASE_PLAN_MONTHLY_PRICE)}/мес (или
-                    выгодно сразу за год) — мы по-прежнему берем 0% комиссии с ваших продаж.
-                  </p>
-                </div>
-                <a
-                  href="https://t.me/tiyinkz"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-neutral-950 text-white text-xs font-semibold shrink-0 hover:bg-neutral-800 transition"
-                >
-                  Продлить в Telegram
-                </a>
-              </div>
-            )}
-            <section className="workspace-summary" aria-label="Выручка">
-              <div className="tb-row flex-wrap">
-                <span className="tb-muted tb-grow">Выручка по заказам</span>
-              </div>
-              <div className="tb-amount">{formatKZT(completedRevenue)}</div>
-              <div>
-                <div className="tb-period" role="group" aria-label="Период выручки">
-                  {revenuePeriods.map(period => <button key={period.id} type="button"
-                    aria-pressed={period.id === revenuePeriod} onClick={() => setRevenuePeriod(period.id)}>{period.label}</button>)}
-                </div>
-              </div>
-              <div className="tb-summary-metrics">
-                <Metrics items={[
-                  { value: periodOrders.length, label: "Заказов" },
-                  { value: periodOrders.filter(order => order.status === "done").length, label: "Завершено" },
-                  { value: activeOrders.length, label: "В работе сейчас" },
-                ]} />
-              </div>
-            </section>
-            <div className="workspace-actions">
-              <button type="button" onClick={() => { remember(); setActiveTab("products"); }}><PlusCircle/>Добавить</button>
-              <button type="button" onClick={() => { remember(); apps.openList(); }}><QrCode/>Мой QR</button>
-              <button type="button" onClick={() => openSettings("cashback")}><Gift/>Бонусы</button>
-              <button type="button" onClick={() => openSettings("payments")}><CreditCard/>Оплата</button>
-            </div>
-            <h2 className="tb-section">Требуют внимания</h2>
-            <div className="tb-card tb-menu">
-              <MenuRow icon={<ShoppingBag />} title="Новые заказы" count={newOrdersCount} onClick={() => openOrders("new")} />
-              <MenuRow icon={<Receipt />} title="Чеки на проверку" count={checksCount} onClick={() => openOrders("checks")} />
-            </div>
-            {(homeServices.own || business.delivery_api_enabled || accessToken || preview || homeServices.ai) && (
-              <><h2 className="tb-section">Сервисы</h2><div className="tb-grid workspace-services">
-                {homeServices.own && <Card><MenuRow icon={<Truck />} title="TIYIN Доставка" description="Диспетчерская и свои курьеры" href={preview ? "/design-system/business-preview/delivery" : "/delivery"} /></Card>}
-                {business.delivery_api_enabled && <Card><MenuRow icon={<Truck />} title="Яндекс Доставка" description="Управление подключением" onClick={() => { openSettings("delivery"); setDeliveryPanel("yandex"); }} /></Card>}
-                <Card><MenuRow icon={<BarChart3 />} title="Статистика витрин" description="Переходы по витринам и источникам" onClick={() => openSettings("share")} /></Card>
-                {homeServices.ai && <Card><MenuRow icon={<Sparkles />} title="TIYIN AI" description="Диалоги и настройки ассистента" onClick={() => openSettings("ai")} /></Card>}
-              </div></>
-            )}
-
-            {/* CLASSIC iOS GROUPED QUICK LAUNCH CHECKLIST */}
-            {(products.length === 0 || !hasPaymentConfigured || !hasContactsConfigured) && (
-              <div className="ui-panel shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
-                <div className="px-5 py-3.5 border-b border-[#E5E5EA]/70 flex items-center justify-between gap-2">
-                  <div className="text-[15px] font-semibold text-tiyin-ink tracking-[-0.015em]">
-                    Быстрый запуск витрины
-                  </div>
-                  <span className="text-[11px] font-medium text-tiyin-muted">
-                    Настройка
-                  </span>
-                </div>
-                <div className="divide-y divide-[#E5E5EA]/70">
-                  {products.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        remember();
-                        setActiveTab("products");
-                      }}
-                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
-                    >
-                      <span className="flex items-center gap-3 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                          1
-                        </span>
-                        <span className="text-[13.5px] font-medium text-tiyin-ink">
-                          Добавьте первые товары или услуги с фото
-                        </span>
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
-                    </button>
-                  )}
-                  {!hasPaymentConfigured && (
-                    <button
-                      type="button"
-                      onClick={() => openSettings("payments")}
-                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
-                    >
-                      <span className="flex items-center gap-3 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                          2
-                        </span>
-                        <span className="text-[13.5px] font-medium text-tiyin-ink">
-                          Подключите Kaspi Pay или Halyk Bank
-                        </span>
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
-                    </button>
-                  )}
-                  {!hasContactsConfigured && (
-                    <button
-                      type="button"
-                      onClick={() => openSettings("contacts")}
-                      className="w-full flex items-center justify-between gap-3 px-5 py-3.5 hover:bg-[#F5F5F7]/70 transition text-left"
-                    >
-                      <span className="flex items-center gap-3 min-w-0">
-                        <span className="w-6 h-6 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                          3
-                        </span>
-                        <span className="text-[13.5px] font-medium text-tiyin-ink">
-                          Укажите Instagram, WhatsApp или телефон
-                        </span>
-                      </span>
-                      <ChevronRight className="w-4 h-4 text-[#C7C7CC] shrink-0" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* RECENT ORDERS (APPLE CLASSIC) */}
-            <div className="ui-panel overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
-              <div className="px-5 py-4 border-b border-[#E5E5EA]/70 flex items-center justify-between">
-                <h2 className="font-semibold text-[16px] text-tiyin-ink tracking-[-0.015em]">
-                  Последние заказы
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => openOrders()}
-                  className="text-[13px] font-medium text-[#0071E3] hover:underline"
-                >
-                  Все ({orders.length})
-                </button>
-              </div>
-
-              {orders.length === 0 ? (
-                <div className="p-7 text-center space-y-3.5">
-                  <p className="text-[13.5px] text-tiyin-muted max-w-xs mx-auto">
-                    Заказов пока нет — поделитесь ссылкой или QR-кодом витрины с клиентами.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => { remember(); apps.openList(); }}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-[#1D1D1F] hover:bg-[#2C2C2E] text-white text-xs font-semibold tiyin-press"
-                  >
-                    <QrCode className="w-4 h-4" />
-                    Открыть ссылку и QR
-                  </button>
-                </div>
-              ) : (
-                <div className="divide-y divide-[#F1F3F6]">
-                  {orders.slice(0, 5).map((ord) => {
-                    const src = SOURCE_LABELS[ord.source || "web"] || SOURCE_LABELS.web;
-                    const st = ORDER_STATUS_STYLE[ord.status] || ORDER_STATUS_STYLE.new;
-                    return (
-                      <div
-                        key={ord.id}
-                        className="px-5 py-3.5 flex items-center justify-between gap-3"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-sm text-tiyin-ink">
-                              {ord.order_code}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${src.className}`}
-                            >
-                              {src.label}
-                            </span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${st.className}`}
-                            >
-                              {st.label}
-                            </span>
-                          </div>
-                          <div className="text-xs text-tiyin-muted truncate mt-0.5">
-                            {ord.client_name} • {ord.client_phone}
-                          </div>
-                        </div>
-
-                        <div className="text-right shrink-0">
-                          <div className="font-extrabold text-sm text-tiyin-ink tiyin-price">
-                            {formatKZT(ord.total_price)}
-                          </div>
-                          <div className="text-[11px] text-tiyin-muted">
-                            {formatDate(ord.created_at)}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        )}
+        {activeTab === "home" && <EcosystemHome open={openHomeService}
+          work={<>
+            <BusinessTurnover {...turnover} open={() => handleSelectMainTab("finance")} />
+            <MyApps items={apps.items} busy={apps.busy} warning={apps.warning}
+              list={() => openHomeApps()} enter={(id) => void openHomeApp(id)} create={() => openHomeApps(true)} />
+          </>} />}
 
         {/* TAB 2: ORDERS + CLIENTS + TELEGRAM RECIPIENTS */}
         {(activeTab === "orders" || (appOrders && !apps.feed.failed && !apps.feed.loading)) && (
@@ -5552,5 +5372,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       {!inApp && <Navigation items={navItems} current={selectedTab} label="Разделы кабинета"
         className="tb-nav md:hidden" onSelect={handleSelectMainTab} />}
     </div>
+    </TelegramInsets>
   );
 }

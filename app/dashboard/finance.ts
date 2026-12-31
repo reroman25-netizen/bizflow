@@ -10,7 +10,8 @@ export type Entry = {
 export const hour = 3600000,
   day = 24 * hour,
   zone = 5 * hour;
-export function confirmed(rows: Order[], business: string) {
+type PaymentOrder = Pick<Order, "id" | "order_code" | "created_at" | "total_price" | "business_id" | "payment_status" | "payment_provider" | "payment_method" | "source">;
+export function confirmed(rows: PaymentOrder[], business: string) {
   const entries = new Map<string, Entry>();
   for (const o of rows) {
     const time = Date.parse(o.created_at),
@@ -45,6 +46,9 @@ export function confirmed(rows: Order[], business: string) {
   }
   return [...entries.values()].sort((a, b) => b.time - a.time);
 }
+export function periodStart(days: number, now: number) {
+  return Math.floor((now + zone) / day) * day - zone - (days - 1) * day;
+}
 export function summarize(
   entries: Entry[],
   days: number,
@@ -52,7 +56,7 @@ export function summarize(
   source = "",
   method = "",
 ) {
-  const start = Math.floor((now + zone) / day) * day - zone - (days - 1) * day;
+  const start = periodStart(days, now);
   const step = days === 1 ? hour : day;
   const bins = Array.from(
     { length: Math.floor((now - start) / step) + 1 },

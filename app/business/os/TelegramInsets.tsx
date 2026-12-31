@@ -5,7 +5,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 type Insets = { top?: number; bottom?: number; left?: number; right?: number };
 const edges = ["top", "right", "bottom", "left"] as const;
 
-export function TelegramInsets({ children }: { children: ReactNode }) {
+export function TelegramInsets({ children, workspace = false }: { children: ReactNode; workspace?: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   useEffect(() => {
     type Bridge = {
@@ -40,5 +40,5 @@ export function TelegramInsets({ children }: { children: ReactNode }) {
       for (const event of events) bridge?.offEvent?.(event, update);
     };
   }, []);
-  return <div ref={frame} className="os-shell" data-ui-theme="light">{children}</div>;
+  return <div ref={frame} className={workspace ? "os-workspace-shell" : "os-shell"} data-ui-theme={workspace ? undefined : "light"}>{children}</div>;
 }

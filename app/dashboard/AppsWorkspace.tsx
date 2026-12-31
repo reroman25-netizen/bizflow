@@ -106,6 +106,7 @@ type Item = ReturnType<typeof sample> & {
   conflict?: boolean;
   legacy?: boolean;
   blocksWorkspace?: boolean;
+  logoUrl?: string;
 };
 type Remote = Omit<Item, "draft"> & {
   business: string;
@@ -311,8 +312,8 @@ export function useAppsWorkspace(
                   (action === "save" || action === "publish") &&
                   x.draft !== current.draft
                 )
-                  return { ...row, draft: x.draft, dirty: true };
-                return row;
+                  return { ...row, logoUrl: x.logoUrl, draft: x.draft, dirty: true };
+                return { ...row, logoUrl: x.logoUrl };
               }),
         );
         if (action === "create" || action === "get") enter(row.id);
@@ -331,11 +332,13 @@ export function useAppsWorkspace(
       }
     }
   }
-  function choose(key: string) {
+  async function choose(key: string) {
     warn("");
-    if (demo || items.find((x) => x.id === key && (x.dirty || x.conflict)))
+    if (demo || items.find((x) => x.id === key && (x.dirty || x.conflict))) {
       enter(key);
-    else void request("get", { id: key });
+      return true;
+    }
+    return request("get", { id: key });
   }
   async function create(name: string, shop: boolean, starter: string) {
     if (!demo) return request("create", { name, shop, starter });
@@ -435,6 +438,8 @@ export function AppsWorkspace({
   back,
   library,
   visible = true,
+  startCreate,
+  onCreateShown,
   finance,
   clients,
 }: {
@@ -442,6 +447,8 @@ export function AppsWorkspace({
   library: LibraryContext;
   back: () => void;
   visible?: boolean;
+  startCreate?: boolean;
+  onCreateShown?: () => void;
   finance: () => void;
   clients: () => void;
 }) {
@@ -603,6 +610,12 @@ export function AppsWorkspace({
     if (title === "Каталог") pick(-1);
     open(title);
   }
+  useEffect(() => {
+    if (!startCreate || route !== "list") return;
+    input("");
+    open("Создать приложение");
+    onCreateShown?.();
+  }, [startCreate, route, onCreateShown]);
   const group = blocks[index]?.group;
   const lib = useSections(
     m.scope.business_id,
