@@ -10,6 +10,7 @@ export function DeliveryMap(props: {
   couriers: { is_online: boolean; is_active: boolean; name: string; last_lat: number | null; last_lng: number | null }[];
   activeDeliveries: { dropoff_lat: number | null; dropoff_lng: number | null; dropoff_address: string; order?: { order_code: string } | null }[];
   pickupPoints?: { lat: number | null; lng: number | null; address: string }[];
+  fullscreen?: boolean;
   interactiveSelect?: boolean;
   onSelectCoords?: (lat: number, lng: number) => void;
 }) {
@@ -146,8 +147,9 @@ export function DeliveryMap(props: {
   ]);
 
   return (
-    <div className="w-full h-52 sm:h-60 rounded-[24px] overflow-hidden border border-tiyin-bg bg-tiyin-bg shadow-xs">
+    <div className={`relative w-full ${props.fullscreen ? "h-full" : "h-52 sm:h-60"} rounded-[24px] overflow-hidden border border-tiyin-bg bg-tiyin-bg shadow-xs`}>
       <div ref={containerRef} className="w-full h-full z-0" />
+      {tilesUnavailable && <p className="absolute bottom-3 left-3 z-10 rounded-lg bg-white px-2 py-1 text-xs">Подложка карты недоступна</p>}
     </div>
   );
 }

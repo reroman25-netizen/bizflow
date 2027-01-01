@@ -31,3 +31,22 @@ INSERT INTO public.deliveries(business_id,order_id,provider,status,courier_id,co
 VALUES ('10000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000003','own_courier','picked_up','50000000-0000-4000-8000-000000000001','Алихан · тест',800,'Алматы, Абая, 44',43.238,76.889,'Тестовый адрес 3',43.250,76.927,null),
        ('10000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000004','own_courier','delivered','50000000-0000-4000-8000-000000000002','Айнур · тест',1000,'Алматы, Толе би, 90',43.252,76.936,'Тестовый адрес 4',43.244,76.918,now()),
        ('10000000-0000-4000-8000-000000000001','60000000-0000-4000-8000-000000000005','yandex','queued',null,null,0,'Точка Яндекса',43.241,76.910,'Тестовый адрес 5',43.244,76.918,null);
+
+-- Synthetic TIYIN PAY delivery and earlier orders for the live dispatcher overview.
+INSERT INTO public.orders(id,business_id,source,delivery_method,delivery_address,delivery_fee,order_code,client_name,total_price,payment_status,status,created_at)
+VALUES ('60000000-0000-4000-8000-000000000045','10000000-0000-4000-8000-000000000001','invoice',
+  'Доставка курьером','ул. Гаухар Ана, 36',850,'T-145','Тестовый покупатель',12000,'paid','done',now()-interval '15 minutes')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.deliveries(id,business_id,order_id,provider,status,courier_id,courier_name,courier_payout,pickup_address,dropoff_address,delivered_at)
+VALUES ('61000000-0000-4000-8000-000000000045','10000000-0000-4000-8000-000000000001',
+  '60000000-0000-4000-8000-000000000045','own_courier','delivered','50000000-0000-4000-8000-000000000002','Айнур · тест',
+  850,'Алматы, Абая, 44','ул. Гаухар Ана, 36',now()-interval '5 minutes')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.orders(id,business_id,source,delivery_method,delivery_address,delivery_fee,order_code,client_name,total_price,payment_status,status,created_at)
+SELECT ('60000000-0000-4000-8000-0000000000'||i)::uuid,
+       '10000000-0000-4000-8000-000000000001','web','Доставка курьером','Тестовый адрес',500,
+       'T-'||(100+i),'Тестовый покупатель',10000,'paid','done',
+       ((date_trunc('day',now() AT TIME ZONE 'Asia/Almaty') - (i % 5) * interval '1 day') AT TIME ZONE 'Asia/Almaty')
+          + (i % 10) * interval '1 hour'
+FROM generate_series(50,74) i
+ON CONFLICT (id) DO NOTHING;

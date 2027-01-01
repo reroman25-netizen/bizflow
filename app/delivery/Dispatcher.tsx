@@ -1,7 +1,13 @@
 "use client";
 import { DeliveryMap } from "./DeliveryMap";
 import { AppManagement } from "@/app/dashboard/AppManagement";
-import { Card, MenuRow, Metrics, PrimaryButton } from "@/components/business-ui";
+import { Card, MenuRow, PrimaryButton } from "@/components/business-ui";
+import { BottomSheet } from "@/components/ui/BottomSheet";
+import { Sheet } from "@/components/ui/Sheet";
+import { DispatchOverview } from "./DispatchOverview";
+import { DispatchOrders, DispatchSources, type DispatchOrderRow, type DispatchSource, type DispatchStatus } from "./DispatchOrders";
+import type { DispatchOverview as OverviewData, DispatchPeriod } from "@/lib/deliveryDispatchOverview";
+import "./dispatcher.css";
 import { Loading } from "@/components/ui/Loading";
 import { Navigation as Dock, useScreenPosition } from "@/components/ui/Navigation";
 
@@ -16,7 +22,7 @@ import {
   Download,
   ExternalLink,
   Loader2,
-  Home,
+  ClipboardList,
   Settings,
   MessageCircle,
   Navigation,
@@ -26,7 +32,6 @@ import {
   RefreshCw,
   Save,
   Sparkles,
-  Store,
   Trash2,
   Users,
   Wallet,
@@ -72,6 +77,7 @@ interface PendingOrderItem extends Attribution {
   delivery_address: string;
   comment: string;
   total_price: number;
+  delivery_fee?: number | null;
   payment_method: string;
   payment_status: string;
   status: string;
@@ -99,17 +105,17 @@ interface OwnDeliveryItem extends Attribution {
   eta_minutes: number | null;
   delivered_at: string | null;
   created_at: string;
-  order?: {
-    order_code: string;
-    client_name: string;
-    client_phone: string;
-    total_price: number;
-    payment_method: string;
-    payment_status: string;
-  } | null;
+  order?: PendingOrderItem | null;
 }
 
-type AppTab = "home" | "dispatch" | "couriers" | "manage";
+type AppTab = "dispatch" | "couriers" | "manage";
+
+const paySource = { id: "tiyin_pay", name: "TIYIN PAY", tone: "pay" } satisfies DispatchSource;
+const allSource = { id: "", name: "Все", tone: "all" } satisfies DispatchSource;
+const statusNames: Record<string, string> = {
+  queued: "Назначен", request_sent: "Ожидает принятия", courier_found: "Курьер принял",
+  picked_up: "В пути", delivered: "Доставлен", failed: "Не доставлен", cancelled: "Отменён",
+};
 
 const TRANSPORT_OPTIONS = [
   { id: "car", label: "🚗 Автомобиль" },
@@ -142,7 +148,15 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const [apps, setApps] = useState<DeliveryApp[]>([]);
   const [overview, setOverview] = useState<Overview>();
   const [scope, setScope] = useState(initialApp);
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState<DispatchStatus>("all");
+  const [period, setPeriod] = useState<DispatchPeriod>("today");
+  const [summary, setSummary] = useState<OverviewData>();
+  const [summaryUnavailable, setSummaryUnavailable] = useState(false);
+  const [summaryVersion, setSummaryVersion] = useState(0);
+  const [logos, setLogos] = useState<Record<string, string>>({});
+  const [hasPayOrders, setHasPayOrders] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [detailKey, setDetailKey] = useState<string>();
   const [editingApp, setEditingApp] = useState("");
   const [configBusy, setConfigBusy] = useState(false);
   const [connect, setConnect] = useState(false);
@@ -150,7 +164,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const requests = useRef(0);
   const selectedScope = useRef(initialApp);
 
-  const [activeTab, setActiveTab] = useState<AppTab>(initialApp ? "dispatch" : "home");
+  const [activeTab, setActiveTab] = useState<AppTab>("dispatch");
   useScreenPosition(activeTab);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState("");
@@ -177,7 +191,12 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const [pickerOrderId, setPickerOrderId] = useState<string | null>(null);
   const [ranking, setRanking] = useState<{ orderId: string; suggestions: {
     courier: { id: string }; activeOrdersCount: number; zoneMatched: boolean;
+    canAcceptMore: boolean;
   }[] }>();
+  const [pickerLoading, setPickerLoading] = useState(false);
+  const [pickerError, setPickerError] = useState("");
+  const rankRequest = useRef<AbortController | undefined>(undefined);
+  const assignmentLock = useRef(false);
   const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -216,10 +235,10 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
 
   const loadDeliveryHub = useCallback(async (token: string, silent = false) => {
     if (!token || selectedScope.current !== scope) return;
-    if (!silent) setRefreshing(true);
+    if (!silent) { setRefreshing(true); setError(""); }
     const request = ++requests.current;
     try {
-      const res = await fetch("/api/dashboard/couriers" + (scope ? "?app=" + encodeURIComponent(scope) : ""), {
+      const res = await fetch("/api/dashboard/couriers" + (scope && scope !== paySource.id ? "?app=" + encodeURIComponent(scope) : ""), {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
@@ -234,6 +253,10 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
         setCouriers(Array.isArray(json.couriers) ? json.couriers : []);
         setDeliveries(Array.isArray(json.deliveries) ? json.deliveries : []);
         setPendingOrders(Array.isArray(json.pendingOrders) ? json.pendingOrders : []);
+        if (!scope || scope === paySource.id) {
+          setHasPayOrders(Boolean(json.hasPayDelivery) || [...(json.pendingOrders ?? []), ...(json.deliveries ?? [])]
+            .some(order => !order.delivery_app && order.delivery_source === paySource.id));
+        }
         if (json.settings && !silent) {
           const s = json.settings;
           const cityName = s.city || "Алматы";
@@ -290,6 +313,53 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
     return () => window.clearInterval(interval);
   }, [accessToken, loadDeliveryHub]);
 
+  useEffect(() => {
+    if (!accessToken || !businessId) return;
+    const controller = new AbortController();
+    void fetch("/api/dashboard/apps?action=list&logos=1", {
+      signal: controller.signal, cache: "no-store",
+      headers: { Authorization: `Bearer ${accessToken}`, "x-tiyin-business": businessId },
+    }).then(async res => {
+      if (!res.ok) return;
+      const list: { id: string; logoUrl?: string }[] = await res.json();
+      if (!controller.signal.aborted && Array.isArray(list)) {
+        setLogos(Object.fromEntries(list.flatMap(app => app.logoUrl ? [[app.id, app.logoUrl]] : [])));
+      }
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [accessToken, businessId]);
+
+  useEffect(() => {
+    if (!accessToken || activeTab !== "dispatch") return;
+    const controller = new AbortController();
+    const load = async () => {
+      try {
+        const res = await fetch("/api/dashboard/couriers?resource=dispatch-overview&period=" + period, {
+          signal: controller.signal, cache: "no-store",
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        if (!res.ok) throw Error();
+        const result = await res.json();
+        if (!controller.signal.aborted) {
+          setSummary(result);
+          setSummaryUnavailable(false);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setSummary(undefined);
+          setSummaryUnavailable(true);
+        }
+      }
+    };
+    void load();
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load();
+    }, 60000);
+    return () => { controller.abort(); window.clearInterval(interval); };
+  }, [accessToken, activeTab, period, summaryVersion]);
+
+  useEffect(() => () => rankRequest.current?.abort(), []);
+
   const unifiedReady = overview !== undefined;
   const payrollVersion = overview?.payroll;
   useEffect(() => {
@@ -322,23 +392,34 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
     setShowIosPwaTip((prev) => !prev);
   };
 
-  const toggleCourierPicker = async (orderId: string) => {
-    if (pickerOrderId === orderId) { setPickerOrderId(null); return; }
+  const closePicker = () => {
+    if (assignmentLock.current) return;
+    rankRequest.current?.abort();
+    setPickerOrderId(null);
+  };
+
+  const openCourierPicker = async (orderId: string) => {
+    rankRequest.current?.abort();
     setPickerOrderId(orderId);
     setRanking(undefined);
+    setPickerError("");
     if (!accessToken) return;
+    const controller = new AbortController();
+    rankRequest.current = controller;
+    setPickerLoading(true);
     try {
       const res = await fetch("/api/dashboard/couriers", {
-        method: "POST",
+        method: "POST", signal: controller.signal,
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({ action: "rank_for_order", orderId }),
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.candidates)) setRanking({ orderId, suggestions: data.candidates });
-      }
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.candidates)) throw Error();
+      if (!controller.signal.aborted) setRanking({ orderId, suggestions: data.candidates });
     } catch {
-      // The verified team remains available if distance ranking is unavailable.
+      if (!controller.signal.aborted) setPickerError("Не удалось загрузить курьеров");
+    } finally {
+      if (!controller.signal.aborted) setPickerLoading(false);
     }
   };
 
@@ -349,13 +430,14 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
     reassignDeliveryId?: string,
     handoffRequired = false
   ) => {
-    if (!accessToken) return;
+    if (!accessToken || assignmentLock.current) return;
     if (handoffRequired) {
       const target = couriers.find(courier => courier.id === courierId);
       if (!target || !window.confirm(`Подтвердите передачу уже забранного заказа курьеру «${target.name}».`)) return;
     }
+    assignmentLock.current = true;
     setAssigningOrderId(orderId);
-    setError("");
+    setPickerError("");
     try {
       const res = await fetch("/api/dashboard/couriers", {
         method: "POST",
@@ -374,10 +456,11 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
       });
       const json = await res.json();
       if (!res.ok) {
-        setError(json.error || "Не удалось назначить курьера");
+        setPickerError(json.error || "Не удалось назначить курьера");
         return;
       }
       setPickerOrderId(null);
+      setSummaryVersion(version => version + 1);
       showToast(
         json.delivery?.courier_name
           ? `Назначен курьер: ${json.delivery.courier_name}`
@@ -385,8 +468,9 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
       );
       await loadDeliveryHub(accessToken, true);
     } catch {
-      setError("Ошибка сети при назначении курьера");
+      setPickerError("Ошибка сети при назначении курьера");
     } finally {
+      assignmentLock.current = false;
       setAssigningOrderId(null);
     }
   };
@@ -401,6 +485,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
       });
       if (!res.ok) throw Error();
       await loadDeliveryHub(standToken, true);
+      setSummaryVersion(version => version + 1);
     } catch { setError("Тестовое действие недоступно"); }
   };
 
@@ -526,19 +611,69 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
     }
   };
 
-  const activeDeliveries = useMemo(() => deliveries.filter(d =>
-    ["queued", "request_sent", "courier_found", "picked_up"].includes(d.status)
-  ), [deliveries]);
-  const assigned = activeDeliveries.filter(d => !pendingOrders.some(o => o.reassignDeliveryId === d.id));
-  const displayed = statusFilter === "delivered" ? deliveries.filter(d => d.status === "delivered") : assigned;
-  const pickupPoints = useMemo(() => [
-    ...pendingOrders.flatMap(order => order.order_pickup ? [order.order_pickup] : []),
-    ...activeDeliveries.map(d => ({ lat: d.pickup_lat ?? d.order_pickup?.lat ?? null,
-      lng: d.pickup_lng ?? d.order_pickup?.lng ?? null, address: d.pickup_address })),
-  ], [pendingOrders, activeDeliveries]);
-  const source = (o: Attribution) =>
-    apps.find(a => a.id === o.delivery_app)?.name ||
-    (o.delivery_source === "tiyin_pay" ? "TIYIN PAY" : "Заказ бизнеса");
+  const { scopedPending, scopedDeliveries } = useMemo(() => {
+    const sourceMatches = (item: Attribution) => scope !== paySource.id ||
+      (!item.delivery_app && item.delivery_source === paySource.id);
+    return { scopedPending: pendingOrders.filter(sourceMatches), scopedDeliveries: deliveries.filter(sourceMatches) };
+  }, [scope, pendingOrders, deliveries]);
+  const appSources: DispatchSource[] = apps.map((app, index) => ({
+    id: app.id, name: app.name, logoUrl: logos[app.id], tone: index % 2 ? "alt" : undefined,
+  }));
+  const sources = [allSource, ...appSources.filter(app => app.id === scope ||
+    apps.some(record => record.id === app.id && record.connected)), ...(hasPayOrders || scope === paySource.id ? [paySource] : [])];
+  const orderSource = (order: Attribution): DispatchSource =>
+    appSources.find(app => app.id === order.delivery_app) ??
+    (order.delivery_source === paySource.id ? paySource : { id: "business", name: "Заказ бизнеса" });
+  const rows: DispatchOrderRow[] = [
+    ...scopedPending.map((order): DispatchOrderRow => ({
+      key: order.id, code: order.order_code, source: orderSource(order), address: order.delivery_address,
+      createdAt: order.created_at, status: order.reassignDeliveryId ? "Ожидает переназначения" : "Ожидает курьера",
+      group: "pending", fee: order.delivery_fee, action: order.reassignDeliveryId ? "reassign" : "assign",
+    })),
+    ...scopedDeliveries.filter(delivery => !scopedPending.some(order => order.reassignDeliveryId === delivery.id))
+      .map((delivery): DispatchOrderRow => ({
+        key: delivery.id, code: delivery.order?.order_code, source: orderSource(delivery), address: delivery.dropoff_address,
+        createdAt: delivery.order?.created_at ?? delivery.created_at,
+        status: statusNames[delivery.status] ?? "В работе", courier: delivery.courier_name,
+        group: delivery.status === "delivered" ? "delivered" :
+          ["failed", "cancelled"].includes(delivery.status) ? "history" : "active",
+      })),
+  ].sort((a, b) => Date.parse(b.createdAt ?? "") - Date.parse(a.createdAt ?? ""));
+  const { mapDeliveries, pickupPoints } = useMemo(() => {
+    const waiting = statusFilter === "all" || statusFilter === "pending" ? scopedPending : [];
+    const matching = scopedDeliveries.filter(delivery => {
+      if (waiting.some(order => order.reassignDeliveryId === delivery.id)) return true;
+      return statusFilter === "delivered" ? ["delivered", "failed", "cancelled"].includes(delivery.status) :
+        statusFilter !== "pending" && ["queued", "request_sent", "courier_found", "picked_up"].includes(delivery.status);
+    });
+    return { mapDeliveries: matching, pickupPoints: [
+      ...waiting.flatMap(order => order.order_pickup ? [order.order_pickup] : []),
+      ...matching.map(delivery => ({ lat: delivery.pickup_lat ?? delivery.order_pickup?.lat ?? null,
+        lng: delivery.pickup_lng ?? delivery.order_pickup?.lng ?? null, address: delivery.pickup_address })),
+    ] };
+  }, [scopedPending, scopedDeliveries, statusFilter]);
+  const pickerOrder = pendingOrders.find(order => order.id === pickerOrderId);
+  const candidates = ranking?.orderId === pickerOrderId ? ranking?.suggestions.filter(candidate => candidate.canAcceptMore) ?? [] : [];
+  const detailRow = rows.find(row => row.key === detailKey);
+  const detailPending = pendingOrders.find(order => order.id === detailKey);
+  const detailDelivery = deliveries.find(delivery => delivery.id === (detailPending?.reassignDeliveryId ?? detailKey));
+  const detailOrder = detailPending ?? detailDelivery?.order;
+  const currentTrackPath = detailDelivery
+    ? `/track/${encodeURIComponent(detailDelivery.order_id)}?shop=${encodeURIComponent(businessSlug)}` : "";
+  const selectScope = (next: string) => {
+    if (next === scope) return;
+    ++requests.current;
+    selectedScope.current = next;
+    setScope(next);
+    closePicker();
+    setDetailKey(undefined);
+    if (!preview) {
+      setDeliveries([]);
+      setPendingOrders([]);
+      setRefreshing(true);
+    }
+    setError("");
+  };
 
   if (loading) {
     return <Loading label="Загружаем TIYIN Доставку…" />;
@@ -583,7 +718,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
     : completedHistory.reduce((sum, d) => sum + Number(d.courier_payout || 0), 0);
 
   return (
-    <div className="tiyin-business min-h-screen pb-24" onSubmitCapture={preview ? event => {
+    <div className="tiyin-business delivery-ui" data-ui-theme="light" onSubmitCapture={preview ? event => {
       event.preventDefault();
       event.stopPropagation();
       showToast("Демонстрационный режим · данные не отправлены");
@@ -595,8 +730,8 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
       }
     } : undefined}>
       {/* CLEAN APP HEADER */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-xl border-b border-[#E5E5EA] px-4 py-3">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-2">
+      <header className="ds-header">
+        <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <Link
               href={preview ? "/design-system/business-preview?tab=settings" : "/dashboard?tab=settings"}
@@ -609,7 +744,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
               <Bike className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="font-semibold text-base truncate">
+              <h1 className="font-semibold text-lg leading-tight truncate">
                 TIYIN Доставка
               </h1>
               <div className="text-[11px] text-tiyin-muted truncate">
@@ -623,16 +758,19 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
               <button
                 type="button"
                 onClick={handleInstallPwa}
-                className="px-3 py-1.5 rounded-full bg-[#1D1D1F] text-white text-[11px] font-bold inline-flex items-center gap-1.5"
+                className="w-8 h-8 rounded-full grid place-items-center text-tiyin-muted"
+                aria-label="Установить приложение"
               >
-                <Download className="w-3.5 h-3.5 text-[#34C759]" />
-                <span>PWA</span>
+                <Download size={15} />
               </button>
             )}
             <button
               type="button"
-              onClick={() => loadDeliveryHub(accessToken, false)}
-              className="w-9 h-9 rounded-full bg-tiyin-bg flex items-center justify-center"
+              onClick={() => {
+                void loadDeliveryHub(accessToken, false);
+                setSummaryVersion(version => version + 1);
+              }}
+              className="w-9 h-9 rounded-full bg-white flex items-center justify-center"
               title="Обновить"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
@@ -665,7 +803,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
         </div>
       )}
 
-      <main className="tb-content max-w-4xl mx-auto px-4 pt-4 space-y-4">
+      <main className={activeTab === "dispatch" ? "ds-main max-w-xl mx-auto space-y-3" : "tb-content max-w-4xl mx-auto px-4 pt-4 space-y-4"}>
         {preview && <p className="tb-preview-label">Предпросмотр · демонстрационные данные</p>}
         {error && (
           <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3">
@@ -673,329 +811,18 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
           </div>
         )}
 
-        {/* =============================================================== */}
-        {/* TAB 1: DISPATCHER (LIVE MAP + UNASSIGNED + ACTIVE DELIVERIES)   */}
-        {/* =============================================================== */}
-        {activeTab === "home" && (
-          <div className="tb-stack">
-            <Metrics items={[
-              { label: "Ожидают назначения", value: overview?.pending ?? pendingOrders.length },
-              { label: "В работе", value: overview?.active ?? activeDeliveries.length },
-              { label: "Доставлено", value: overview?.delivered ?? deliveries.filter(d => d.status === "delivered").length },
-              { label: "Курьеры на смене", value: onlineCouriers.length },
-            ]} />
-            <Card><MenuRow icon={<Wallet />} title="Расчёт зарплаты курьеров"
-              description={formatKZT(overview?.payroll ?? totalPayroll)}
-              onClick={() => { setPayrollOpen(true); setActiveTab("manage"); }} /></Card>
-            <Card><MenuRow icon={<Package />} title="Подключённые приложения и сервисы"
-              description={apps.filter(a => a.connected).map(a => a.name).join(", ") || "Приложения пока не подключены"}
-              onClick={() => { setPayrollOpen(false); setActiveTab("manage"); }} /></Card>
-          </div>
-        )}
-
-        {activeTab === "dispatch" && (
-          <div className="space-y-4">
-            <div className="tb-panel flex flex-wrap gap-3">
-              <label className="am-field">Источник заказа
-                <select aria-label="Источник заказа" className="ta-input" value={scope} onChange={e => {
-                  ++requests.current;
-                  selectedScope.current = e.target.value;
-                  setScope(e.target.value); setPickerOrderId(null); setDeliveries([]); setPendingOrders([]); setError("");
-                }}>
-                  <option value="">Все сервисы</option>
-                  {apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
-                </select>
-              </label>
-              <label className="am-field">Статус
-                <select aria-label="Статус" className="ta-input" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
-                  <option value="all">Все активные</option><option value="pending">Ожидают назначения</option>
-                  <option value="active">В работе</option><option value="delivered">Доставлено</option>
-                </select>
-              </label>
-            </div>
-            {preview ? <div className="tb-card"><strong>Карта доставок · Алматы</strong><p className="tb-muted">Рабочая карта использует координаты заказов и курьеров.</p></div> : <DeliveryMap
-              pickupLat={Number(pickupLat) || getCityGeoPreset(selectedCity).lat}
-              pickupLng={Number(pickupLng) || getCityGeoPreset(selectedCity).lng}
-              cityLabel={scope ? "" : selectedCity}
-              couriers={couriers}
-              pickupPoints={pickupPoints}
-              activeDeliveries={activeDeliveries}
-            />}
-
-            <div className="ui-stats ui-panel">
-              <div className="text-center">
-                <div className="text-[11px] text-tiyin-muted">Ждут курьера</div>
-                <div className="text-lg font-extrabold text-tiyin-ink">
-                  {pendingOrders.length}
-                </div>
-              </div>
-              <div className="text-center">
-                <div className="text-[11px] text-tiyin-muted">В пути</div>
-                <div className="text-lg font-extrabold text-[#0071E3]">
-                  {activeDeliveries.length}
-                </div>
-              </div>
-              <div className="text-center">
-                <div className="text-[11px] text-tiyin-muted">На смене</div>
-                <div className="text-lg font-extrabold text-[#248A3D]">
-                  {onlineCouriers.length} / {couriers.length}
-                </div>
-              </div>
-            </div>
-
-            {(statusFilter === "all" || statusFilter === "pending") && (
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-tiyin-ink">
-                  Ждут назначения курьера ({pendingOrders.length})
-                </h2>
-                {couriers.length === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveTab("couriers");
-                      setAddModalOpen(true);
-                    }}
-                    className="text-xs font-bold text-[#0071E3] hover:underline"
-                  >
-                    + Добавить курьера
-                  </button>
-                )}
-              </div>
-
-              {pendingOrders.length === 0 ? (
-                <div className="tb-panel text-center text-xs text-tiyin-muted">
-                  Все заказы на доставку уже распределены между курьерами.
-                </div>
-              ) : (
-                pendingOrders.map((ord) => {
-                  const busy = assigningOrderId === ord.id;
-                  const ranked = ranking?.orderId === ord.id ? ranking.suggestions : [];
-                  const priority = new Map(ranked.map((entry, index) => [entry.courier.id, index]));
-                  const sortedCouriers = couriers.filter(c => c.is_active && c.courier_verified_at).sort(
-                    (a, b) => (priority.get(a.id) ?? Infinity) - (priority.get(b.id) ?? Infinity) ||
-                      Number(b.is_online) - Number(a.is_online)
-                  );
-                  return (
-                    <div
-                      key={ord.reassignDeliveryId || ord.id}
-                      className="tb-panel space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-extrabold text-sm text-tiyin-ink">
-                              {ord.order_code}
-                            </span>
-                            <span className="tb-muted">{source(ord)}</span>
-                            {ord.reassignDeliveryId && <span className="text-xs font-bold text-amber-700">Нужно переназначить</span>}
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                ord.payment_status === "paid"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : "bg-amber-50 text-amber-800"
-                              }`}
-                            >
-                              {ord.payment_status === "paid" ? "Оплачено" : ord.payment_method}
-                            </span>
-                          </div>
-                          <div className="text-xs text-[#424245] mt-1">
-                            📍 <strong>{ord.delivery_address || "Адрес не указан"}</strong>
-                            <div className="tb-muted">Забрать: {ord.order_pickup?.address || "Точка бизнеса"}</div>
-                          </div>
-                          <div className="text-[11px] text-tiyin-muted mt-0.5">
-                            {ord.client_name} • {ord.client_phone} · {formatKZT(ord.total_price)}
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setActiveTrackCode(ord.order_code || ord.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-[11px] font-bold text-tiyin-ink shrink-0"
-                          title="Открыть живой трекинг прямо здесь"
-                        >
-                          <Navigation className="w-3 h-3 text-[#0071E3]" />
-                          <span>Трекинг</span>
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        {sortedCouriers.length > 0 && (
-                          <>
-                            {!ord.handoffRequired && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() => handleAssignCourier(ord.id, undefined, true, ord.reassignDeliveryId, ord.handoffRequired)}
-                                className="px-4 py-2 rounded-full bg-[#34C759] hover:bg-[#2DB24E] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition disabled:opacity-50"
-                              >
-                                {busy ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Sparkles className="w-3.5 h-3.5" />
-                                )}
-                                <span>Назначить оптимального</span>
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => { void toggleCourierPicker(ord.id); }}
-                              className="px-3.5 py-2 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold text-tiyin-ink"
-                            >
-                              Выбрать курьера ▾
-                            </button>
-                          </>
-                        )}
-
-                      </div>
-
-                      {pickerOrderId === ord.id && (
-                        <div className="pt-2 border-t border-[#F5F5F7] space-y-1.5">
-                          {sortedCouriers.map((c) => {
-                            const suggestion = ranked[priority.get(c.id) ?? -1];
-                            return <button
-                              key={c.id}
-                              type="button"
-                              disabled={busy}
-                              onClick={() => handleAssignCourier(ord.id, c.id, false, ord.reassignDeliveryId, ord.handoffRequired)}
-                              className="w-full px-3 py-2 rounded-xl bg-tiyin-bg hover:bg-emerald-50 flex items-center justify-between text-xs font-bold"
-                            >
-                              <span className="flex items-center gap-2">
-                                <span
-                                  className={`w-2 h-2 rounded-full ${
-                                    c.is_online ? "bg-[#34C759]" : "bg-slate-400"
-                                  }`}
-                                />
-                                <span>
-                                  {c.name} ({TRANSPORT_BADGE[c.transport_type] || "Авто"})
-                                  {suggestion && <span className="tb-muted block">
-                                    {suggestion.activeOrdersCount} / {c.max_concurrent_orders} · {suggestion.zoneMatched ? "В зоне" : "Вне зоны"}
-                                  </span>}
-                                </span>
-                              </span>
-                              <span className="text-[#248A3D]">Назначить →</span>
-                            </button>;
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            )}
-            {(statusFilter === "active" || statusFilter === "delivered") && displayed.length === 0 &&
-              <div className="tb-panel text-sm tb-muted">Заказов с таким статусом пока нет.</div>}
-            {/* 2. ACTIVE DELIVERIES IN PROGRESS + LIVE CUSTOMER TRACKING CONTROLS */}
-            {statusFilter !== "pending" && displayed.length > 0 && (
-              <div className="space-y-2.5">
-                <h2 className="text-sm font-extrabold text-tiyin-ink">
-                  {statusFilter === "delivered" ? "Доставлено" : "В работе"} ({displayed.length})
-                </h2>
-                {displayed.map((d) => {
-                  const trackCode = d.order_id || d.id;
-                  const trackPath = `/track/${encodeURIComponent(trackCode)}?shop=${encodeURIComponent(businessSlug)}`;
-                  const fullTrackUrl = `${originUrl}${trackPath}`;
-                  const clientWaDigits = (d.order?.client_phone || "").replace(/\D/g, "");
-                  const clientWaText = encodeURIComponent(
-                    `Здравствуйте${d.order?.client_name ? `, ${d.order.client_name}` : ""}! Ваш заказ ${d.order?.order_code || ""} передан в доставку. Следить за курьером на карте: ${fullTrackUrl}`
-                  );
-
-                  return (
-                    <div
-                      key={d.id}
-                      className="tb-panel space-y-2.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-extrabold text-sm">
-                            {d.order?.order_code || "Заказ"}
-                          </span>
-                          <span className="tb-muted">{source(d)}</span>
-                          <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                            {d.status === "delivered" ? `Доставлен · ${d.courier_name}` : d.status === "picked_up"
-                              ? `🟢 Забрал, везёт · ${d.courier_name}`
-                              : d.status === "courier_found"
-                              ? `🟢 Курьер принял · ${d.courier_name}`
-                              : `🟢 Ожидает принятия · ${d.courier_name}`}
-                          </span>
-                        </div>
-                        {d.courier_phone && (
-                          <a
-                            href={`tel:${d.courier_phone.replace(/[^\d+]/g, "")}`}
-                            className="p-2 rounded-full bg-tiyin-bg text-tiyin-ink"
-                            title="Позвонить курьеру"
-                          >
-                            <Phone className="w-3.5 h-3.5" />
-                          </a>
-                        )}
-                      </div>
-
-                      <div className="text-xs text-[#424245]">
-                        <div>Забрать: {d.pickup_address || "Точка бизнеса"}</div>
-                        📍 Куда: <strong>{d.dropoff_address}</strong>
-                        {d.distance_km ? ` (~${d.distance_km} км)` : ""}
-                      </div>
-
-                      {standToken && d.courier_id && ["request_sent","courier_found","picked_up"].includes(d.status) && (
-                        <button type="button" className="tb-link" onClick={() => {
-                          void advanceTestDelivery(d.id, d.status === "request_sent" ? "accept" : d.status === "courier_found" ? "pickup" : "deliver");
-                        }}>{d.status === "request_sent" ? "Тест · принять" : d.status === "courier_found" ? "Тест · забрать" : "Тест · доставить"}</button>
-                      )}
-                      {/* Кнопки живого трекинга и отправки клиенту */}
-                      <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#F5F5F7]">
-                        <button
-                          type="button"
-                          onClick={() => setActiveTrackCode(d.order?.order_code || trackCode)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#1D1D1F] hover:bg-neutral-800 text-white text-xs font-bold transition"
-                        >
-                          <Navigation className="w-3.5 h-3.5 text-[#34C759]" />
-                          <span>Открыть трекинг</span>
-                        </button>
-
-                        {clientWaDigits && (
-                          <a
-                            href={`https://wa.me/${clientWaDigits}?text=${clientWaText}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#25D366] hover:bg-[#20BD5A] text-white text-xs font-bold transition"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5" />
-                            <span>Отправить клиенту</span>
-                          </a>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(fullTrackUrl);
-                            setCopiedId(`track_${d.id}`);
-                            setTimeout(() => setCopiedId(null), 2000);
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold text-tiyin-ink"
-                        >
-                          {copiedId === `track_${d.id}` ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-[#34C759]" />
-                              <span className="text-[#248A3D]">Скопировано</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Ссылка</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
+        {activeTab === "dispatch" && <div className="ds-content">
+          <DispatchOverview period={period} changePeriod={next => {
+            if (next === period) return;
+            setSummary(undefined);
+            setSummaryUnavailable(false);
+            setPeriod(next);
+          }} summary={summary} unavailable={summaryUnavailable || Boolean(preview)} online={onlineCouriers.length} team={couriers.length} />
+          <DispatchSources sources={sources} scope={scope} select={selectScope} />
+          <DispatchOrders rows={rows} filter={statusFilter} selectFilter={setStatusFilter}
+            map={() => setMapOpen(true)} open={setDetailKey} assign={key => void openCourierPicker(key)}
+            busy={Boolean(assigningOrderId)} loading={refreshing} />
+        </div>}
 
         {/* =============================================================== */}
         {/* TAB 2: COURIERS TEAM & INVITES                                  */}
@@ -1455,21 +1282,21 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
       {/* CLEAN 3-TAB MOBILE NAVIGATION BAR */}
       <Dock label="Доставка" current={activeTab} onSelect={id => {
         if (configBusy) return;
-        if (id !== "dispatch" && scope) { ++requests.current; selectedScope.current = ""; setScope(""); setDeliveries([]); setPendingOrders([]); }
+        if (id !== "dispatch") {
+          closePicker();
+          if (scope) selectScope("");
+        }
         setActiveTab(id);
       }}
-        className="tb-module-nav" items={[
-            { id: "home" as AppTab, label: "Главная", icon: Home },
+        className="tb-module-nav ds-nav" variant="floating" items={[
             {
               id: "dispatch" as AppTab,
               label: "Диспетчерская",
-              badge: pendingOrders.length,
-              icon: Store,
+              icon: ClipboardList,
             },
             {
               id: "couriers" as AppTab,
               label: "Курьеры",
-              badge: onlineCouriers.length,
               icon: Users,
             },
             {
@@ -1478,6 +1305,91 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
               icon: Settings,
             },
           ].map(({icon: Icon, ...item}) => ({ ...item, icon: <Icon size={21} /> }))} />
+
+      {mapOpen && <Sheet title="Карта доставок" close={() => setMapOpen(false)} mode="full">
+        <div className="ds-map-heading ds-between">
+          <h2>Карта доставок</h2>
+          <button type="button" className="ds-pill ds-order-action" onClick={() => setMapOpen(false)}><ArrowLeft size={14} />К списку</button>
+        </div>
+        <div className="ds-map-dialog">
+          <DeliveryMap fullscreen pickupLat={Number(pickupLat) || getCityGeoPreset(selectedCity).lat}
+            pickupLng={Number(pickupLng) || getCityGeoPreset(selectedCity).lng}
+            cityLabel={scope ? "" : selectedCity} couriers={couriers}
+            pickupPoints={pickupPoints} activeDeliveries={mapDeliveries} />
+        </div>
+      </Sheet>}
+
+      {detailRow && <BottomSheet open title={detailRow.code || "Заказ"} subtitle={detailRow.source.name}
+        onClose={() => setDetailKey(undefined)}>
+        <div className="space-y-3 text-sm">
+          <p><strong>{detailRow.status}</strong></p>
+          <p>{detailRow.address || "Адрес не указан"}</p>
+          {(detailDelivery?.pickup_address || detailPending?.order_pickup?.address) &&
+            <p>Забрать: {detailDelivery?.pickup_address || detailPending?.order_pickup?.address}</p>}
+          {detailDelivery?.distance_km ? <p>Расстояние: {detailDelivery.distance_km} км</p> : null}
+          {detailOrder?.client_name && <p>{detailOrder.client_name}{detailOrder.client_phone && <> · <a className="ds-blue"
+            href={`tel:${detailOrder.client_phone.replace(/[^\d+]/g, "")}`}>{detailOrder.client_phone}</a></>}</p>}
+          {detailOrder?.comment && <p>{detailOrder.comment}</p>}
+          {Boolean(detailOrder?.items?.length) && <ul className="space-y-1">
+            {detailOrder?.items.map((item, index) => <li className="ds-between" key={index}>
+              <span>{item.name} × {item.quantity}</span><span>{formatKZT(item.price * item.quantity)}</span>
+            </li>)}
+          </ul>}
+          {typeof detailOrder?.total_price === "number" && <p>Сумма заказа: {formatKZT(detailOrder.total_price)}</p>}
+          {typeof detailOrder?.delivery_fee === "number" && <p>Доставка: {formatKZT(detailOrder.delivery_fee)}</p>}
+          {detailOrder?.payment_method && <p>Оплата: {detailOrder.payment_method}</p>}
+          {detailDelivery?.courier_name && <div className="flex items-center gap-2">
+            <span>Курьер: {detailDelivery.courier_name}</span>
+            {detailDelivery.courier_phone && <a href={`tel:${detailDelivery.courier_phone.replace(/[^\d+]/g, "")}`} aria-label="Позвонить курьеру" className="ds-blue p-1"><Phone size={16} /></a>}
+          </div>}
+          {detailPending && <button className="ds-pill ds-order-action" type="button" onClick={() => {
+            setDetailKey(undefined);
+            void openCourierPicker(detailPending.id);
+          }}>{detailPending.reassignDeliveryId ? "Переназначить" : "Назначить курьера"}</button>}
+          {detailDelivery && <div className="flex flex-wrap gap-2">
+            <button type="button" className="ds-pill ds-order-action" onClick={() => {
+              setDetailKey(undefined);
+              setActiveTrackCode(detailDelivery.order?.order_code || detailDelivery.order_id);
+            }}><Navigation size={14} />Открыть трекинг</button>
+            {detailOrder?.client_phone && <a className="ds-pill ds-order-action" target="_blank" rel="noreferrer"
+              href={`https://wa.me/${detailOrder.client_phone.replace(/\D/g, "")}?text=${encodeURIComponent(`Следить за доставкой заказа ${detailRow.code ?? ""}: ${originUrl}${currentTrackPath}`)}`}>
+              <MessageCircle size={14} />Отправить клиенту</a>}
+            <button type="button" className="ds-pill ds-order-action" onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(originUrl + currentTrackPath);
+                showToast("Ссылка скопирована");
+              } catch { showToast("Не удалось скопировать ссылку"); }
+            }}><Copy size={14} />Ссылка</button>
+          </div>}
+          {standToken && detailDelivery?.courier_id && ["request_sent", "courier_found", "picked_up"].includes(detailDelivery.status) &&
+            <button type="button" className="ds-pill ds-order-action" onClick={() => void advanceTestDelivery(detailDelivery.id,
+              detailDelivery.status === "request_sent" ? "accept" : detailDelivery.status === "courier_found" ? "pickup" : "deliver")}>
+              {detailDelivery.status === "request_sent" ? "Тест · принять" : detailDelivery.status === "courier_found" ? "Тест · забрать" : "Тест · доставить"}
+            </button>}
+        </div>
+      </BottomSheet>}
+
+      {pickerOrder && <BottomSheet open title={pickerOrder.reassignDeliveryId ? "Переназначить курьера" : "Назначить курьера"}
+        subtitle={pickerOrder.order_code} onClose={closePicker} canDismiss={() => !assignmentLock.current}>
+        <div className="space-y-2" aria-busy={pickerLoading || Boolean(assigningOrderId)}>
+          {pickerError && <p role="alert" className="ds-red text-sm">{pickerError}</p>}
+          {pickerLoading ? <p className="ds-muted text-sm">Проверяем занятость…</p> : !ranking && accessToken
+            ? <button type="button" className="ds-pill ds-order-action" onClick={() => void openCourierPicker(pickerOrder.id)}>Повторить</button>
+            : !candidates.length && <p className="ds-muted text-sm">Сейчас нет свободных курьеров</p>}
+          {candidates.map((candidate, index) => {
+            const courier = couriers.find(entry => entry.id === candidate.courier.id);
+            if (!courier) return null;
+            return <button key={courier.id} type="button" disabled={Boolean(assigningOrderId)}
+              onClick={() => void handleAssignCourier(pickerOrder.id, courier.id, false, pickerOrder.reassignDeliveryId, pickerOrder.handoffRequired)}
+              className="ds-between w-full rounded-xl bg-tiyin-bg p-3 text-left text-sm">
+              <span><strong className="block">{courier.name}</strong>
+                <span className="ds-muted text-xs">{candidate.activeOrdersCount} / {courier.max_concurrent_orders || 3} заказов</span>
+              </span>
+              {index === 0 && <span className="ds-blue text-xs">Рекомендуем</span>}
+            </button>;
+          })}
+        </div>
+      </BottomSheet>}
 
       {activeTrackCode && (
         <LiveTrackingView

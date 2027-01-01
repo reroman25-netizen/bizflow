@@ -12,6 +12,8 @@ import { geocodeAddressInCity, getCityGeoPreset } from "@/lib/kzGeo";
 
 import { COURIER_INVITE_SECONDS, courierCabinetUrl, courierHash, courierInviteLink, courierUuid } from "@/lib/courierTelegramAuth";
 
+import { dispatchPeriods, readDispatchOverview, type DispatchPeriod } from "@/lib/deliveryDispatchOverview";
+
 const courierFields = "id,name,phone,transport_type,work_zone,work_schedule,payout_per_delivery,max_concurrent_orders,is_active,is_online,last_lat,last_lng,completed_count,total_earned,created_at,courier_invite_expires_at,courier_pending_telegram_id,courier_verified_at";
 const clearInvitation = {
   courier_invite_hash: null,
@@ -82,6 +84,14 @@ export async function GET(req: NextRequest) {
     const { admin, business } = owned;
     const app = req.nextUrl?.searchParams.get("app") || null;
     const unified = process.env.TIYIN_DELIVERY_WORKSPACE === "1";
+    if (req.nextUrl?.searchParams.get("resource") === "dispatch-overview") {
+      const period = req.nextUrl.searchParams.get("period") ?? "today";
+      if (!dispatchPeriods.includes(period as DispatchPeriod)) {
+        return NextResponse.json({ error: "Неверный период" }, { status: 400 });
+      }
+      const overview = await readDispatchOverview(admin, business.id, period as DispatchPeriod);
+      return NextResponse.json(overview, { headers: { "Cache-Control": "private, no-store" } });
+    }
     if (unified && req.nextUrl?.searchParams.get("resource") === "payroll") {
       const courier = req.nextUrl.searchParams.get("courier") || null;
       const period = req.nextUrl.searchParams.get("period") || "all";
@@ -132,7 +142,7 @@ export async function GET(req: NextRequest) {
       scoped ? { data: scoped.pending, error: null } : admin
         .from("orders")
         .select(
-          "id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at"
+          "id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at, delivery_fee, source"
         )
         .eq("business_id", business.id)
         .eq("delivery_method", "Доставка курьером")
@@ -174,7 +184,7 @@ export async function GET(req: NextRequest) {
 
     const { data: relatedOrders, error: relatedError } = scoped ? { data: scoped.orders, error: null } : orderIds.length
       ? await admin.from("orders")
-          .select("id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at")
+          .select("id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at, delivery_fee, source")
           .eq("business_id", business.id)
           .in("id", orderIds)
       : { data: [], error: null };
@@ -182,16 +192,34 @@ export async function GET(req: NextRequest) {
     const ordersMap = new Map<string, Record<string, unknown>>(
       (relatedOrders || []).map((order: { id: string }) => [order.id, order]),
     );
+    // The legacy workspace RPC predates the price shown on dispatch cards.
+    const pendingIds = [...new Set([
+      ...pendingOrders.map((order: { id: string }) => order.id),
+      ...needsReassignment.map(delivery => delivery.order_id),
+    ])];
+    const fees = new Map<string, number | null>();
+    if (scoped && pendingIds.length) {
+      const { data, error } = await admin.from("orders").select("id,delivery_fee")
+        .eq("business_id", business.id).in("id", pendingIds);
+      if (error) throw error;
+      for (const row of data) fees.set(row.id, row.delivery_fee);
+    }
     const reassignments = needsReassignment.flatMap(delivery => {
       const order = ordersMap.get(delivery.order_id);
       return order ? [{
-        ...order, reassignDeliveryId: delivery.id, handoffRequired: delivery.status === "picked_up",
+        ...order,
+        delivery_fee: fees.get(delivery.order_id) ?? order.delivery_fee,
+        delivery_app: delivery.delivery_app ?? order.delivery_app,
+        delivery_source: delivery.delivery_source ?? order.delivery_source ?? (order.source === "invoice" ? "tiyin_pay" : null),
+        order_pickup: delivery.order_pickup ?? order.order_pickup,
+        reassignDeliveryId: delivery.id, handoffRequired: delivery.status === "picked_up",
       }] : [];
     });
 
     const enrichedOwnDeliveries = ownDeliveries.map((d: Record<string, unknown>) => ({
       ...d,
       order: ordersMap.get(String(d.order_id || "")) || null,
+      delivery_source: d.delivery_source ?? (ordersMap.get(String(d.order_id || ""))?.source === "invoice" ? "tiyin_pay" : null),
     }));
 
     return NextResponse.json({
@@ -201,6 +229,7 @@ export async function GET(req: NextRequest) {
       businessName: business.name || "TIYIN OS",
       businessSlug: business.slug,
       hasYandexApi: Boolean(business.delivery_api_enabled),
+      hasPayDelivery: Boolean(business.invoice_delivery_enabled && business.delivery_enabled),
       settings: {
         city: business.city || "Алматы",
         delivery_pickup_address: business.delivery_pickup_address || "",
@@ -215,7 +244,10 @@ export async function GET(req: NextRequest) {
       },
       couriers: (couriersRes.data || []).map(courierView),
       deliveries: enrichedOwnDeliveries,
-      pendingOrders: [...reassignments, ...pendingOrders],
+      pendingOrders: [...reassignments, ...pendingOrders.map((order: { id: string; delivery_fee?: number | null; source?: string }) => ({
+        ...(order.source === "invoice" ? { delivery_source: "tiyin_pay" } : {}),
+        ...order, delivery_fee: fees.get(order.id) ?? order.delivery_fee,
+      }))],
     });
   } catch (err) {
     return NextResponse.json(

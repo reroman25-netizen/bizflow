@@ -1,3 +1,4 @@
+import { TelegramInsets } from "@/app/business/os/TelegramInsets";
 import type { Metadata, Viewport } from "next";
 
 export const metadata: Metadata = {
@@ -13,7 +14,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#08090D",
+  themeColor: "#f2f3f7",
+  viewportFit: "cover",
 };
 
 export default function TiyinDeliveryLayout({
@@ -21,5 +23,5 @@ export default function TiyinDeliveryLayout({
 }: {
   children: React.ReactNode;
 }) {
-  return <>{children}</>;
+  return <TelegramInsets workspace>{children}</TelegramInsets>;
 }

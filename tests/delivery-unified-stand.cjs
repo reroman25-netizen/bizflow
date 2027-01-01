@@ -39,6 +39,15 @@ test("isolated delivery stand: app filters, ownership, concurrent assignment and
     assert.deepEqual(specific.pendingOrders.map(x => x.id),[order]);
     assert.equal((await hub("?app="+other)).status,404);
     assert.equal((await fetch(base+"/api/dashboard/couriers")).status,401);
+    const summary = await hub("?resource=dispatch-overview&period=month");
+    assert.equal(summary.status,200);
+    assert.ok(summary.data.total > 0);
+    assert.equal(summary.data.points.reduce((total,count) => total+count,0),summary.data.total);
+    const otherSummary = await hub("?resource=dispatch-overview&period=month",2);
+    assert.equal(otherSummary.status,200);
+    assert.equal(otherSummary.data.total,0);
+    assert.equal((await hub("?resource=dispatch-overview&period=invalid")).status,400);
+    assert.equal((await fetch(base+"/api/dashboard/couriers?resource=dispatch-overview")).status,401);
     assert.equal((await hub("?resource=payroll&courier="+courier,2)).data.total,0);
     assert.equal((await hub("?app="+oil,2)).status,404);
     assert.deepEqual((await hub("",2)).data.apps.map(app => app.id),[other]);
