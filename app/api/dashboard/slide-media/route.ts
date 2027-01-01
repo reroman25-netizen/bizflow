@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { slideMediaLimits } from "@/lib/businessMediaLimits";
 import { verifyBusinessOwnerRequest } from "@/lib/supabaseAdmin";
+import { enqueueMedia } from "@/lib/tiyinMediaQueue.cjs";
 import { storeVariants } from "@/lib/storefrontVariants.cjs";
 import { invalidateViewManifest } from "@/lib/appMedia.server";
 import { validateSlideMedia } from "@/lib/slideMediaFormat";
@@ -86,7 +87,13 @@ export async function POST(request: NextRequest) {
     }
     const business = owner.business.id;
     invalidateViewManifest(business);
-    if (process.env.TIYIN_MEDIA_PROCESSING === "1" && upload.path) {
+    if (process.env.TIYIN_MEDIA_SERVICE === "1" && upload.path) {
+      try {
+        await enqueueMedia(business, isVideo ? storefrontVideoBucket : storefrontImageBucket, upload.path);
+      } catch {
+        console.error("[tiyin-media] enqueue failed; original retained");
+      }
+    } else if (process.env.TIYIN_MEDIA_PROCESSING === "1" && upload.path) {
       const path = upload.path;
       after(async () => {
         if (queued >= 4) {

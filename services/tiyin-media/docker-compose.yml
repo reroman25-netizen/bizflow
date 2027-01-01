@@ -1,0 +1,43 @@
+services:
+  tiyin-media:
+    build:
+      context: ../..
+      dockerfile: services/tiyin-media/Dockerfile
+    restart: unless-stopped
+    init: true
+    cpus: 0.5
+    mem_limit: 1g
+    memswap_limit: 1g
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=536870912,mode=1777
+    volumes:
+      - type: bind
+        source: /opt/tiyin/certificates/postgres-ca.crt
+        target: /run/tiyin/postgres-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    stop_grace_period: 30s
+    networks:
+      - default
+      - tiyin-apps-private
+    environment:
+      TIYIN_MEDIA_WORKER_DATABASE_URL: ${TIYIN_MEDIA_WORKER_DATABASE_URL:?required}
+      TIYIN_MEDIA_SUPABASE_URL: ${TIYIN_MEDIA_SUPABASE_URL:?required}
+      TIYIN_MEDIA_SUPABASE_ANON_KEY: ${TIYIN_MEDIA_SUPABASE_ANON_KEY:?required}
+      TIYIN_MEDIA_STORAGE_EMAIL: ${TIYIN_MEDIA_STORAGE_EMAIL:?required}
+      TIYIN_MEDIA_STORAGE_PASSWORD: ${TIYIN_MEDIA_STORAGE_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+
+networks:
+  tiyin-apps-private:
+    external: true
+    name: tiyin-apps-private
