@@ -20,6 +20,7 @@ const clearInvitation = {
   courier_invite_expires_at: null,
   courier_pending_telegram_id: null,
   courier_confirmation_hash: null,
+  courier_confirmation_attempts: 0,
 };
 
 function newInvitation() {
@@ -55,6 +56,10 @@ function normalizeKzPhone(raw: string): string {
   return String(raw || "").trim();
 }
 
+function validPayout(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 2147483647;
+}
+
 async function getOwnedBusiness(req: NextRequest) {
   const authHeader = req.headers.get("authorization") || "";
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -72,6 +77,15 @@ async function getOwnedBusiness(req: NextRequest) {
 
   if (!biz) return null;
   return { admin, business: biz };
+}
+
+function earningsSince(period: string): string | undefined {
+  const day = 86400000;
+  const now = Date.now();
+  const offset = 5 * 3600000;
+  const since = period === "today" ? Math.floor((now + offset) / day) * day - offset
+    : period === "7d" ? now - 7 * day : period === "30d" ? now - 30 * day : undefined;
+  return since === undefined ? undefined : new Date(since).toISOString();
 }
 
 export async function GET(req: NextRequest) {
@@ -92,22 +106,45 @@ export async function GET(req: NextRequest) {
       const overview = await readDispatchOverview(admin, business.id, period as DispatchPeriod);
       return NextResponse.json(overview, { headers: { "Cache-Control": "private, no-store" } });
     }
-    if (unified && req.nextUrl?.searchParams.get("resource") === "payroll") {
-      const courier = req.nextUrl.searchParams.get("courier") || null;
-      const period = req.nextUrl.searchParams.get("period") || "all";
-      if ((courier && !courierUuid.test(courier)) || !["today","7d","30d","all"].includes(period)) {
+    const resource = req.nextUrl?.searchParams.get("resource");
+    if (resource === "courier-earnings" || resource === "courier-history" || (unified && resource === "payroll")) {
+      const courier = req.nextUrl.searchParams.get("courier");
+      const period = req.nextUrl.searchParams.get("period") ?? (resource === "payroll" ? "all" : "today");
+      const since = earningsSince(period);
+      const unassigned = resource === "courier-history" && courier === "unassigned";
+      if ((courier && !unassigned && !courierUuid.test(courier)) || (!since && !(resource === "payroll" && period === "all"))) {
         return NextResponse.json({ error: "Неверные параметры расчёта" }, { status: 400 });
       }
-      const day = 86400000;
-      const now = Date.now();
-      const almatyOffset = 5 * 3600000;
-      const since = period === "today" ? Math.floor((now + almatyOffset) / day) * day - almatyOffset
-        : period === "7d" ? now - 7 * day : period === "30d" ? now - 30 * day : null;
+      const headers = { "Cache-Control": "private, no-store" };
+      if (resource === "courier-earnings") {
+        const { data, error } = await admin.rpc("delivery_courier_earnings", { p_business: business.id, p_since: since });
+        return error ? NextResponse.json({ error: "Заработок недоступен" }, { status: 500 }) : NextResponse.json(data, { headers });
+      }
+      if (resource === "courier-history") {
+        const offset = Number(req.nextUrl.searchParams.get("offset") ?? 0);
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > 2147483617) {
+          return NextResponse.json({ error: "Неверный номер страницы" }, { status: 400 });
+        }
+        const pageSize = 30;
+        let query = admin.from("deliveries")
+          .select("id,courier_name,courier_payout,delivered_at,created_at,order:orders!deliveries_order_id_fkey(order_code)")
+          .eq("business_id", business.id).eq("order.business_id", business.id)
+          .eq("provider", "own_courier").eq("status", "delivered")
+          .or(`delivered_at.gte.${since},and(delivered_at.is.null,created_at.gte.${since})`)
+          .order("delivered_at", { ascending: false, nullsFirst: false })
+          .order("created_at", { ascending: false }).order("id")
+          .range(offset, offset + pageSize);
+        if (unassigned) query = query.is("courier_id", null);
+        else if (courier) query = query.eq("courier_id", courier);
+        const { data, error } = await query;
+        return error ? NextResponse.json({ error: "История недоступна" }, { status: 500 }) :
+          NextResponse.json({ rows: data.slice(0, pageSize), nextOffset: data.length > pageSize ? offset + pageSize : null }, { headers });
+      }
       const { data, error } = await admin.rpc("delivery_own_payroll", {
-        p_business: business.id, p_courier: courier, p_from: since === null ? null : new Date(since).toISOString(),
+        p_business: business.id, p_courier: courier, p_from: since ?? null,
       });
       return error ? NextResponse.json({ error: "Сумма выплат недоступна" }, { status: 500 })
-        : NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
+        : NextResponse.json(data, { headers });
     }
     if (app && (!unified || !courierUuid.test(app))) {
       return NextResponse.json({ error: "Приложение недоступно" }, { status: 404 });
@@ -124,7 +161,7 @@ export async function GET(req: NextRequest) {
       admin
         .from("business_couriers")
         .select(courierFields)
-        .eq("business_id", business.id)
+        .eq("business_id", business.id).is("archived_at", null)
         .order("created_at", { ascending: true }),
       scoped ? { data: scoped.deliveries, error: null } : admin
         .from("deliveries")
@@ -310,11 +347,11 @@ export async function POST(req: NextRequest) {
     if (action === "save_dispatch_preferences") {
       const mode = body.courier_dispatch_mode;
       const payout = body.courier_default_payout;
-      if (!["manual", "auto"].includes(mode) || !Number.isInteger(payout) || payout < 0 || payout > 2147483647) {
+      if (!["manual", "auto"].includes(mode) || (payout !== undefined && !validPayout(payout))) {
         return NextResponse.json({ error: "Проверьте режим и сумму выплаты" }, { status: 400 });
       }
       const { error } = await admin.from("businesses")
-        .update({ courier_dispatch_mode: mode, courier_default_payout: payout }).eq("id", business.id);
+        .update({ courier_dispatch_mode: mode, ...(payout !== undefined ? { courier_default_payout: payout } : {}) }).eq("id", business.id);
       return error ? NextResponse.json({ error: "Не удалось сохранить настройки" }, { status: 500 }) : NextResponse.json({ ok: true });
     }
 
@@ -397,14 +434,10 @@ export async function POST(req: NextRequest) {
     const workZone = String(body?.work_zone || "Весь город").trim() || "Весь город";
     const workSchedule =
       String(body?.work_schedule || "10:00 – 22:00").trim() || "10:00 – 22:00";
-    const payoutPerDelivery = Math.max(
-      0,
-      Math.round(
-        Number(
-          body?.payout_per_delivery ?? business.courier_default_payout ?? 800
-        )
-      )
-    );
+    const payoutPerDelivery = body?.payout_per_delivery ?? business.courier_default_payout ?? 800;
+    if (!validPayout(payoutPerDelivery)) {
+      return NextResponse.json({ error: "Укажите целую неотрицательную ставку" }, { status: 400 });
+    }
     const maxConcurrent = Math.min(
       10,
       Math.max(1, Math.round(Number(body?.max_concurrent_orders ?? 3)))
@@ -484,7 +517,7 @@ export async function PATCH(req: NextRequest) {
       }).maybeSingle<{ courier_id: string; telegram_id: string }>();
       if (error) throw error;
       if (!confirmed) {
-        return NextResponse.json({ error: "Код неверен или приглашение больше не действует." }, { status: 409 });
+        return NextResponse.json({ error: "Код неверен или приглашение больше не действует. После пяти неверных попыток выдайте новое приглашение." }, { status: 409 });
       }
       await sendCourierBotMessage(confirmed.telegram_id, "Владелец подтвердил привязку. Откройте кабинет курьера.", {
         inline_keyboard: [[{ text: "Открыть кабинет", web_app: { url: courierCabinetUrl(confirmed.courier_id) } }]],
@@ -499,7 +532,7 @@ export async function PATCH(req: NextRequest) {
             courier_auth_version: crypto.randomUUID(), is_online: false }
         : clearInvitation);
       let query = admin.from("business_couriers").update(patch)
-        .eq("id", courierId).eq("business_id", business.id);
+        .eq("id", courierId).eq("business_id", business.id).is("archived_at", null);
       if (invitation) query = query.eq("is_active", true).is("courier_verified_at", null);
       const { data: updated, error } = await query.select(courierFields).maybeSingle();
       if (error) throw error;
@@ -527,10 +560,10 @@ export async function PATCH(req: NextRequest) {
       patch.work_schedule = body.work_schedule.trim() || "10:00 – 22:00";
     }
     if (body?.payout_per_delivery !== undefined) {
-      patch.payout_per_delivery = Math.max(
-        0,
-        Math.round(Number(body.payout_per_delivery))
-      );
+      if (!validPayout(body.payout_per_delivery)) {
+        return NextResponse.json({ error: "Укажите целую неотрицательную ставку" }, { status: 400 });
+      }
+      patch.payout_per_delivery = body.payout_per_delivery;
     }
     if (typeof body?.is_active === "boolean") {
       patch.is_active = body.is_active;
@@ -547,13 +580,14 @@ export async function PATCH(req: NextRequest) {
       .from("business_couriers")
       .update(patch)
       .eq("id", courierId)
-      .eq("business_id", business.id)
+      .eq("business_id", business.id).is("archived_at", null)
       .select(courierFields)
-      .single();
+      .maybeSingle();
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
+    if (!updated) return NextResponse.json({ error: "Курьер недоступен" }, { status: 404 });
 
     return NextResponse.json({ ok: true, courier: courierView(updated) });
   } catch (err) {
@@ -572,21 +606,18 @@ export async function DELETE(req: NextRequest) {
     }
 
     const courierId = String(req.nextUrl.searchParams.get("courierId") || "").trim();
-    if (!courierId) {
-      return NextResponse.json({ error: "Укажите курьера" }, { status: 400 });
+    if (!courierUuid.test(courierId)) {
+      return NextResponse.json({ error: "Некорректный идентификатор курьера" }, { status: 400 });
     }
 
     const { admin, business } = owned;
-    const { error } = await admin
-      .from("business_couriers")
-      .delete()
-      .eq("id", courierId)
-      .eq("business_id", business.id);
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
+    const { data, error } = await admin.from("business_couriers")
+      .update({ ...clearInvitation, archived_at: new Date().toISOString(),
+        is_active: false, is_online: false, courier_auth_version: crypto.randomUUID() })
+      .eq("id", courierId).eq("business_id", business.id).is("archived_at", null)
+      .select("id").maybeSingle();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!data) return NextResponse.json({ error: "Курьер недоступен" }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (err) {
     return NextResponse.json(

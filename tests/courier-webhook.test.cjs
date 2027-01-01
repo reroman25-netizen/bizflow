@@ -115,7 +115,7 @@ const realFetch = global.fetch;
 beforeEach(() => {
   rows = {
     businesses: [{ id: businessId, owner_id: "owner" }],
-    business_couriers: [{ id: courierId, business_id: businessId, is_active: true,
+    business_couriers: [{ id: courierId, business_id: businessId, is_active: true, archived_at: null,
       telegram_chat_id: "100", courier_verified_at: "2026-12-01", courier_auth_version: authVersion, completed_count: 0, total_earned: 0 }],
     deliveries: [{ id: "delivery-a", business_id: businessId, provider: "own_courier",
       courier_id: courierId, order_id: "order-a", status: "request_sent", courier_payout: 100 }],
@@ -422,6 +422,8 @@ for (const mode of ["deactivate", "delete"]) {
       ? await dashboard.PATCH(ownerRequest({ courierId, is_active: false }))
       : await dashboard.DELETE(ownerRequest(null, `https://courier.example/api/dashboard/couriers?courierId=${courierId}`));
     assert.equal(result.status, 200);
+    assert.equal(rows.deliveries[0].courier_id, courierId);
+    if (mode === "delete") assert.ok(rows.business_couriers[0].archived_at);
     for (const action of ["session", "heartbeat", "toggle_shift", "order_action"]) {
       assert.equal((await cabinet.POST(req({ action, deliveryId, orderAction: "deliver" }, null, cookie))).status, 401);
     }

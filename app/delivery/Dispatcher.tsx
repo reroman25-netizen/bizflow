@@ -4,6 +4,7 @@ import { AppManagement } from "@/app/dashboard/AppManagement";
 import { Card, MenuRow, PrimaryButton } from "@/components/business-ui";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Sheet } from "@/components/ui/Sheet";
+import { CouriersPanel, type CourierRecord } from "./CouriersPanel";
 import { DispatchOverview } from "./DispatchOverview";
 import { DispatchOrders, DispatchSources, type DispatchOrderRow, type DispatchSource, type DispatchStatus } from "./DispatchOrders";
 import type { DispatchOverview as OverviewData, DispatchPeriod } from "@/lib/deliveryDispatchOverview";
@@ -16,12 +17,8 @@ import Link from "next/link";
 import {
   ArrowLeft,
   Bike,
-  Check,
-  CheckCircle2,
   Copy,
   Download,
-  ExternalLink,
-  Loader2,
   ClipboardList,
   Settings,
   MessageCircle,
@@ -31,43 +28,18 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Sparkles,
-  Trash2,
   Users,
-  Wallet,
   X,
 } from "lucide-react";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { LiveTrackingView } from "@/components/LiveTrackingView";
 import "@/components/business-ui/design-tokens.css";
-import { formatKZT, formatDate } from "@/lib/format";
+import { formatKZT } from "@/lib/format";
 import { getCityGeoPreset } from "@/lib/kzGeo";
-
-interface CourierRecord {
-  id: string;
-  name: string;
-  phone: string;
-  transport_type: "car" | "moto" | "bicycle" | "foot";
-  work_zone: string;
-  work_schedule: string;
-  payout_per_delivery: number;
-  max_concurrent_orders: number;
-  courier_invite_expires_at: string | null;
-  courier_confirmation_pending: boolean;
-  courier_verified_at: string | null;
-  is_active: boolean;
-  is_online: boolean;
-  last_lat: number | null;
-  last_lng: number | null;
-  completed_count: number;
-  total_earned: number;
-  created_at: string;
-}
 
 interface DeliveryPoint { address: string; lat: number | null; lng: number | null }
 interface Attribution { delivery_app?: string | null; delivery_source?: string | null; order_pickup?: DeliveryPoint | null }
 interface DeliveryApp { id: string; name: string; connected: boolean }
-interface Overview { pending: number; active: number; delivered: number; payroll: number }
 
 interface PendingOrderItem extends Attribution {
   id: string;
@@ -117,20 +89,6 @@ const statusNames: Record<string, string> = {
   picked_up: "В пути", delivered: "Доставлен", failed: "Не доставлен", cancelled: "Отменён",
 };
 
-const TRANSPORT_OPTIONS = [
-  { id: "car", label: "🚗 Автомобиль" },
-  { id: "moto", label: "🏍 Мотоцикл" },
-  { id: "bicycle", label: "🚲 Велосипед" },
-  { id: "foot", label: "🚶 Пеший" },
-];
-
-const TRANSPORT_BADGE: Record<string, string> = {
-  car: "🚗 Авто",
-  moto: "🏍 Мото",
-  bicycle: "🚲 Вело",
-  foot: "🚶 Пеший",
-};
-
 export interface DispatcherPreviewData {
   couriers: CourierRecord[];
   pendingOrders: PendingOrderItem[];
@@ -146,7 +104,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const [businessName, setBusinessName] = useState(preview ? "Tamyr Studio" : "TIYIN Доставка");
   const [businessId, setBusinessId] = useState("");
   const [apps, setApps] = useState<DeliveryApp[]>([]);
-  const [overview, setOverview] = useState<Overview>();
   const [scope, setScope] = useState(initialApp);
   const [statusFilter, setStatusFilter] = useState<DispatchStatus>("all");
   const [period, setPeriod] = useState<DispatchPeriod>("today");
@@ -160,7 +117,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const [editingApp, setEditingApp] = useState("");
   const [configBusy, setConfigBusy] = useState(false);
   const [connect, setConnect] = useState(false);
-  const [payrollOpen, setPayrollOpen] = useState(false);
   const requests = useRef(0);
   const selectedScope = useRef(initialApp);
 
@@ -176,7 +132,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
 
   const [couriers, setCouriers] = useState<CourierRecord[]>(preview?.couriers ?? []);
   const [invitationLinks, setInvitationLinks] = useState<Record<string, string>>({});
-  const [courierAuthBusy, setCourierAuthBusy] = useState<string | null>(null);
   const [deliveries, setDeliveries] = useState<OwnDeliveryItem[]>(preview?.deliveries ?? []);
   const [pendingOrders, setPendingOrders] = useState<PendingOrderItem[]>(preview?.pendingOrders ?? []);
 
@@ -184,7 +139,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const [pickupLat, setPickupLat] = useState("43.238949");
   const [pickupLng, setPickupLng] = useState("76.889709");
   const [dispatchMode, setDispatchMode] = useState<"manual" | "auto">("manual");
-  const [defaultPayout, setDefaultPayout] = useState("800");
+  const [defaultPayout, setDefaultPayout] = useState(800);
   const [savingSettings, setSavingSettings] = useState(false);
 
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
@@ -198,20 +153,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const rankRequest = useRef<AbortController | undefined>(undefined);
   const assignmentLock = useRef(false);
   const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
-
-  const [addModalOpen, setAddModalOpen] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [newPhone, setNewPhone] = useState("+7 ");
-  const [newTransport, setNewTransport] = useState<"car" | "moto" | "bicycle" | "foot">("car");
-  const [newZone, setNewZone] = useState("Весь город");
-  const [newSchedule, setNewSchedule] = useState("10:00 – 22:00");
-  const [newPayout, setNewPayout] = useState("800");
-  const [creatingCourier, setCreatingCourier] = useState(false);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  const [payrollCourierId, setPayrollCourierId] = useState("all");
-  const [payrollResult, setPayrollResult] = useState<{ total: number; count: number } | null>();
-  const [payrollPeriod, setPayrollPeriod] = useState<"today" | "7d" | "30d" | "all">("all");
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -249,7 +190,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
         if (json.businessName) setBusinessName(json.businessName);
         setBusinessId(json.businessId || "");
         setApps(Array.isArray(json.apps) ? json.apps : []);
-        setOverview(json.overview);
         setCouriers(Array.isArray(json.couriers) ? json.couriers : []);
         setDeliveries(Array.isArray(json.deliveries) ? json.deliveries : []);
         setPendingOrders(Array.isArray(json.pendingOrders) ? json.pendingOrders : []);
@@ -269,8 +209,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
             s.delivery_pickup_lng != null ? String(s.delivery_pickup_lng) : String(preset.lng)
           );
           setDispatchMode(s.courier_dispatch_mode === "auto" ? "auto" : "manual");
-          setDefaultPayout(String(s.courier_default_payout ?? 800));
-          setNewPayout(String(s.courier_default_payout ?? 800));
+          setDefaultPayout(Number(s.courier_default_payout ?? 800));
         }
       } else {
         setError(json.error || "Диспетчерская недоступна");
@@ -359,25 +298,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   }, [accessToken, activeTab, period, summaryVersion]);
 
   useEffect(() => () => rankRequest.current?.abort(), []);
-
-  const unifiedReady = overview !== undefined;
-  const payrollVersion = overview?.payroll;
-  useEffect(() => {
-    if (!payrollOpen || !accessToken || !unifiedReady) return;
-    const controller = new AbortController();
-    setPayrollResult(undefined);
-    const query = new URLSearchParams({ resource: "payroll", period: payrollPeriod });
-    if (payrollCourierId !== "all") query.set("courier", payrollCourierId);
-    void fetch("/api/dashboard/couriers?" + query, {
-      signal: controller.signal, cache: "no-store",
-      headers: { Authorization: "Bearer " + accessToken },
-    }).then(async res => {
-      if (!res.ok) throw Error();
-      const result = await res.json();
-      if (!controller.signal.aborted) setPayrollResult(result);
-    }).catch(() => { if (!controller.signal.aborted) setPayrollResult(null); });
-    return () => controller.abort();
-  }, [payrollOpen,accessToken,unifiedReady,payrollVersion,payrollPeriod,payrollCourierId]);
 
   const handleInstallPwa = async () => {
     if (deferredPrompt) {
@@ -489,103 +409,11 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
     } catch { setError("Тестовое действие недоступно"); }
   };
 
-  const handleCreateCourier = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!accessToken || !newName.trim() || !newPhone.trim()) return;
-    setCreatingCourier(true);
-    setError("");
-    try {
-      const res = await fetch("/api/dashboard/couriers", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({
-          action: "create_courier",
-          name: newName.trim(),
-          phone: newPhone.trim(),
-          transport_type: newTransport,
-          work_zone: newZone.trim() || "Весь город",
-          work_schedule: newSchedule.trim() || "10:00 – 22:00",
-          payout_per_delivery: Number(newPayout || defaultPayout || 800),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.courier) {
-        setError(json.error || "Не удалось добавить курьера");
-        return;
-      }
-      setCouriers((prev) => [...prev, json.courier]);
-      if (json.invitation) setInvitationLinks(prev => ({ ...prev, [json.courier.id]: json.invitation }));
-      setNewName("");
-      setNewPhone("+7 ");
-      setAddModalOpen(false);
-      showToast(`Курьер ${json.courier.name} добавлен!`);
-    } catch {
-      setError("Ошибка сети");
-    } finally {
-      setCreatingCourier(false);
-    }
-  };
-
-  const handleCourierAccess = async (
-    courier: CourierRecord,
-    action: "issue_invite" | "revoke_invite" | "reset_binding" | "confirm_invite" | "toggle_active"
-  ) => {
-    if (!accessToken || courierAuthBusy) return;
-    if (action === "reset_binding" && !window.confirm("Сбросить Telegram и завершить все сеансы этого курьера?")) return;
-    const confirmationCode = action === "confirm_invite"
-      ? window.prompt(`Введите код, полученный лично от курьера ${courier.name} по известному вам номеру. Не подтверждайте незнакомого отправителя.`)
-      : undefined;
-    if (action === "confirm_invite" && !confirmationCode) return;
-    setCourierAuthBusy(courier.id);
-    setError("");
-    try {
-      const res = await fetch("/api/dashboard/couriers", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({
-          courierId: courier.id,
-          action: action === "toggle_active" ? undefined : action,
-          is_active: action === "toggle_active" ? !courier.is_active : undefined,
-          confirmationCode,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Не удалось обновить доступ курьера");
-        return;
-      }
-      setInvitationLinks(prev => {
-        const next = { ...prev };
-        delete next[courier.id];
-        if (json.invitation) next[courier.id] = json.invitation;
-        return next;
-      });
-      showToast(action === "confirm_invite" ? "Telegram подтверждён" : "Доступ курьера обновлён");
-      await loadDeliveryHub(accessToken, true);
-    } catch {
-      setError("Ошибка сети при изменении доступа");
-    } finally {
-      setCourierAuthBusy(null);
-    }
-  };
-
-  const handleDeleteCourier = async (courierId: string, name: string) => {
-    if (!accessToken) return;
-    if (!window.confirm(`Удалить курьера «${name}»?`)) return;
-    const res = await fetch(
-      `/api/dashboard/couriers?courierId=${encodeURIComponent(courierId)}`,
-      {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      }
-    );
-    if (res.ok) {
-      setCouriers((prev) => prev.filter((c) => c.id !== courierId));
-      showToast(`Курьер ${name} удалён`);
-    }
+  const refreshCouriers = (courier?: CourierRecord, archivedId?: string) => {
+    if (courier) setCouriers(previous => previous.some(person => person.id === courier.id)
+      ? previous.map(person => person.id === courier.id ? courier : person) : [...previous, courier]);
+    else if (archivedId) setCouriers(previous => previous.filter(person => person.id !== archivedId));
+    void loadDeliveryHub(accessToken, true);
   };
 
   const saveDispatchPreferences = async () => {
@@ -599,7 +427,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
         body: JSON.stringify({
           action: "save_dispatch_preferences",
           courier_dispatch_mode: dispatchMode,
-          courier_default_payout: Number(defaultPayout),
         }),
       });
       if (!res.ok) throw Error();
@@ -702,21 +529,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const originUrl =
     typeof window !== "undefined" ? window.location.origin : "https://tiyin.kz";
 
-  const nowMs = Date.now();
-  const todayPrefix = new Date().toISOString().slice(0, 10);
-  const filteredHistory = deliveries.filter((d) => {
-    if (payrollCourierId !== "all" && d.courier_id !== payrollCourierId) return false;
-    const timestamp = d.delivered_at || d.created_at;
-    if (payrollPeriod === "today") return String(timestamp).startsWith(todayPrefix);
-    if (payrollPeriod === "7d") return nowMs - new Date(timestamp).getTime() <= 7 * 86400 * 1000;
-    if (payrollPeriod === "30d") return nowMs - new Date(timestamp).getTime() <= 30 * 86400 * 1000;
-    return true;
-  });
-  const completedHistory = filteredHistory.filter((d) => d.status === "delivered");
-  const totalPayroll = payrollCourierId === "all" && payrollPeriod === "all" && overview
-    ? overview.payroll
-    : completedHistory.reduce((sum, d) => sum + Number(d.courier_payout || 0), 0);
-
   return (
     <div className="tiyin-business delivery-ui" data-ui-theme="light" onSubmitCapture={preview ? event => {
       event.preventDefault();
@@ -803,7 +615,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
         </div>
       )}
 
-      <main className={activeTab === "dispatch" ? "ds-main max-w-xl mx-auto space-y-3" : "tb-content max-w-4xl mx-auto px-4 pt-4 space-y-4"}>
+      <main className={activeTab !== "manage" ? "ds-main max-w-xl mx-auto space-y-3" : "tb-content max-w-4xl mx-auto px-4 pt-4 space-y-4"}>
         {preview && <p className="tb-preview-label">Предпросмотр · демонстрационные данные</p>}
         {error && (
           <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3">
@@ -824,187 +636,10 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
             busy={Boolean(assigningOrderId)} loading={refreshing} />
         </div>}
 
-        {/* =============================================================== */}
-        {/* TAB 2: COURIERS TEAM & INVITES                                  */}
-        {/* =============================================================== */}
-        {activeTab === "couriers" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-base font-extrabold">Курьеры ({couriers.length})</h2>
-                <p className="text-xs text-tiyin-muted">
-                  Отправьте курьеру ссылку — он откроет свой кабинет с картой на телефоне
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(true)}
-                aria-label="Добавить курьера"
-                className="tb-primary inline-flex items-center gap-1.5 shrink-0"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Добавить</span>
-              </button>
-            </div>
+        {activeTab === "couriers" && <CouriersPanel couriers={couriers} token={accessToken}
+          defaultPayout={defaultPayout} refreshVersion={summaryVersion} changed={refreshCouriers}
+          links={invitationLinks} setLinks={setInvitationLinks} notify={showToast} />}
 
-            {couriers.length === 0 ? (
-              <div className="tb-panel text-center space-y-3">
-                <Bike className="w-10 h-10 text-slate-300 mx-auto" />
-                <div className="text-sm font-bold">Курьеров пока нет</div>
-                <p className="text-xs text-tiyin-muted max-w-xs mx-auto">
-                  Добавьте своих курьеров, укажите их транспорт и отправьте приглашение в WhatsApp или Telegram.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setAddModalOpen(true)}
-                  className="px-5 py-2.5 rounded-full bg-[#34C759] text-white text-xs font-extrabold"
-                >
-                  + Добавить первого курьера
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {couriers.map((c) => {
-                  const expiresAt = c.courier_invite_expires_at ? Date.parse(c.courier_invite_expires_at) : 0;
-                  const invitationActive = expiresAt > Date.now();
-                  const pending = c.courier_confirmation_pending && invitationActive;
-                  const tgBotInviteLink = c.is_active && invitationActive && !c.courier_verified_at && !pending
-                    ? invitationLinks[c.id] : undefined;
-                  const waText = encodeURIComponent(
-                    `Привет, ${c.name}! Подключайся курьером к «${businessName}» (${selectedCity}). Открой бота в Telegram, нажми Start и сообщи мне код подтверждения: ${tgBotInviteLink}`
-                  );
-                  const waDigits = c.phone.replace(/\D/g, "");
-                  return (
-                    <div
-                      key={c.id}
-                      className="tb-panel space-y-3"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span
-                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                                c.is_online
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                  : "bg-tiyin-bg text-tiyin-muted"
-                              }`}
-                            >
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full ${
-                                  c.is_online ? "bg-[#34C759]" : "bg-[#86868B]"
-                                }`}
-                              />
-                              {c.is_online ? "На смене" : "Не на смене"}
-                            </span>
-                            <span className="font-extrabold text-sm">{c.name}</span>
-                            <span className="px-2 py-0.5 rounded-md bg-tiyin-bg text-xs font-semibold">
-                              {TRANSPORT_BADGE[c.transport_type] || "🚗 Авто"}
-                            </span>
-                          </div>
-                          <div className="text-xs text-tiyin-muted mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                            <span>{c.phone}</span>
-                            <span>Зона: {c.work_zone}</span>
-                            <span>График: {c.work_schedule}</span>
-                            <span>Ставка: {formatKZT(c.payout_per_delivery)}</span>
-                          </div>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCourier(c.id, c.name)}
-                          className="p-2 rounded-full text-tiyin-muted hover:text-red-600 hover:bg-red-50"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-semibold">
-                          {!c.is_active ? "Доступ отключён" : c.courier_verified_at ? "Telegram подтверждён"
-                            : pending ? "Ожидает подтверждения"
-                            : invitationActive ? "Приглашение активно" : "Требуется приглашение"}
-                        </span>
-                        {c.is_active && pending && (
-                          <button type="button" disabled={Boolean(courierAuthBusy)}
-                            onClick={() => handleCourierAccess(c, "confirm_invite")}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-50 font-bold">Подтвердить код</button>
-                        )}
-                        {c.is_active && !c.courier_verified_at && (
-                          <button type="button" disabled={Boolean(courierAuthBusy)}
-                            onClick={() => handleCourierAccess(c, "issue_invite")}
-                            className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">
-                            {invitationActive ? "Выдать новое приглашение" : "Выдать приглашение"}
-                          </button>
-                        )}
-                        {invitationActive && (
-                          <button type="button" disabled={Boolean(courierAuthBusy)}
-                            onClick={() => handleCourierAccess(c, "revoke_invite")}
-                            className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">Отозвать приглашение</button>
-                        )}
-                        {c.courier_verified_at && (
-                          <button type="button" disabled={Boolean(courierAuthBusy)}
-                            onClick={() => handleCourierAccess(c, "reset_binding")}
-                            className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">Сбросить Telegram</button>
-                        )}
-                        <button type="button" disabled={Boolean(courierAuthBusy)}
-                          onClick={() => handleCourierAccess(c, "toggle_active")}
-                          className="px-3 py-1.5 rounded-xl bg-tiyin-bg font-bold">
-                          {c.is_active ? "Отключить доступ" : "Включить доступ"}
-                        </button>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#F5F5F7]">
-                        <div className="text-xs text-[#424245]">
-                          Доставок: <strong>{c.completed_count}</strong> • Заработано:{" "}
-                          <strong className="text-[#248A3D]">{formatKZT(c.total_earned)}</strong>
-                        </div>
-
-                        {tgBotInviteLink && (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(tgBotInviteLink);
-                              setCopiedId(c.id);
-                              setTimeout(() => setCopiedId(null), 2000);
-                            }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold"
-                          >
-                            {copiedId === c.id ? (
-                              <>
-                                <Check className="w-3.5 h-3.5 text-[#34C759]" />
-                                <span className="text-[#248A3D]">Скопировано</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-3.5 h-3.5" />
-                                <span>Ссылка в бот</span>
-                              </>
-                            )}
-                          </button>
-
-                          <a
-                            href={`https://wa.me/${waDigits}?text=${waText}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="px-3 py-1.5 rounded-xl bg-[#25D366] text-white text-xs font-bold"
-                          >
-                            WhatsApp
-                          </a>
-                        </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* =============================================================== */}
-        {/* TAB 3: PAYROLL LEDGER & CITY / POINT A / AUTODISPATCH SETTINGS  */}
-        {/* =============================================================== */}
         {activeTab === "manage" && (
           <div className="space-y-5">
             <Card>
@@ -1020,86 +655,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
             {editingApp && <Card><AppManagement key={editingApp} section="delivery" business={businessId}
               id={editingApp} accessToken={accessToken} connectCourier={apps.find(a => a.id === editingApp)?.connected === false}
               lock={setConfigBusy} done={() => { setEditingApp(""); void loadDeliveryHub(accessToken, true); }} /></Card>}
-            <Card><MenuRow icon={<Wallet />} title="Расчёт зарплаты" onClick={() => setPayrollOpen(!payrollOpen)} /></Card>
-            {payrollOpen && <div className="tb-panel space-y-4">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="font-extrabold text-base">Расчёт зарплаты курьерам</div>
-                <select
-                  value={payrollCourierId}
-                  onChange={(e) => setPayrollCourierId(e.target.value)}
-                  className="px-3 py-1.5 rounded-xl border border-[#E5E5EA] text-xs font-bold bg-tiyin-bg"
-                >
-                  <option value="all">Все курьеры</option>
-                  {couriers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: "today" as const, label: "Сегодня" },
-                  { id: "7d" as const, label: "7 дней" },
-                  { id: "30d" as const, label: "30 дней" },
-                  { id: "all" as const, label: "Всё время" },
-                ].map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setPayrollPeriod(p.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold ${
-                      payrollPeriod === p.id
-                        ? "bg-[#1D1D1F] text-white"
-                        : "bg-tiyin-bg text-[#424245]"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="p-3.5 rounded-2xl bg-tiyin-bg">
-                  <div className="text-[11px] text-tiyin-muted">Доставлено заказов</div>
-                  <div className="text-xl font-extrabold mt-0.5">
-                    {unifiedReady ? payrollResult?.count ?? "—" : completedHistory.length}
-                  </div>
-                </div>
-                <div className="p-3.5 rounded-2xl bg-[#34C759]/10">
-                  <div className="text-[11px] text-[#248A3D]">К выплате курьерам</div>
-                  <div className="text-xl font-extrabold text-[#248A3D] mt-0.5">
-                    {unifiedReady ? (payrollResult ? formatKZT(payrollResult.total) : "—") : formatKZT(totalPayroll)}
-                  </div>
-                </div>
-              </div>
-
-              {unifiedReady && payrollResult === undefined && <p role="status">Рассчитываем выплаты…</p>}
-              {unifiedReady && payrollResult === null && <p role="alert">Сумма выплат недоступна.</p>}
-              {completedHistory.length > 0 && <p className="tb-muted">Последние доставки</p>}
-              {completedHistory.length > 0 && (
-                <div className="divide-y divide-[#F5F5F7] border border-[#E5E5EA] rounded-2xl overflow-hidden">
-                  {completedHistory.slice(0, 30).map((d) => (
-                    <div key={d.id} className="p-3 text-xs space-y-1">
-                      <div className="flex items-center justify-between font-bold">
-                        <span>
-                          {d.order?.order_code || "Заказ"} · {d.courier_name}
-                        </span>
-                        <span className="text-[#248A3D]">{formatKZT(d.courier_payout)}</span>
-                      </div>
-                      <div className="text-[11px] text-tiyin-muted truncate">
-                        {d.pickup_address} → {d.dropoff_address}
-                      </div>
-                      <div className="text-[10px] text-tiyin-muted">
-                        {formatDate(d.delivered_at || d.created_at)}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>}
-
             <div className="tb-panel space-y-4">
               <div className="font-extrabold text-base">
                 Общие настройки курьеров
@@ -1137,19 +692,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
                 </button>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold mb-1">
-                  Ставка курьеру по умолчанию (₸ за доставку)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={defaultPayout}
-                  onChange={(e) => setDefaultPayout(e.target.value)}
-                  className="w-40 px-3.5 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm font-bold"
-                />
-              </div>
-
               <button
                 type="button"
                 disabled={savingSettings}
@@ -1163,121 +705,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
           </div>
         )}
       </main>
-
-      {/* ADD COURIER MODAL */}
-      {addModalOpen && (
-        <div
-          onClick={() => setAddModalOpen(false)}
-          className="fixed inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <form
-            onClick={(e) => e.stopPropagation()}
-            onSubmit={handleCreateCourier}
-            role="dialog" aria-modal="true" aria-label="Добавить курьера"
-            className="tb-dialog w-full sm:max-w-md p-4 space-y-4 overflow-y-auto"
-          >
-            <div className="flex items-center justify-between">
-              <div className="font-extrabold text-base">
-                Добавить курьера ({selectedCity})
-              </div>
-              <button
-                type="button"
-                onClick={() => setAddModalOpen(false)}
-                aria-label="Закрыть"
-                className="p-1.5 rounded-full bg-tiyin-bg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-bold mb-1">Имя</label>
-                <input
-                  type="text"
-                  required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Ерлан"
-                  className="w-full px-3 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold mb-1">Телефон</label>
-                <input
-                  type="tel"
-                  required
-                  value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="+7 707 123 45 67"
-                  className="w-full px-3 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold mb-1.5">Транспорт</label>
-              <div className="grid grid-cols-2 gap-2">
-                {TRANSPORT_OPTIONS.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() =>
-                      setNewTransport(t.id as "car" | "moto" | "bicycle" | "foot")
-                    }
-                    className={`py-2 px-3 rounded-xl text-xs font-bold border ${
-                      newTransport === t.id
-                        ? "bg-[#1D1D1F] text-white border-[#1D1D1F]"
-                        : "bg-tiyin-bg border-[#E5E5EA]"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[11px] font-bold mb-1">Рабочая зона</label>
-                <input
-                  type="text"
-                  value={newZone}
-                  onChange={(e) => setNewZone(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">График</label>
-                <input
-                  type="text"
-                  value={newSchedule}
-                  onChange={(e) => setNewSchedule(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold mb-1">Оплата (₸)</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={newPayout}
-                  onChange={(e) => setNewPayout(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-xs font-bold"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={creatingCourier}
-              className="w-full py-3.5 rounded-2xl bg-[#34C759] text-white text-sm font-extrabold"
-            >
-              {creatingCourier ? "Создаём..." : "Сохранить и получить приглашение"}
-            </button>
-          </form>
-        </div>
-      )}
 
       {/* CLEAN 3-TAB MOBILE NAVIGATION BAR */}
       <Dock label="Доставка" current={activeTab} onSelect={id => {

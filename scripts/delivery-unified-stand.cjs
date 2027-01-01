@@ -38,12 +38,19 @@ async function main() {
     const { rows } = await client.query("select to_regclass('public.businesses') as exists");
     if (!rows[0].exists) {
       for (const file of ["tests/fixtures/delivery-unified-schema.sql","supabase/apps/02_management.sql",
-        "supabase/delivery_own_courier_pickup.sql","supabase/delivery_own_workspace.sql","tests/fixtures/delivery-unified-seed.sql"]) {
+        "supabase/delivery_own_courier_pickup.sql","supabase/delivery_own_workspace.sql",
+        "supabase/delivery_courier_profiles.sql","tests/fixtures/delivery-unified-seed.sql"]) {
         if (file === "supabase/delivery_own_workspace.sql") {
           const source = readFileSync("supabase/secure_order_outbox.sql","utf8");
           const assignment = source.match(/CREATE FUNCTION public\.save_outbox_courier_assignment\([\s\S]+?\n\$\$;/)?.[0];
           if (!assignment) throw Error("Missing outbox fixture source");
           await client.query(assignment);
+        }
+        if (file === "supabase/delivery_courier_profiles.sql") {
+          const source = readFileSync("supabase/courier_auth.sql", "utf8");
+          const claim = source.match(/CREATE FUNCTION public\.claim_courier_invite\([\s\S]+?\n\$\$;/)?.[0];
+          if (!claim) throw Error("Missing courier invitation fixture function");
+          await client.query(claim);
         }
         await client.query(readFileSync(file,"utf8"));
       }
