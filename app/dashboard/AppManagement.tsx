@@ -62,18 +62,57 @@ const empty: Record<string, Fields> = {
     manual: false,
     cash: false,
   },
-  delivery: { pickup: false, courier: false, yandex: false },
+  delivery: { pickup: true, courier: false, yandex: false },
   bonuses: { bonuses: false },
 };
 const allowed = (cap: Cap) => cap === "ready" || cap === "test";
+export type PickupPoint = {
+  id: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+  phone: string;
+  is_default: boolean;
+  revision: number;
+};
+
+export function usePickupPoints(business: string, accessToken: string | undefined, active: boolean, version = 0) {
+  const [result, setResult] = useState<{ business: string; state: "loading" | "ready" | "disabled" | "error"; points: PickupPoint[] }>({
+    business, state: "loading", points: [],
+  });
+  useEffect(() => {
+    if (!active) return;
+    const c = new AbortController();
+    void (async () => {
+      const token = accessToken || (await getSupabaseClient().auth.getSession()).data.session?.access_token;
+      if (!token) throw Error();
+      const res = await fetch("/api/dashboard/delivery?resource=pickup-points", {
+        signal: c.signal, cache: "no-store",
+        headers: { Authorization: "Bearer " + token, "X-Tiyin-Business": business },
+      });
+      if (res.status === 404) {
+        if (!c.signal.aborted) setResult({ business, state: "disabled", points: [] });
+        return;
+      }
+      if (!res.ok) throw Error();
+      const data = await res.json();
+      if (!c.signal.aborted) setResult({ business, state: "ready", points: data.points });
+    })().catch(() => { if (!c.signal.aborted) setResult({ business, state: "error", points: [] }); });
+    return () => c.abort();
+  }, [business, accessToken, active, version]);
+  return result.business === business ? result : { business, state: "loading" as const, points: [] };
+}
+
 type Props = {
   business: string;
   id: string;
   section: string;
+  accessToken?: string;
+  pickupVersion?: number;
   done: (name: string, shop: boolean) => void;
   lock: (busy: boolean) => void;
 };
-export function AppManagement({ business, id, section, done, lock }: Props) {
+export function AppManagement({ business, id, section, accessToken, pickupVersion, done, lock }: Props) {
   const [model, load] = useState<Settings>(),
     [value, edit] = useState<Fields>({}),
     [tick, reload] = useState(0);
@@ -81,11 +120,10 @@ export function AppManagement({ business, id, section, done, lock }: Props) {
     [error, warn] = useState(""),
     [conflict, stale] = useState(false);
   const media = useMedia({ business, id }, section === "profile");
+  const { state: pointsState, points } = usePickupPoints(business, accessToken, section === "delivery", pickupVersion);
   async function request(signal?: AbortSignal, body?: object) {
-    const {
-      data: { session },
-    } = await getSupabaseClient().auth.getSession();
-    if (!session) throw Error();
+    const token = accessToken || (await getSupabaseClient().auth.getSession()).data.session?.access_token;
+    if (!token) throw Error();
     const res = await fetch(
       "/api/dashboard/apps" +
         (body ? "" : "?" + new URLSearchParams({ action: "management", id })),
@@ -94,7 +132,7 @@ export function AppManagement({ business, id, section, done, lock }: Props) {
         cache: "no-store",
         method: body ? "POST" : "GET",
         headers: {
-          Authorization: "Bearer " + session.access_token,
+          Authorization: "Bearer " + token,
           "X-Tiyin-Business": business,
           "Content-Type": "application/json",
         },
@@ -312,7 +350,20 @@ export function AppManagement({ business, id, section, done, lock }: Props) {
                 {toggle("yandex", "Яндекс Доставка", Truck)}
               </div>
             </Card>
-            {value.pickup === true &&
+            {pointsState === "ready" && (value.pickup === true || value.courier === true) && (
+              <label className="am-field">
+                Точка для своих курьеров и самовывоза
+                <select className="ta-input" value={String(value.pickupPoint ?? "")}
+                  onChange={event => put("pickupPoint", event.target.value)}>
+                  <option value="">Точка по умолчанию</option>
+                  {points.filter(point => point.address).map(point => (
+                    <option key={point.id} value={point.id}>{point.address}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {pointsState === "error" && <p role="alert">Не удалось загрузить точки забора.</p>}
+            {value.pickup === true && !value.pickupPoint && (pointsState === "disabled" || value.address) &&
               field("address", "Адрес самовывоза", 180, false, "pickup")}
             {(value.courier === true || value.yandex === true) && (
               <>

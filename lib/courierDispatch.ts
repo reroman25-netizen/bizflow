@@ -1,3 +1,4 @@
+import { orderPickup } from "@/lib/orderPickup";
 import { courierCabinetUrl, getCourierBotToken } from "@/lib/courierTelegramAuth";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
@@ -111,25 +112,25 @@ export async function resolveOrderAndStoreGeo(params: {
   if (!business) throw new Error("Компания не найдена.");
   if (!order) throw new Error("Заказ не найден.");
 
-  const cityName = String(business.city || "Алматы").trim();
+  const point = await orderPickup(params.businessId, params.orderId);
+  const cityName = String(point?.city || business.city || "Алматы").trim();
   const cityPreset = getCityGeoPreset(cityName);
 
   const rawPickup = (
-    business.delivery_pickup_address ||
+    point?.address || business.delivery_pickup_address ||
     [cityName, business.address].filter(Boolean).join(", ") ||
     cityName
   ).trim();
 
-  let pickupLat =
-    business.delivery_pickup_lat != null ? Number(business.delivery_pickup_lat) : null;
-  let pickupLng =
-    business.delivery_pickup_lng != null ? Number(business.delivery_pickup_lng) : null;
+  let pickupLat = point ? point.lat : business.delivery_pickup_lat ?? null;
+  let pickupLng = point ? point.lng : business.delivery_pickup_lng ?? null;
 
   if (pickupLat == null || pickupLng == null) {
     const geoA = await geocodeAddressInCity(rawPickup, cityName, params.signal);
+    if (point && !geoA) throw new Error("Не удалось определить координаты точки забора заказа.");
     pickupLat = geoA ? geoA.lat : cityPreset.lat;
     pickupLng = geoA ? geoA.lng : cityPreset.lng;
-    await admin
+    if (!point) await admin
       .from("businesses")
       .update({
         delivery_pickup_address: rawPickup,
@@ -165,14 +166,14 @@ export async function resolveOrderAndStoreGeo(params: {
     order,
     cityName,
     pickup: {
-      address: rawPickup.toLowerCase().includes(cityName.toLowerCase())
+      address: point || rawPickup.toLowerCase().includes(cityName.toLowerCase())
         ? rawPickup
         : `${cityName}, ${rawPickup}`,
       lat: pickupLat,
       lng: pickupLng,
-      entrance: business.delivery_pickup_entrance || "",
-      phone: business.delivery_pickup_phone || business.phone || "",
-      comment: business.delivery_pickup_comment || "",
+      entrance: point?.entrance ?? (business.delivery_pickup_entrance || ""),
+      phone: point?.phone ?? (business.delivery_pickup_phone || business.phone || ""),
+      comment: point?.comment ?? (business.delivery_pickup_comment || ""),
     },
     dropoff: {
       address: dropoffAddress,

@@ -4,6 +4,10 @@ import { encryptSecret } from "@/lib/secretCrypto";
 import { hasActiveProAccess } from "@/lib/proPlan";
 
 export const dynamic = "force-dynamic";
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const pointResponse = (body: unknown, status = 200) => NextResponse.json(body, {
+  status, headers: { "Cache-Control": "private, no-store" },
+});
 
 async function getOwnedBusiness(req: NextRequest) {
   const authHeader = req.headers.get("authorization") || "";
@@ -23,7 +27,7 @@ async function getOwnedBusiness(req: NextRequest) {
     .maybeSingle();
 
   if (!biz) return null;
-  return { admin, business: biz };
+  return { admin, business: biz, actor: userRes.user.id };
 }
 
 export async function GET(req: NextRequest) {
@@ -34,6 +38,15 @@ export async function GET(req: NextRequest) {
     }
 
     const { admin, business } = owned;
+    if (req.nextUrl.searchParams.get("resource") === "pickup-points") {
+      if (req.headers.get("x-tiyin-business") !== business.id) return pointResponse({ error: "Недоступный бизнес" }, 403);
+      if (process.env.TIYIN_DELIVERY_POINTS !== "1") return pointResponse({ error: "Справочник не подключён" }, 404);
+      const { data, error } = await admin.from("delivery_pickup_points")
+        .select("id,address,lat,lng,phone,is_default,revision")
+        .eq("business_id", business.id).order("is_default", { ascending: false }).order("address", { ascending: true });
+      if (error) return pointResponse({ error: "Справочник недоступен" }, 503);
+      return pointResponse({ points: data ?? [] });
+    }
     const { data: sec } = await admin
       .from("business_delivery_secrets")
       .select("yandex_api_token, yandex_test_mode")
@@ -80,7 +93,28 @@ export async function PATCH(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { admin, business } = owned;
+    const { admin, business, actor } = owned;
+    if (req.nextUrl.searchParams.get("resource") === "pickup-points") {
+      if (req.headers.get("x-tiyin-business") !== business.id) return pointResponse({ error: "Недоступный бизнес" }, 403);
+      if (process.env.TIYIN_DELIVERY_POINTS !== "1") return pointResponse({ error: "Справочник не подключён" }, 404);
+      if (Object.keys(body ?? {}).some(key => !["id", "revision", "address", "lat", "lng", "phone"].includes(key)) ||
+        (body?.id != null && (typeof body.id !== "string" || !uuid.test(body.id))) ||
+        (body?.id != null && (!Number.isInteger(body.revision) || body.revision < 0 || body.revision > 2147483647)) ||
+        (body?.id == null && body?.revision != null) ||
+        typeof body?.address !== "string" || !body.address.trim() || body.address.length > 300 ||
+        typeof body.phone !== "string" || body.phone.length > 32 ||
+        (body.lat != null && !Number.isFinite(body.lat)) || (body.lng != null && !Number.isFinite(body.lng))) {
+        return pointResponse({ error: "Проверьте поля точки забора" }, 400);
+      }
+      const { error } = await admin.rpc("delivery_save_pickup_point", {
+        p_actor: actor, p_business: business.id, p_id: body.id ?? null, p_revision: body.revision ?? null,
+        p_address: body.address, p_lat: body.lat ?? null, p_lng: body.lng ?? null, p_phone: body.phone,
+      });
+      if (error) return pointResponse({
+        error: error.code === "P4090" ? "Точка изменилась. Обновите список и повторите правки." : "Не удалось сохранить точку",
+      }, ({ P4090: 409, P0002: 404, "42501": 403, "22023": 400 } as Record<string, number>)[error.code] ?? 503);
+      return pointResponse({ ok: true });
+    }
     const proActive = hasActiveProAccess(business);
 
     const deliveryEnabled = Boolean(body.delivery_enabled);

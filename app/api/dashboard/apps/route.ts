@@ -105,10 +105,11 @@ function validSettings(section: unknown, raw: unknown) {
     const modes = ["pickup", "courier", "yandex"],
       costs = ["price", "free", "minimum"];
     return (
-      allowed([...modes, ...costs, "mode", "address"]) &&
+      allowed([...modes, ...costs, "mode", "address", "pickupPoint"]) &&
       flags(modes) &&
       (v.mode === undefined || v.mode === "fixed" || v.mode === "included") &&
       (v.address === undefined || plain(v.address, 180)) &&
+      (v.pickupPoint === undefined || (typeof v.pickupPoint === "string" && uuid.test(v.pickupPoint))) &&
       costs.every(
         (k) =>
           v[k] === undefined ||

@@ -105,6 +105,7 @@ import { TiyinLogo } from "@/components/ui/TiyinLogo";
 import { TiyinAiCenter } from "@/components/TiyinAiCenter";
 import { TelegramMiniAppInit } from "@/components/TelegramMiniAppInit";
 
+import { DeliveryPickupSettings } from "./DeliveryPickupSettings";
 import { YandexDeliverySettings } from "@/components/YandexDeliverySettings";
 import { canActivateFreeProTrial, hasActiveProAccess, getProPlanLabel, SAAS_BASE_MONTHLY_PRICE, SAAS_BASE_TRIAL_MONTHS, SAAS_PRO_MONTHLY_PRICE } from "@/lib/proPlan";
 import { OrderDeliveryControl } from "@/components/OrderDeliveryControl";
@@ -226,7 +227,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const [settingsSection, setSettingsSection] = useState<SettingsSection>(initialService === "pay" ? "payments" : initialService === "delivery" ? "delivery" : "menu");
   const [analyticsPeriod, setAnalyticsPeriod] = useState<RevenuePeriod>("all");
   const [orderFocus, setOrderFocus] = useState<"new" | "checks" | "paid" | null>(null);
-  const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates">("menu");
+  const [deliveryPanel, setDeliveryPanel] = useState<"menu" | "yandex" | "rates" | "points">("menu");
   const [catalogPanel, setCatalogPanel] = useState<"editor" | "links">("editor");
   const [paymentPanel, setPaymentPanel] = useState<PaymentPanel>("menu");
   const [savedPayment, setSavedPayment] = useState<PaymentSettingsPublic | "error" | "loading">(
@@ -4735,9 +4736,12 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
                   <MenuRow icon={<Truck />} title="TIYIN Доставка" description="Диспетчерская, курьеры, зарплата и точка А"
                     href={preview ? "/design-system/business-preview/delivery" : "/delivery"} />
                   <MenuRow icon={<Truck />} title="Яндекс Доставка" description="Подключение и точка забора" onClick={() => {remember();setDeliveryPanel("yandex")}} />
+                  <MenuRow icon={<Truck />} title="Точки забора" description="Справочник и доставка по витринам"
+                    onClick={() => {remember();setDeliveryPanel("points")}} />
                   <MenuRow icon={<Receipt />} title="Тарифы для покупателей" description="Стоимость доставки и бесплатный порог" onClick={() => {remember();setDeliveryPanel("rates")}} />
                 </div></> : null}
-                <div hidden={deliveryPanel === "menu"}>              <YandexDeliverySettings view={deliveryPanel === "rates" ? "rates" : "yandex"}
+                {deliveryPanel === "points" && <DeliveryPickupSettings key={business.id} business={business.id} token={accessToken} />}
+                <div hidden={deliveryPanel === "menu" || deliveryPanel === "points"}>              <YandexDeliverySettings view={deliveryPanel === "rates" ? "rates" : "yandex"}
                 accessToken={accessToken}
                 business={business}
                 onBusinessUpdate={(patch) =>

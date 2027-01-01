@@ -146,6 +146,7 @@ async function handle(req: Request, { params }: Context) {
     try {
       const result = await checkout({
         live: true,
+        deliveryPoints: process.env.TIYIN_DELIVERY_POINTS === "1",
         blocks: released,
         recipients: commerce ? () => [] : resolveOrderRecipientChatIds,
         owner: false,

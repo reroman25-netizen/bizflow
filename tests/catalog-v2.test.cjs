@@ -216,7 +216,7 @@ test("Catalog SQL protects business options and separates the legacy checkout", 
   );
 });
 
-test("PWA checkout records the selected option without mutating stock", async () => {
+test("PWA checkout preserves the selected variant and requotes changed delivery terms", async () => {
   const checkout = require("../lib/pwaCheckout.server.cjs");
   const { Readable } = require("node:stream");
   const [business, app, productId, variantId, id] = Array.from(
@@ -225,6 +225,9 @@ test("PWA checkout records the selected option without mutating stock", async ()
   );
   const origin = "https://checkout.example.test";
   const records = new Map();
+  let pickup = { id: randomUUID(), address: "Первая точка" };
+  let pointReads = 0;
+  let yandexOnly = false;
   let pending,
     writes = 0;
   const scopedCart = {
@@ -257,15 +260,20 @@ test("PWA checkout records the selected option without mutating stock", async ()
             pending = null;
           } else if (sql.includes("runtime_api.shop"))
             rows = [{ owner_id: "owner" }];
-          else if (sql.includes("runtime_api.management"))
+          else if (sql.includes("runtime_api.delivery_checkout_config")) {
+            assert.deepEqual(args, [business, app]);
+            pointReads++;
+            rows = [{ cfg: { pointId: pickup.id, customerPickup: pickup.address,
+              conditions: { mode: "fixed", price: 999, minimum: 2000, free: 20000 } } }];
+          } else if (sql.includes("runtime_api.management"))
             rows = [
               {
                 m: {
                   payments: { cash: true },
-                  delivery: { pickup: true },
+                  delivery: yandexOnly ? { yandex: true } : { pickup: true },
                   bonuses: {},
-                  caps: { pickup: "ready", cash: "ready" },
-                  defaults: {},
+                  caps: { pickup: "ready", cash: "ready", courier: "ready", yandex: "ready" },
+                  defaults: { price: 800 },
                   revision: 1,
                 },
               },
@@ -295,7 +303,7 @@ test("PWA checkout records the selected option without mutating stock", async ()
     },
   };
   const lines = [{ id: variantId, quantity: 1 }];
-  async function call(body) {
+  async function call(body, deliveryPoints = false) {
     const req = Object.assign(Readable.from([JSON.stringify(body)]), {
       method: "POST",
       headers: {
@@ -308,6 +316,7 @@ test("PWA checkout records the selected option without mutating stock", async ()
     return checkout({
       pool,
       live: true,
+      deliveryPoints,
       recipients: () => [],
       origin,
       req,
@@ -318,7 +327,7 @@ test("PWA checkout records the selected option without mutating stock", async ()
         assert.deepEqual(given, lines);
         return scopedCart;
       },
-      delivery: () => ({ fee: 0 }),
+      delivery: (cfg) => ({ fee: cfg.delivery_fixed_price || 0 }),
       normalize: (s) => s,
     });
   }
@@ -344,4 +353,33 @@ test("PWA checkout records the selected option without mutating stock", async ()
   const retry = await call(body);
   assert.equal(retry.receipt.total_price, 13900);
   assert.equal(writes, 1);
+
+  const nextId = randomUUID();
+  const pickupQuote = await call({ id: nextId, action: "quote", lines }, true);
+  assert.equal(pickupQuote.pickup, "Первая точка");
+  assert.equal(pickupQuote.fee, 800);
+  pickup = { id: pickup.id, address: "Новый адрес той же точки" };
+  const refreshed = await call({ ...body, id: nextId, stamp: pickupQuote.stamp }, true);
+  assert.equal(refreshed.pickup, pickup.address);
+  assert.equal(refreshed.changed, true);
+  assert.equal(writes, 1);
+  const final = await call({ ...body, id: nextId, stamp: refreshed.stamp }, true);
+  assert.equal(final.receipt.total_price, 13900);
+  assert.equal(writes, 2);
+
+  const savedFlag = process.env.TIYIN_APPS_YANDEX;
+  try {
+    process.env.TIYIN_APPS_YANDEX = "1";
+    yandexOnly = true;
+    const beforeReads = pointReads;
+    const yandexQuote = { id: randomUUID(), action: "quote", lines };
+    const before = await call(yandexQuote);
+    const withPoints = await call(yandexQuote, true);
+    assert.deepEqual(withPoints, before);
+    assert.deepEqual(withPoints.methods, ["yandex"]);
+    assert.equal(pointReads, beforeReads);
+  } finally {
+    if (savedFlag === undefined) delete process.env.TIYIN_APPS_YANDEX;
+    else process.env.TIYIN_APPS_YANDEX = savedFlag;
+  }
 });
