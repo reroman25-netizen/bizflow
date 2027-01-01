@@ -1,7 +1,6 @@
 "use client";
 import { DeliveryMap } from "./DeliveryMap";
-import { AppManagement } from "@/app/dashboard/AppManagement";
-import { Card, MenuRow, PrimaryButton } from "@/components/business-ui";
+import { ManagementPanel } from "./ManagementPanel";
 import { BottomSheet } from "@/components/ui/BottomSheet";
 import { Sheet } from "@/components/ui/Sheet";
 import { CouriersPanel, type CourierRecord } from "./CouriersPanel";
@@ -23,11 +22,8 @@ import {
   Settings,
   MessageCircle,
   Navigation,
-  Package,
   Phone,
-  Plus,
   RefreshCw,
-  Save,
   Users,
   X,
 } from "lucide-react";
@@ -114,9 +110,9 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const [hasPayOrders, setHasPayOrders] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [detailKey, setDetailKey] = useState<string>();
-  const [editingApp, setEditingApp] = useState("");
   const [configBusy, setConfigBusy] = useState(false);
-  const [connect, setConnect] = useState(false);
+  const [manageBack, setManageBack] = useState<() => void>();
+  const setManageHeaderBack = useCallback((handler?: () => void) => setManageBack(() => handler), []);
   const requests = useRef(0);
   const selectedScope = useRef(initialApp);
 
@@ -138,9 +134,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
   const [selectedCity, setSelectedCity] = useState("Алматы");
   const [pickupLat, setPickupLat] = useState("43.238949");
   const [pickupLng, setPickupLng] = useState("76.889709");
-  const [dispatchMode, setDispatchMode] = useState<"manual" | "auto">("manual");
   const [defaultPayout, setDefaultPayout] = useState(800);
-  const [savingSettings, setSavingSettings] = useState(false);
 
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
   const [pickerOrderId, setPickerOrderId] = useState<string | null>(null);
@@ -208,7 +202,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
           setPickupLng(
             s.delivery_pickup_lng != null ? String(s.delivery_pickup_lng) : String(preset.lng)
           );
-          setDispatchMode(s.courier_dispatch_mode === "auto" ? "auto" : "manual");
           setDefaultPayout(Number(s.courier_default_payout ?? 800));
         }
       } else {
@@ -416,28 +409,6 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
     void loadDeliveryHub(accessToken, true);
   };
 
-  const saveDispatchPreferences = async () => {
-    if (!accessToken) return;
-    setSavingSettings(true);
-    setError("");
-    try {
-      const res = await fetch("/api/dashboard/couriers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({
-          action: "save_dispatch_preferences",
-          courier_dispatch_mode: dispatchMode,
-        }),
-      });
-      if (!res.ok) throw Error();
-      showToast("Настройки курьеров сохранены");
-    } catch {
-      setError("Не удалось сохранить настройки курьеров");
-    } finally {
-      setSavingSettings(false);
-    }
-  };
-
   const { scopedPending, scopedDeliveries } = useMemo(() => {
     const sourceMatches = (item: Attribution) => scope !== paySource.id ||
       (!item.delivery_app && item.delivery_source === paySource.id);
@@ -545,13 +516,16 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
       <header className="ds-header">
         <div className="max-w-xl mx-auto flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Link
+            {activeTab === "manage" && manageBack ? <button type="button" aria-label="Назад" disabled={configBusy}
+              onClick={manageBack} className="w-9 h-9 rounded-full bg-tiyin-bg grid place-items-center shrink-0">
+              <ArrowLeft className="w-4 h-4" />
+            </button> : <Link
               href={preview ? "/design-system/business-preview?tab=settings" : "/dashboard?tab=settings"}
               title="Назад в настройки кабинета"
               className="w-9 h-9 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] flex items-center justify-center shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-            </Link>
+            </Link>}
             <div className="w-9 h-9 rounded-2xl bg-[#101114] text-white flex items-center justify-center shrink-0">
               <Bike className="w-5 h-5" />
             </div>
@@ -615,7 +589,7 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
         </div>
       )}
 
-      <main className={activeTab !== "manage" ? "ds-main max-w-xl mx-auto space-y-3" : "tb-content max-w-4xl mx-auto px-4 pt-4 space-y-4"}>
+      <main className={activeTab === "manage" ? "ds-main max-w-[440px] mx-auto space-y-3" : "ds-main max-w-xl mx-auto space-y-3"}>
         {preview && <p className="tb-preview-label">Предпросмотр · демонстрационные данные</p>}
         {error && (
           <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-4 py-3">
@@ -640,70 +614,9 @@ export default function Dispatcher({ preview, initialApp = "", standToken }: {
           defaultPayout={defaultPayout} refreshVersion={summaryVersion} changed={refreshCouriers}
           links={invitationLinks} setLinks={setInvitationLinks} notify={showToast} />}
 
-        {activeTab === "manage" && (
-          <div className="space-y-5">
-            <Card>
-              <h2 className="tb-title">Подключённые приложения и сервисы</h2>
-              {apps.filter(app => app.connected).map(app => <MenuRow key={app.id} title={app.name}
-                icon={<Package />} onClick={() => { setConnect(false); setEditingApp(app.id); }} />)}
-              <PrimaryButton disabled={configBusy} onClick={() => { setEditingApp(""); setConnect(!connect); }}>Подключить</PrimaryButton>
-              {connect && (apps.some(app => !app.connected) ? apps.filter(app => !app.connected)
-                .map(app => <MenuRow key={app.id} title={app.name} icon={<Plus />}
-                  onClick={() => { setConnect(false); setEditingApp(app.id); }} />)
-                : <p className="tb-muted">Все доступные приложения уже подключены.</p>)}
-            </Card>
-            {editingApp && <Card><AppManagement key={editingApp} section="delivery" business={businessId}
-              id={editingApp} accessToken={accessToken} connectCourier={apps.find(a => a.id === editingApp)?.connected === false}
-              lock={setConfigBusy} done={() => { setEditingApp(""); void loadDeliveryHub(accessToken, true); }} /></Card>}
-            <div className="tb-panel space-y-4">
-              <div className="font-extrabold text-base">
-                Общие настройки курьеров
-              </div>
-
-              <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setDispatchMode("manual")}
-                  className={`p-3 rounded-2xl border-2 text-left ${
-                    dispatchMode === "manual"
-                      ? "border-[#1D1D1F] bg-tiyin-bg"
-                      : "border-[#E5E5EA]"
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">🎯 Умная подсказка</div>
-                  <div className="text-[11px] text-tiyin-muted mt-0.5">
-                    Назначаете кнопкой, система подсказывает ближайшего свободного курьера
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setDispatchMode("auto")}
-                  className={`p-3 rounded-2xl border-2 text-left ${
-                    dispatchMode === "auto"
-                      ? "border-[#34C759] bg-[#34C759]/10"
-                      : "border-[#E5E5EA]"
-                  }`}
-                >
-                  <div className="text-xs font-extrabold">⚡ Полный автопилот</div>
-                  <div className="text-[11px] text-tiyin-muted mt-0.5">
-                    Заказы сами распределяются между свободными курьерами на смене
-                  </div>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                disabled={savingSettings}
-                onClick={saveDispatchPreferences}
-                className="w-full py-3.5 rounded-2xl bg-[#1D1D1F] text-white text-sm font-bold flex items-center justify-center gap-2"
-              >
-                <Save className="w-4 h-4" />
-                <span>{savingSettings ? "Сохраняем..." : "Сохранить настройки"}</span>
-              </button>
-            </div>
-          </div>
-        )}
+        {activeTab === "manage" && <ManagementPanel apps={apps} logos={logos} business={businessId} token={accessToken}
+          lock={setConfigBusy} changed={() => void loadDeliveryHub(accessToken, true)} notify={showToast}
+          refreshVersion={summaryVersion} setHeaderBack={setManageHeaderBack} />}
       </main>
 
       {/* CLEAN 3-TAB MOBILE NAVIGATION BAR */}

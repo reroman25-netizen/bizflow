@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import Dispatcher from "@/app/delivery/Dispatcher";
+import { TelegramInsets } from "@/app/business/os/TelegramInsets";
 import StandApp from "./StandApp";
 
 export default async function DeliveryTestPage({ searchParams }: {
@@ -19,6 +20,6 @@ export default async function DeliveryTestPage({ searchParams }: {
       {!second && <a className="text-blue-700" href="/design-system/delivery-test?view=app&app=30000000-0000-4000-8000-000000000001">Управление Titan Oil</a>}
     </div>
     {params.view === "app" && app ? <StandApp business={business} app={app} token={token} /> :
-      <Dispatcher key={token} initialApp={app} standToken={token} />}
+      <TelegramInsets workspace><Dispatcher key={token} initialApp={app} standToken={token} /></TelegramInsets>}
   </>;
 }

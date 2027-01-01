@@ -39,7 +39,7 @@ async function main() {
     if (!rows[0].exists) {
       for (const file of ["tests/fixtures/delivery-unified-schema.sql","supabase/apps/02_management.sql",
         "supabase/delivery_own_courier_pickup.sql","supabase/delivery_own_workspace.sql",
-        "supabase/delivery_courier_profiles.sql","tests/fixtures/delivery-unified-seed.sql"]) {
+        "supabase/delivery_courier_profiles.sql","supabase/delivery_management_ui.sql","tests/fixtures/delivery-unified-seed.sql"]) {
         if (file === "supabase/delivery_own_workspace.sql") {
           const source = readFileSync("supabase/secure_order_outbox.sql","utf8");
           const assignment = source.match(/CREATE FUNCTION public\.save_outbox_courier_assignment\([\s\S]+?\n\$\$;/)?.[0];

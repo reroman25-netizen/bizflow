@@ -2,18 +2,22 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Card, Metrics, PrimaryButton } from "@/components/business-ui";
+import { Truck } from "lucide-react";
+import { Card, MenuRow, Metrics, PrimaryButton } from "@/components/business-ui";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { formatKZT } from "@/lib/format";
-import { AppManagement, usePickupPoints } from "./AppManagement";
+import { ownDeliveryTerms } from "@/lib/ownDeliveryPricing.cjs";
+import { DeliverySettingsForm, appDeliveryConnected } from "@/app/delivery/DeliverySettingsForm";
+import { AppManagement, appSettingsRequest, type AppSettings } from "./AppManagement";
 
 export function DeliveryAppOverview({ business, id, lock, accessToken }: { business: string; id: string; lock: (busy: boolean) => void; accessToken?: string }) {
-  const [state, setState] = useState<{ pending: number; active: number; delivered: number; connected: boolean;
-    fee: string; minimum: number; free: number; pointId?: string }>();
-  const [editing, edit] = useState(false);
+  const [model, setModel] = useState<AppSettings>();
+  const [counts, setCounts] = useState<{ pending: number; active: number; delivered: number }>();
+  const [logoUrl, setLogoUrl] = useState<string>();
+  const [editing, edit] = useState<"own" | "yandex">();
   const [version, refresh] = useState(0);
   const [error, setError] = useState(false);
-  const points = usePickupPoints(business, accessToken, true, version);
+  const [working, setWorking] = useState(false);
   useEffect(() => {
     const request = new AbortController();
     setError(false);
@@ -22,45 +26,58 @@ export function DeliveryAppOverview({ business, id, lock, accessToken }: { busin
       if (!token) throw Error();
       const common = { signal: request.signal, cache: "no-store" as const,
         headers: { Authorization: "Bearer " + token, "X-Tiyin-Business": business } };
-      const [settings, orders] = await Promise.all([
-        fetch("/api/dashboard/apps?" + new URLSearchParams({ action: "management", id }), common),
-        fetch("/api/dashboard/couriers?" + new URLSearchParams({ app: id }), common),
-      ]);
-      if (!settings.ok) throw Error();
-      const model = await settings.json();
-      if (model.business !== business || model.id !== id) throw Error();
-      const hub = orders.ok ? await orders.json() : {};
-      const cfg = { ...model.defaults, ...model.delivery };
-      if (!request.signal.aborted) setState({
-        pending: hub.overview?.pending ?? 0, active: hub.overview?.active ?? 0, delivered: hub.overview?.delivered ?? 0,
-        connected: model.delivery.courier === true,
-        fee: cfg.mode === "included" ? "Включена в цену" : formatKZT(Number(cfg.price) || 0),
-        minimum: Number(cfg.minimum) || 0, free: Number(cfg.free) || 0, pointId: model.delivery.pickupPoint,
-      });
-      if (!orders.ok && !request.signal.aborted) setError(true);
+      const data = await appSettingsRequest(business, id, token, { signal: request.signal, point: true });
+      if (request.signal.aborted) return;
+      setModel(data);
+      if (data.delivery.courier === true) {
+        void fetch("/api/dashboard/couriers?" + new URLSearchParams({ app: id }), common)
+          .then(async result => {
+            if (!result.ok) throw Error();
+            const hub = await result.json();
+            if (!request.signal.aborted) setCounts(hub.overview);
+          }).catch(() => { if (!request.signal.aborted) setCounts(undefined); });
+      }
+      void fetch("/api/dashboard/apps?action=list&logos=1", common).then(async result => {
+        if (!result.ok) return;
+        const list = await result.json();
+        if (!request.signal.aborted && Array.isArray(list)) {
+          setLogoUrl(list.find(row => row.id === id && row.business === business)?.logoUrl);
+        }
+      }).catch(() => {});
     })().catch(() => { if (!request.signal.aborted) setError(true); });
     return () => request.abort();
   }, [business, id, version, accessToken]);
 
-  if (editing) return <AppManagement section="delivery" business={business} id={id} lock={lock} accessToken={accessToken}
-    connectCourier={state?.connected === false}
-    done={() => { edit(false); refresh(value => value + 1); }} />;
-  if (!state && !error) return <p role="status">Проверяем настройки…</p>;
-  const point = points.points.find(p => p.id === state?.pointId) ?? points.points.find(p => p.is_default);
+  const close = () => edit(undefined);
+  const refreshed = () => { close(); refresh(value => value + 1); };
+  const lockAll = (busy: boolean) => { setWorking(busy); lock(busy); };
+  const connected = Boolean(model && appDeliveryConnected(model.delivery));
+  if (editing === "own" && model) return <DeliverySettingsForm app={{ id, name: model.name, logoUrl }} business={business}
+    token={accessToken} connecting={!connected} lock={lockAll} close={close} saved={data => { setModel(data); refreshed(); }} />;
+  if (editing === "yandex") return <>
+    <button type="button" className="tb-link" disabled={working} onClick={close}>Назад</button>
+    <AppManagement section="delivery" business={business} id={id} lock={lockAll} accessToken={accessToken} done={refreshed} />
+  </>;
+  if (!model) return error ? <p role="alert">Настройки доставки недоступны</p> : <p role="status">Проверяем настройки…</p>;
+  const cfg = ownDeliveryTerms(model.defaults, model.delivery);
+  const courier = model.delivery.courier === true;
   return <Card>
     <h3>TIYIN Доставка</h3>
-    <p className="tb-muted">{state?.connected ? "Подключена" : "Доставку можно подключить в настройках"}</p>
-    {state?.connected && <>
-      {error ? <p role="status">Сводка диспетчерской недоступна.</p> : <Metrics items={[
-        { label: "Ожидают", value: state.pending }, { label: "В работе", value: state.active },
-        { label: "Доставлено", value: state.delivered },
-      ]} />}
-      <p>Точка забора · {point?.address || "Точка бизнеса"}</p>
-      <p>Доставка · {state.fee}</p>
-      {state.free > 0 && <p>Бесплатно от {formatKZT(state.free)}</p>}
-      {state.minimum > 0 && <p>Минимальная сумма · {formatKZT(state.minimum)}</p>}
-      <Link className="tb-link" href={(accessToken ? "/design-system/delivery-test?" : "/delivery?") + new URLSearchParams({ app: id })}>Открыть диспетчерскую</Link>
+    <p className="tb-muted">{connected ? "Подключена" : "Доставку можно подключить в настройках"}</p>
+    {connected && <>
+      {courier && (counts ? <Metrics items={[
+        { label: "Ожидают", value: counts.pending }, { label: "В работе", value: counts.active },
+        { label: "Доставлено", value: counts.delivered },
+      ]} /> : <p className="tb-muted">Сводка диспетчерской недоступна.</p>)}
+      <p>Точка забора · {model.deliveryPoint?.pickup?.address || "Точка бизнеса"}</p>
+      {courier && <>
+        <p>Доставка · {cfg.mode === "included" ? "Включена в цену" : formatKZT(Number(cfg.price) || 0)}</p>
+        {cfg.mode !== "included" && Number(cfg.free) > 0 && <p>Бесплатно от {formatKZT(Number(cfg.free))}</p>}
+        {Number(cfg.minimum) > 0 && <p>Минимальная сумма · {formatKZT(Number(cfg.minimum))}</p>}
+        <Link className="tb-link" href={(accessToken ? "/design-system/delivery-test?" : "/delivery?") + new URLSearchParams({ app: id })}>Открыть диспетчерскую</Link>
+      </>}
     </>}
-    <PrimaryButton onClick={() => edit(true)}>{state?.connected ? "Настройки доставки" : "Подключить доставку"}</PrimaryButton>
+    <PrimaryButton onClick={() => edit("own")}>{connected ? "Настройки доставки" : "Подключить доставку"}</PrimaryButton>
+    <MenuRow icon={<Truck />} title="Яндекс Доставка" onClick={() => edit("yandex")} />
   </Card>;
 }

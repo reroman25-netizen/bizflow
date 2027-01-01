@@ -347,7 +347,7 @@ export async function POST(req: NextRequest) {
     if (action === "save_dispatch_preferences") {
       const mode = body.courier_dispatch_mode;
       const payout = body.courier_default_payout;
-      if (!["manual", "auto"].includes(mode) || (payout !== undefined && !validPayout(payout))) {
+      if (mode !== "manual" || (payout !== undefined && !validPayout(payout))) {
         return NextResponse.json({ error: "Проверьте режим и сумму выплаты" }, { status: 400 });
       }
       const { error } = await admin.from("businesses")
@@ -361,8 +361,7 @@ export async function POST(req: NextRequest) {
       const pickupEntrance = String(body?.delivery_pickup_entrance || "").trim();
       const pickupPhone = String(body?.delivery_pickup_phone || "").trim();
       const pickupComment = String(body?.delivery_pickup_comment || "").trim();
-      const dispatchMode =
-        body?.courier_dispatch_mode === "auto" ? "auto" : "manual";
+      const dispatchMode = "manual";
       const defaultPayout = Math.max(
         0,
         Math.round(Number(body?.courier_default_payout ?? 800))

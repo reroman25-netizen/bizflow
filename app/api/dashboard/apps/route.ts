@@ -103,19 +103,18 @@ function validSettings(section: unknown, raw: unknown) {
   }
   if (section === "delivery") {
     const modes = ["pickup", "courier", "yandex"],
-      costs = ["price", "free", "minimum"];
+      costs = ["price", "free", "minimum"],
+      overrides = ["courierPrice", "courierFree", "courierMinimum"];
     return (
-      allowed([...modes, ...costs, "mode", "address", "pickupPoint"]) &&
+      allowed([...modes, ...costs, ...overrides, "mode", "address", "pickupPoint"]) &&
       flags(modes) &&
       (v.mode === undefined || v.mode === "fixed" || v.mode === "included") &&
       (v.address === undefined || plain(v.address, 180)) &&
       (v.pickupPoint === undefined || (typeof v.pickupPoint === "string" && uuid.test(v.pickupPoint))) &&
-      costs.every(
+      [...costs, ...overrides].every(
         (k) =>
-          v[k] === undefined ||
-          (Number.isSafeInteger(v[k]) &&
-            Number(v[k]) >= 0 &&
-            Number(v[k]) <= 2147483647),
+          v[k] === undefined || (v[k] === null && overrides.includes(k)) ||
+          (Number.isSafeInteger(v[k]) && Number(v[k]) >= 0 && Number(v[k]) <= 2147483647),
       )
     );
   }
@@ -221,6 +220,8 @@ async function handle(req: Request) {
     const fields = ["action", ...(single ? ["id"] : [])];
     const includeLogos = action === "list" && input.logos === "1";
     if (includeLogos) fields.push("logos");
+    const includeDeliveryPoint = action === "management" && input.deliveryPoint === "1";
+    if (includeDeliveryPoint) fields.push("deliveryPoint");
     const business = req.headers.get("x-tiyin-business");
     if (!business || !uuid.test(business)) return error(400);
     const args: Record<string, unknown> = { business };
@@ -243,9 +244,10 @@ async function handle(req: Request) {
           if (input.section !== "delivery" || process.env.TIYIN_DELIVERY_WORKSPACE !== "1") return error(400);
           const point = input.pickupDetails;
           if (!point || typeof point !== "object" || Array.isArray(point) ||
-            Object.keys(point).some(k => !["city","address","lat","lng","phone","comment"].includes(k)) ||
+            Object.keys(point).some(k => !["city","address","lat","lng","phone","comment","entrance"].includes(k)) ||
             typeof point.city !== "string" || typeof point.address !== "string" ||
             typeof point.phone !== "string" || typeof point.comment !== "string" ||
+            (point.entrance !== undefined && typeof point.entrance !== "string") ||
             (point.lat !== null && !Number.isFinite(point.lat)) ||
             (point.lng !== null && !Number.isFinite(point.lng))) return error(400);
           args.pickupDetails = point;
@@ -495,6 +497,12 @@ async function handle(req: Request) {
     }
     const { data, error: dbError } = await call(action);
     if (dbError) return failure(dbError.code);
+    if (includeDeliveryPoint && process.env.TIYIN_DELIVERY_WORKSPACE === "1") {
+      if (data?.business !== business || data?.id !== id) return error(404);
+      const point = await admin.rpc("delivery_effective_config", { p_business: business, p_app: id });
+      if (point.error || !point.data) return error(503);
+      return reply({ ...data, deliveryPoint: point.data });
+    }
     // Historical references may have disappeared. Rendering resolves them only
     // against the current catalog and manifest, never via raw strings.
     for (const doc of [data?.draft, data?.live, data?.document]) {

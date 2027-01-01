@@ -228,6 +228,7 @@ test("PWA checkout preserves the selected variant and requotes changed delivery 
   let pickup = { id: randomUUID(), address: "Первая точка" };
   let pointReads = 0;
   let yandexOnly = false;
+  let separateRates = false;
   let pending,
     writes = 0;
   const scopedCart = {
@@ -270,7 +271,8 @@ test("PWA checkout preserves the selected variant and requotes changed delivery 
               {
                 m: {
                   payments: { cash: true },
-                  delivery: yandexOnly ? { yandex: true } : { pickup: true },
+                  delivery: separateRates ? { courier: true, yandex: true, price: 900, courierPrice: 0 } :
+                    yandexOnly ? { yandex: true } : { pickup: true },
                   bonuses: {},
                   caps: { pickup: "ready", cash: "ready", courier: "ready", yandex: "ready" },
                   defaults: { price: 800 },
@@ -378,6 +380,19 @@ test("PWA checkout preserves the selected variant and requotes changed delivery 
     assert.deepEqual(withPoints, before);
     assert.deepEqual(withPoints.methods, ["yandex"]);
     assert.equal(pointReads, beforeReads);
+    separateRates = true;
+    const ownId = randomUUID();
+    const mixed = await call({ id: ownId, action: "quote", lines }, true);
+    assert.deepEqual(mixed.methods, ["courier", "yandex"]);
+    assert.equal(mixed.fee, 900);
+    assert.equal(mixed.courier.fee, 0);
+    const ownOrder = await call({ ...body, id: ownId, receive: "courier", address: "Абая, 1", stamp: mixed.stamp }, true);
+    assert.equal(ownOrder.receipt.total_price, 13900);
+    const yandexId = randomUUID();
+    const otherQuote = await call({ id: yandexId, action: "quote", lines }, true);
+    const yandexOrder = await call({ ...body, id: yandexId, receive: "yandex", address: "Абая, 1", stamp: otherQuote.stamp }, true);
+    assert.equal(yandexOrder.receipt.total_price, 14800);
+
   } finally {
     if (savedFlag === undefined) delete process.env.TIYIN_APPS_YANDEX;
     else process.env.TIYIN_APPS_YANDEX = savedFlag;

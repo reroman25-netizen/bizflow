@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import {
   Banknote,
-  Bike,
   Check,
   CreditCard,
   Gift,
-  MapPin,
   Truck,
   Image as Picture,
 } from "lucide-react";
@@ -14,8 +12,6 @@ import { getSupabaseClient } from "@/lib/supabaseClient";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { providers } from "./PayOverview";
 import { useMedia } from "./AppStudio";
-import { DeliveryMap } from "@/app/delivery/DeliveryMap";
-import { getCityGeoPreset } from "@/lib/kzGeo";
 import { StorefrontAddress } from "./StorefrontAddress";
 
 export const sections: Record<string, string> = {
@@ -42,8 +38,8 @@ const labels = {
   plan: "Требуется активный PRO",
 };
 type Cap = keyof typeof labels;
-type Fields = Record<string, string | boolean | number>;
-type Settings = {
+type Fields = Record<string, string | boolean | number | null>;
+export type AppSettings = {
   business: string;
   id: string;
   revision: number;
@@ -55,6 +51,9 @@ type Settings = {
   payments: Fields;
   delivery: Fields;
   bonuses: Fields;
+  deliveryPoint?: { pointId: string | null; customerPickup: string; pickup: {
+    city: string; address: string; lat: number | null; lng: number | null; phone: string; entrance: string; comment: string;
+  } };
 };
 const empty: Record<string, Fields> = {
   payments: {
@@ -78,6 +77,7 @@ export type PickupPoint = {
   revision: number;
   city?: string | null;
   comment?: string;
+  entrance?: string;
 };
 
 export function usePickupPoints(business: string, accessToken: string | undefined, active: boolean, version = 0) {
@@ -112,53 +112,39 @@ type Props = {
   id: string;
   section: string;
   accessToken?: string;
-  pickupVersion?: number;
-  connectCourier?: boolean;
   done: (name: string, shop: boolean) => void;
   lock: (busy: boolean) => void;
 };
-export function AppManagement({ business, id, section, accessToken, pickupVersion, connectCourier, done, lock }: Props) {
-  const [model, load] = useState<Settings>(),
+export async function appSettingsRequest(business: string, id: string, accessToken?: string,
+  { signal, body, point = false }: { signal?: AbortSignal; body?: object; point?: boolean } = {}) {
+  const token = accessToken || (await getSupabaseClient().auth.getSession()).data.session?.access_token;
+  if (!token) throw Error();
+  const query = new URLSearchParams({ action: "management", id, ...(point ? { deliveryPoint: "1" } : {}) });
+  const res = await fetch("/api/dashboard/apps" + (body ? "" : "?" + query), {
+    signal, cache: "no-store", method: body ? "POST" : "GET",
+    headers: { Authorization: "Bearer " + token, "X-Tiyin-Business": business, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) throw res.status;
+  const state: AppSettings = await res.json();
+  if (state.business !== business || state.id !== id) throw Error();
+  return state;
+}
+
+export function AppManagement({ business, id, section, accessToken, done, lock }: Props) {
+  const [model, load] = useState<AppSettings>(),
     [value, edit] = useState<Fields>({}),
     [tick, reload] = useState(0);
   const [busy, saving] = useState(false),
     [error, warn] = useState(""),
     [conflict, stale] = useState(false);
   const media = useMedia({ business, id }, section === "profile");
-  const { state: pointsState, points, inline } = usePickupPoints(business, accessToken, section === "delivery", pickupVersion);
-  const [pickupDraft, setPickupDraft] = useState<{
-    city: string; address: string; lat: string; lng: string; phone: string; comment: string;
-  }>();
-  async function request(signal?: AbortSignal, body?: object) {
-    const token = accessToken || (await getSupabaseClient().auth.getSession()).data.session?.access_token;
-    if (!token) throw Error();
-    const res = await fetch(
-      "/api/dashboard/apps" +
-        (body ? "" : "?" + new URLSearchParams({ action: "management", id })),
-      {
-        signal,
-        cache: "no-store",
-        method: body ? "POST" : "GET",
-        headers: {
-          Authorization: "Bearer " + token,
-          "X-Tiyin-Business": business,
-          "Content-Type": "application/json",
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      },
-    );
-    if (!res.ok) throw res.status;
-    const state: Settings = await res.json();
-    if (state.business !== business || state.id !== id) throw Error();
-    return state;
-  }
   useEffect(() => {
     const c = new AbortController();
     load(undefined);
-    setPickupDraft(undefined);
     warn("");
     stale(false);
-    request(c.signal)
+    appSettingsRequest(business, id, accessToken, { signal: c.signal })
       .then((r) => {
         if (c.signal.aborted) return;
         edit(
@@ -167,7 +153,6 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
             : {
                 ...empty[section],
                 ...r[section as "payments" | "delivery" | "bonuses"],
-                ...(section === "delivery" && connectCourier && allowed(r.caps.courier) ? { courier: true } : {}),
               },
         );
         load(r);
@@ -176,7 +161,7 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
         if (!c.signal.aborted) warn("Настройки недоступны");
       });
     return () => c.abort();
-  }, [business, id, section, tick, connectCourier]);
+  }, [business, id, section, tick, accessToken]);
   if (!model)
     return error ? (
       <>
@@ -206,20 +191,9 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
           .map(([k, v]) => [k, typeof v === "string" ? v.trim() : v])
           .filter(([, v]) => v !== ""),
       );
-      const result = await request(undefined, {
-        action: "configure",
-        id,
-        section,
-        value: cleaned,
-        expected: revision,
-        ...(section === "delivery" && pickupDraft && (value.pickup || value.courier) ? {
-          pickupDetails: {
-            ...pickupDraft,
-            lat: pickupDraft.lat.trim() ? Number(pickupDraft.lat) : null,
-            lng: pickupDraft.lng.trim() ? Number(pickupDraft.lng) : null,
-          },
-        } : {}),
-      });
+      const result = await appSettingsRequest(business, id, accessToken, { body: {
+        action: "configure", id, section, value: cleaned, expected: revision,
+      } });
       done(result.name, result.shop);
     } catch (e) {
       stale(e === 409 || e === 422);
@@ -360,57 +334,8 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
         )}
         {section === "delivery" && (
           <>
-            <Card>
-              <div>
-                {toggle("pickup", "Самовывоз", MapPin, "Из точки выдачи")}
-                {toggle("courier", "Свой курьер", Bike, "Доставка бизнеса")}
-                {toggle("yandex", "Яндекс Доставка", Truck)}
-              </div>
-            </Card>
-            {pointsState === "ready" && (value.pickup === true || value.courier === true) && (
-              <label className="am-field">
-                Точка для своих курьеров и самовывоза
-                <select className="ta-input" value={String(value.pickupPoint ?? "")}
-                  onChange={event => { put("pickupPoint", event.target.value); setPickupDraft(undefined); }}>
-                  <option value="">Точка по умолчанию</option>
-                  {points.filter(point => point.address).map(point => (
-                    <option key={point.id} value={point.id}>{point.address}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {inline && !!(value.pickup || value.courier) && (
-              pickupDraft ? (
-                <Card>
-                  <div className="am-prices">
-                    {([["city","Город"],["address","Адрес точки забора"],["lat","Широта"],["lng","Долгота"],
-                      ["phone","Контактный телефон"],["comment","Комментарий для курьера"]] as const).map(([key,label]) => (
-                      <label className="am-field" key={key}>{label}
-                        <input className="ta-input" value={pickupDraft[key]}
-                          inputMode={key === "lat" || key === "lng" ? "decimal" : key === "phone" ? "tel" : "text"}
-                          onChange={e => setPickupDraft({ ...pickupDraft, [key]: e.target.value })} />
-                      </label>
-                    ))}
-                  </div>
-                  <DeliveryMap pickupLat={Number(pickupDraft.lat) || getCityGeoPreset(pickupDraft.city).lat}
-                    pickupLng={Number(pickupDraft.lng) || getCityGeoPreset(pickupDraft.city).lng}
-                    cityLabel={pickupDraft.city} couriers={[]} activeDeliveries={[]} interactiveSelect
-                    onSelectCoords={(lat, lng) => setPickupDraft({ ...pickupDraft, lat: String(lat), lng: String(lng) })} />
-                  <button type="button" className="am-reset" onClick={() => setPickupDraft(undefined)}>Отменить правку точки</button>
-                </Card>
-              ) : (
-                <button type="button" className="am-reset" onClick={() => {
-                  const point = points.find(p => p.id === value.pickupPoint) ?? points.find(p => p.is_default);
-                  setPickupDraft({ city: point?.city || String(defaults.city || ""),
-                    address: point?.address ?? "", lat: String(point?.lat ?? ""), lng: String(point?.lng ?? ""),
-                    phone: point?.phone ?? "", comment: point?.comment ?? "" });
-                }}>Указать адрес и контакты точки</button>
-              )
-            )}
-            {pointsState === "error" && <p role="alert">Не удалось загрузить точки забора.</p>}
-            {value.pickup === true && !value.pickupPoint && (pointsState === "disabled" || value.address) &&
-              field("address", "Адрес самовывоза", 180, false, "pickup")}
-            {(value.courier === true || value.yandex === true) && (
+            <Card>{toggle("yandex", "Яндекс Доставка", Truck)}</Card>
+            {value.yandex === true && (
               <>
                 <h3>Условия доставки</h3>
                 <label className="am-field">
@@ -439,7 +364,6 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
             )}
             <p className="tb-muted">
               Пустые поля используют данные бизнеса. Ноль снимает порог.
-              Подключения курьеров остаются общими.
             </p>
           </>
         )}

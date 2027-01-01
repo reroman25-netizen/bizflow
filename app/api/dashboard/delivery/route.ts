@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
       if (process.env.TIYIN_DELIVERY_POINTS !== "1") return pointResponse({ error: "Справочник не подключён" }, 404);
       const { data, error } = await admin.from("delivery_pickup_points")
         .select(process.env.TIYIN_DELIVERY_WORKSPACE === "1"
-          ? "id,address,lat,lng,phone,is_default,revision,city,comment"
+          ? "id,address,lat,lng,phone,is_default,revision,city,comment,entrance"
           : "id,address,lat,lng,phone,is_default,revision")
         .eq("business_id", business.id).order("is_default", { ascending: false }).order("address", { ascending: true });
       if (error) return pointResponse({ error: "Справочник недоступен" }, 503);

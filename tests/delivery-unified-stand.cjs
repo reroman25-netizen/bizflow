@@ -63,8 +63,10 @@ test("isolated delivery stand: app filters, ownership, concurrent assignment and
     await q("insert into tiyin_outbox(id,business_id,order_id,kind,state,claim_token,lease_until) values($1,$2,$3,'assign_courier','running',$4,now()+interval '1 hour')",
       [work,business,order,lease]);
     const winner = both[0].data.delivery;
-    const [outbox] = await q("select save_outbox_courier_assignment($1,$2,$3,$4,'{}') id",[business,work,lease,winner]);
-    assert.equal(outbox.id,winner.id);
+    const [outbox] = await q("select state,last_result from tiyin_outbox where id=$1",[work]);
+    assert.deepEqual(outbox,{state:"failed",last_result:"manual_assignment_required"});
+    await assert.rejects(q("select save_outbox_courier_assignment($1,$2,$3,$4,'{}') id",
+      [business,work,lease,winner]), /Assignment lease lost/);
     const assigned = (await hub("?app="+oil)).data;
     assert.equal(assigned.pendingOrders.length,0);
     assert.equal(assigned.deliveries.find(d=>d.order_id===order).pickup_address,"Алматы, Абая, 44");
@@ -72,8 +74,9 @@ test("isolated delivery stand: app filters, ownership, concurrent assignment and
     await q("BEGIN");
     try {
       await q("SET LOCAL ROLE service_role");
+      const [management] = await q("select tiyin_apps_management($1,'management',$2,$3) cfg",[actor,oil,{business}]);
       const [configured] = await q("select tiyin_apps_management($1,'configure',$2,$3) cfg",[actor,oil,{
-        business, section:"delivery",expected:0,value:{pickup:true,courier:true,yandex:false,price:1234},
+        business, section:"delivery",expected:management.cfg.revision,value:{pickup:true,courier:true,yandex:false,price:1234},
         pickupDetails:{city:"Алматы",address:"Новая точка теста",phone:"+77001230000",lat:43.3,lng:76.9,comment:"Тест"},
       }]);
       assert.equal(configured.cfg.delivery.price,1234);

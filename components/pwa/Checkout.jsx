@@ -204,7 +204,8 @@ export function Checkout({ app, cart, clear, back, apiBase }) {
   useEffect(() => {
     run();
   }, []);
-  const fee = receive === "pickup" ? 0 : quote?.fee || 0;
+  const rate = receive === "courier" && quote?.courier ? quote.courier : quote;
+  const fee = receive === "pickup" ? 0 : rate?.fee || 0;
   const total = (quote?.total || 0) + fee;
   const spend = use
     ? Math.min(
@@ -350,8 +351,8 @@ export function Checkout({ app, cart, clear, back, apiBase }) {
           <strong>Итого · {formatKZT(total - spend)}</strong>
           {!pay || !receive ? (
             <p>Способы оплаты или получения отключены</p>
-          ) : receive !== "pickup" && quote.min ? (
-            <p>Минимум для доставки · {formatKZT(quote.min)}</p>
+          ) : receive !== "pickup" && rate.min ? (
+            <p>Минимум для доставки · {formatKZT(rate.min)}</p>
           ) : (
             <Button className="pc-main" loading={busy}>
               Подтвердить заказ
