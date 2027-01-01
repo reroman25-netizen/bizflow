@@ -36,6 +36,7 @@ import {
 } from "@/lib/subscriptionPlans";
 
 interface TiyinAiCenterProps {
+  initialConversation?: string;
   accessToken: string;
   business: Business;
   orders: Order[];
@@ -65,7 +66,7 @@ const REQ_STATUS_LABEL: Record<string, { label: string; className: string }> = {
   rejected: { label: "Отклонена", className: "bg-slate-100 text-slate-500" },
 };
 
-export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinAiCenterProps) {
+export function TiyinAiCenter({ accessToken, business, orders, preview, initialConversation }: TiyinAiCenterProps) {
   const [subTab, setSubTab] = useState<SubTab>("dialogs");
   const [loading, setLoading] = useState(!preview);
   const [refreshing, setRefreshing] = useState(false);
@@ -89,7 +90,7 @@ export function TiyinAiCenter({ accessToken, business, orders, preview }: TiyinA
     client_name: "Клиент 1", client_phone: "", summary: "Уточнение по товару", tag: "consultation", ai_paused: false,
     last_message_at: orders[0]?.created_at ?? "", created_at: orders[0]?.created_at ?? "",
   }] : []);
-  const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
+  const [selectedConvId, setSelectedConvId] = useState<string | null>(initialConversation ?? null);
   const [mobileChatOpen, setMobileChatOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([]);
   const [loadingMessages, setLoadingMessages] = useState(false);

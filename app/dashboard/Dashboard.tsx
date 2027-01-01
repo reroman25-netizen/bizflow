@@ -6,6 +6,7 @@ import { TelegramInsets } from "@/app/business/os/TelegramInsets";
 import { BusinessTurnover, MyApps } from "@/app/business/os/BusinessSummary";
 import { useMonthlyTurnover } from "./useMonthlyTurnover";
 import { Finance } from "./Finance";
+import { Inbox as InboxFeed } from "./Inbox";
 import { confirmed } from "./finance";
 import { CatalogV2 } from "./CatalogV2";
 import { PayOverview, type PaymentPanel } from "./PayOverview";
@@ -261,6 +262,9 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
+  const [inboxSettings, setInboxSettings] = useState(false);
+  const [inboxRequestOrder, setInboxRequestOrder] = useState<string>();
+  const [inboxAi, setInboxAi] = useState<string>();
   const [ordersSubTab, setOrdersSubTab] = useState<"orders" | "clients">("orders");
   const [previewReceiptOrder, setPreviewReceiptOrder] = useState<Order | null>(null);
 
@@ -959,8 +963,8 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
         }
       }
 
+      setOrders(latestList);
       if (alertToShow) {
-        setOrders(latestList);
         setLiveAlertBanner({
           badge: alertToShow.badge,
           title: alertToShow.title,
@@ -1012,6 +1016,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   }, [accessToken, activeTab]);
 
   const openSettings = (sec: SettingsSection) => {
+    setInboxAi(undefined);
     remember();
     if (sec === "share") {
       setActiveTab("catalog");
@@ -1497,16 +1502,18 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       const action = { new: "", in_progress: "accept", cancelled: "cancel", done: "done" }[status];
       if (action && await preview.isolatedOrder(orderId, action)) {
         setOrders(rows => rows.map(o => o.id === orderId ? { ...o, status } : o));
-      } else showNotice("Переход недоступен. Проверьте оплату и статус заказа.");
-      return;
+        return true;
+      }
+      showNotice("Переход недоступен. Проверьте оплату и статус заказа.");
+      return false;
     }
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
+    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return false; }
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("orders")
       .update({ status })
-      .eq("id", orderId);
-    if (!error) {
+      .eq("id", orderId).eq("business_id", business?.id ?? "").select("id").maybeSingle();
+    if (!error && data) {
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, status } : o)));
       if (status === "cancelled" && accessToken) {
         fetch("/api/dashboard/cashback", {
@@ -1522,7 +1529,9 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
           })
           .catch(() => {});
       }
+      return true;
     }
+    return false;
   };
 
   const updateOrderPaymentStatus = async (
@@ -1532,16 +1541,18 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     if (preview?.isolatedOrder) {
       if (paymentStatus === "paid" && await preview.isolatedOrder(orderId, "paid")) {
         setOrders(rows => rows.map(o => o.id === orderId ? { ...o, payment_status: paymentStatus } : o));
-      } else showNotice("Проверьте состояние тестового заказа.");
-      return;
+        return true;
+      }
+      showNotice("Проверьте состояние тестового заказа.");
+      return false;
     }
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
+    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return false; }
     const supabase = getSupabaseClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("orders")
       .update({ payment_status: paymentStatus })
-      .eq("id", orderId);
-    if (!error) {
+      .eq("id", orderId).eq("business_id", business?.id ?? "").select("id").maybeSingle();
+    if (!error && data) {
       setOrders((prev) =>
         prev.map((o) =>
           o.id === orderId ? { ...o, payment_status: paymentStatus } : o
@@ -1575,7 +1586,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
               ? `Оплата подтверждена! Клиенту начислено +${formatKZT(granted)} кэшбэка`
               : "Оплата по заказу подтверждена!"
           );
-          return;
+          return true;
         } catch {
           // fallback notice below
         }
@@ -1586,7 +1597,9 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
           ? "Оплата по заказу подтверждена!"
           : "Статус оплаты обновлён."
       );
+      return true;
     }
+    return false;
   };
 
   const handleSaveCashbackSettings = async (e: React.FormEvent) => {
@@ -2068,7 +2081,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   };
 
   const handleDeleteInvoiceByCode = async (orderId: string, invoiceCode: string) => {
-    if (!accessToken) return;
+    if (!accessToken) return false;
     try {
       const res = await fetch(
         `/api/dashboard/invoices?code=${encodeURIComponent(invoiceCode)}`,
@@ -2080,10 +2093,12 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       if (res.ok) {
         setOrders((prev) => prev.filter((o) => o.id !== orderId));
         showNotice(`Счёт ${invoiceCode} удалён`);
+        return true;
       }
     } catch {
       // ignore
     }
+    return false;
   };
 
   const handleToggleSound = () => {
@@ -2249,6 +2264,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     setTrail([]);
     setActiveTab("orders");
     setOrdersSubTab(subTab);
+    setInboxSettings(false);
     setOrderFocus(focus);
     setOrderSourceFilter("all");
     setShowOrdersArchive(false);
@@ -2283,14 +2299,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     scrollTarget.current=offsets.current.get(tab)??0;
     setActiveTab(tab);
   };
-  const showAlertOrders = (focus: "checks" | "new") => {
-    remember();
-    setOrderFocus(focus);
-    setOrderSourceFilter("all");
-    setShowOrdersArchive(false);
-    setOrdersSubTab("orders");
-    setActiveTab("orders");
-  };
   const handleSelectMainTab = (tab: MainTab) => {
     if(inApps) apps.go("os");
     if(tab==="orders" && nested){
@@ -2301,6 +2309,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     }
     setTrail([]);
     switchScreen(tab);
+    setInboxSettings(false);
     setUploadError("");
   };
 
@@ -2538,7 +2547,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
           <div
             onClick={() => {
               openOrders();
-              setOrdersSubTab("orders");
+              setInboxRequestOrder(liveAlertBanner.orderId);
               setLiveAlertBanner(null);
             }}
             role="button"
@@ -2546,7 +2555,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 openOrders();
-                setOrdersSubTab("orders");
+                  setInboxRequestOrder(liveAlertBanner.orderId);
                 setLiveAlertBanner(null);
               }
             }}
@@ -2595,7 +2604,8 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
 
       {/* MAIN CONTENT AREA */}
       <main className={"tb-content flex-1 w-full max-w-[960px] mx-auto " +
-        (activeTab === "home" ? "os-dashboard-main" : "px-4 pt-4 pb-28 md:py-8 md:px-8" + (inApps ? " os-apps-main" : ""))}>
+        (activeTab === "home" ? "os-dashboard-main" : ((activeTab === "orders" && ordersSubTab === "orders" || activeTab === "alerts") && !inboxSettings
+          ? "px-3 pt-2 pb-28 md:py-6 md:px-8" : "px-4 pt-4 pb-28 md:py-8 md:px-8") + (inApps ? " os-apps-main" : ""))}>
 
         {preview && activeTab !== "home" && <p className="tb-preview-label">Предпросмотр · демонстрационные данные <a className="underline" href="/design-system/business-preview?state=create">Первый запуск</a></p>}
         {saveNotice && (
@@ -2681,19 +2691,19 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
               setOrdersSubTab("orders");setOrderSourceFilter("invoice");setOrderFocus(null);setShowOrdersArchive(false);setActiveTab("orders");
             } else {setActiveTab("settings");setSettingsSection("payments");setPaymentPanel(target);}
           }}/>
-        {["orders","connect","alerts"].includes(activeTab)&&<div className="ui-segments inbox-tabs" role="group" aria-label="Входящие">
-          {(["orders","connect","alerts"] as const).map((id,i)=><button key={id} aria-pressed={activeTab===id} onClick={()=>switchScreen(id)}>{["Заказы","Сообщения","Уведомления"][i]}</button>)}
-        </div>}
-        {activeTab==="alerts"&&<div className="tb-stack">
-          <h1>Уведомления</h1>
-          <div className="tb-card tb-menu">
-            {dataErrors.orders?<p role="alert">Не удалось загрузить события</p>:<>
-              <MenuRow icon={<ShoppingBag/>} title="Новые заказы" count={newOrdersCount} onClick={()=>showAlertOrders("new")}/>
-              <MenuRow icon={<Receipt/>} title="Чеки на проверку" count={checksCount} onClick={()=>showAlertOrders("checks")}/>
-            </>}
-            <MenuRow icon={<Bell/>} title="Настройки уведомлений" onClick={()=>openSettings("account")}/>
-          </div>
-        </div>}
+        {(activeTab === "orders" && ordersSubTab === "orders" || activeTab === "alerts") && !inboxSettings &&
+          <InboxFeed key={business.id} businessId={business.id} token={accessToken} orders={orders} products={products}
+            deliveries={deliveriesByOrder} origin={origin} error={dataErrors.orders}
+            filter={orderFocus} source={orderSourceFilter} initial={activeTab === "alerts" ? "events" : "all"}
+            resetFilter={() => { setOrderFocus(null); setOrderSourceFilter("all"); }}
+            openSettings={() => { setInboxSettings(true); window.scrollTo(0, 0); }}
+            openConnect={() => { remember(); switchScreen("connect"); }}
+            openAi={id => { openSettings("ai"); setInboxAi(id); }} preview={Boolean(preview)}
+            requestOrder={inboxRequestOrder} clearRequest={() => setInboxRequestOrder(undefined)}
+            actions={{
+              status: updateOrderStatus, pay: id => updateOrderPaymentStatus(id, "paid"), removeInvoice: handleDeleteInvoiceByCode,
+              delivery: (id, delivery) => setDeliveriesByOrder(previous => ({ ...previous, [id]: delivery })),
+            }} />}
         {activeTab === "home" && <EcosystemHome open={openHomeService}
           work={<>
             <BusinessTurnover {...turnover} open={() => handleSelectMainTab("finance")} />
@@ -2702,7 +2712,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
           </>} />}
 
         {/* TAB 2: ORDERS + CLIENTS + TELEGRAM RECIPIENTS */}
-        {(activeTab === "orders" || (appOrders && !apps.feed.failed && !apps.feed.loading)) && (
+        {((activeTab === "orders" && ordersSubTab === "clients") || (appOrders && !apps.feed.failed && !apps.feed.loading)) && (
           <div className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -2716,42 +2726,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
                 </p>
               </div>
 
-              {!appOrders && <>
-              <div className="ui-segments relative grid grid-cols-2 self-stretch">
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[9px] bg-white shadow-sm transition-transform duration-300 ease-spring"
-                  style={{
-                    transform:
-                      ordersSubTab === "orders" ? "translateX(0%)" : "translateX(100%)",
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => setOrdersSubTab("orders")}
-                  className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
-                    ordersSubTab === "orders"
-                      ? "text-tiyin-ink"
-                      : "text-tiyin-muted hover:text-tiyin-ink"
-                  }`}
-                >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Заказы ({orders.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrdersSubTab("clients")}
-                  className={`relative z-10 px-3.5 py-1.5 rounded-[9px] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
-                    ordersSubTab === "clients"
-                      ? "text-tiyin-ink"
-                      : "text-tiyin-muted hover:text-tiyin-ink"
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5" />
-                  <span>Клиенты ({clients.length})</span>
-                </button>
-              </div>
-              </>}
             </div>
 
             {appOrders && <input type="search" className="ta-input" aria-label="Поиск заказов" placeholder="Номер, имя или телефон" value={apps.query} onChange={e=>{apps.search(e.target.value);apps.setArchive(false)}}/>}
@@ -3071,7 +3045,91 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
                   </div>
                 )}
 
-                {appOrders ? <p className="tb-muted">Уведомления бизнеса настраиваются во «Входящих».</p> : <>
+                <p className="tb-muted">Уведомления бизнеса настраиваются во «Входящих».</p>
+              </>
+              );
+            })() : (
+              /* SUB-TAB: CLIENTS DATABASE + BONUS BALANCES */
+              <div className="tb-stack">
+                {dataErrors.clients ? <p role="alert">Не удалось загрузить клиентов.</p> : <>
+                <Summary kind="crm" title={`Клиентов · ${clients.length}`}>
+                  С повторными заказами · {clients.filter(c=>c.orders_count>1).length}
+                </Summary>
+              <div className="tb-table-panel crm-list">
+                <table className="tb-table w-full text-left text-sm">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="px-5 py-3">Клиент</th>
+                      <th className="px-5 py-3">Телефон</th>
+                      <th className="px-5 py-3">Заказов / Выручка</th>
+                      <th className="px-5 py-3">Бонусы (1 б. = 1 ₸)</th>
+                      <th className="px-5 py-3 text-right">Управление</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {clients.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-5 py-8 text-center text-slate-500">
+                          База клиентов пока пуста.
+                        </td>
+                      </tr>
+                    ) : (
+                      clients.map((c) => {
+                        const bonusBal = Number(
+                          (c as unknown as { bonus_balance?: number }).bonus_balance || 0
+                        );
+                        return (
+                          <tr key={c.id}>
+                            <td className="px-5 py-3.5">
+                              <div className="font-medium text-neutral-950">{c.name}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {formatDate(c.last_order_at)}
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5 text-slate-600">{c.phone}</td>
+                            <td className="px-5 py-3.5">
+                              <div className="font-semibold text-neutral-950">
+                                {formatKZT(c.total_spent)}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                Заказов: {c.orders_count}
+                              </div>
+                            </td>
+                            <td className="px-5 py-3.5">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold">
+                                <Gift className="w-3.5 h-3.5" />
+                                {formatKZT(bonusBal)}
+                              </span>
+                            </td>
+                            <td className="px-5 py-3.5 text-right">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openClientBonusModal(
+                                    c as ClientRecord & { bonus_balance?: number }
+                                  )
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-neutral-900 transition"
+                              >
+                                <Gift className="w-3.5 h-3.5 text-[#0071E3]" />
+                                <span>История и ± бонусы</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+                </>}
+              </div>
+            )}
+          </div>
+        )}
+
+        {(activeTab === "orders" || activeTab === "alerts") && inboxSettings && <div className="tb-stack">
+          <button type="button" className="tb-link" onClick={() => setInboxSettings(false)}>Назад во «Входящие»</button>
                 {/* PWA WEB PUSH & LIVE SOUND NOTIFICATIONS CARD */}
                 <div className="tb-panel space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
@@ -3372,88 +3430,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
                     </div>
                   </div>
                 </div>
-                </>}
-              </>
-              );
-            })() : (
-              /* SUB-TAB: CLIENTS DATABASE + BONUS BALANCES */
-              <div className="tb-stack">
-                {dataErrors.clients ? <p role="alert">Не удалось загрузить клиентов.</p> : <>
-                <Summary kind="crm" title={`Клиентов · ${clients.length}`}>
-                  С повторными заказами · {clients.filter(c=>c.orders_count>1).length}
-                </Summary>
-              <div className="tb-table-panel crm-list">
-                <table className="tb-table w-full text-left text-sm">
-                  <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
-                    <tr>
-                      <th className="px-5 py-3">Клиент</th>
-                      <th className="px-5 py-3">Телефон</th>
-                      <th className="px-5 py-3">Заказов / Выручка</th>
-                      <th className="px-5 py-3">Бонусы (1 б. = 1 ₸)</th>
-                      <th className="px-5 py-3 text-right">Управление</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {clients.length === 0 ? (
-                      <tr>
-                        <td colSpan={5} className="px-5 py-8 text-center text-slate-500">
-                          База клиентов пока пуста.
-                        </td>
-                      </tr>
-                    ) : (
-                      clients.map((c) => {
-                        const bonusBal = Number(
-                          (c as unknown as { bonus_balance?: number }).bonus_balance || 0
-                        );
-                        return (
-                          <tr key={c.id}>
-                            <td className="px-5 py-3.5">
-                              <div className="font-medium text-neutral-950">{c.name}</div>
-                              <div className="text-[11px] text-slate-400">
-                                {formatDate(c.last_order_at)}
-                              </div>
-                            </td>
-                            <td className="px-5 py-3.5 text-slate-600">{c.phone}</td>
-                            <td className="px-5 py-3.5">
-                              <div className="font-semibold text-neutral-950">
-                                {formatKZT(c.total_spent)}
-                              </div>
-                              <div className="text-[11px] text-slate-500">
-                                Заказов: {c.orders_count}
-                              </div>
-                            </td>
-                            <td className="px-5 py-3.5">
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/80 text-xs font-bold">
-                                <Gift className="w-3.5 h-3.5" />
-                                {formatKZT(bonusBal)}
-                              </span>
-                            </td>
-                            <td className="px-5 py-3.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openClientBonusModal(
-                                    c as ClientRecord & { bonus_balance?: number }
-                                  )
-                                }
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-neutral-900 transition"
-                              >
-                                <Gift className="w-3.5 h-3.5 text-[#0071E3]" />
-                                <span>История и ± бонусы</span>
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-                </>}
-              </div>
-            )}
-          </div>
-        )}
+        </div>}
 
         {activeTab === "connect" && !preview && accessToken && (
           <ConnectWorkspace key={business.id} live={{mode:"business",businessId:business.id,accessToken,onAI:()=>openSettings("ai"),onNotifications:()=>openSettings("account")}} />
@@ -3497,7 +3474,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
               <MenuRow icon={<Settings />} title="Уведомления" onClick={() => openSettings("account")} />
               <p className="tb-muted">WhatsApp Business и Instagram Direct · планируются</p>
             </section>}
-            {settingsSection === "ai" && <TiyinAiCenter accessToken={accessToken} business={business} orders={orders} preview={Boolean(preview)} />}
+            {settingsSection === "ai" && <TiyinAiCenter key={inboxAi || "ai"} initialConversation={inboxAi} accessToken={accessToken} business={business} orders={orders} preview={Boolean(preview)} />}
 
             {settingsSection === "billing" && <>
               <h1 className="tb-title">Тариф</h1>
@@ -3591,6 +3568,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
               <h1 className="tb-title">Уведомления и безопасность</h1>
               <Card><MenuRow icon={<Bell />} title="Получатели и устройства" description="Telegram, push и звук" onClick={() => {
                 openOrders();
+                setInboxSettings(true);
                 requestAnimationFrame(() => requestAnimationFrame(() => document.getElementById("business-order-notifications")?.scrollIntoView()));
               }} /></Card>
                 <Link href="/auth/security?returnTo=/dashboard" className="tb-panel flex items-center justify-between gap-3">

@@ -48,12 +48,12 @@ export interface LiveConnect {
   onNotifications?: () => void;
 }
 
-export default function ConnectWorkspace({ live, embedded = false }: { live?: LiveConnect; embedded?: boolean }) {
+export default function ConnectWorkspace({ live, embedded = false, inboxThread }: { live?: LiveConnect; embedded?: boolean; inboxThread?: string }) {
   const [view, setView] = useState<View>(live?.mode === "buyer" ? "buyer" : live?.mode === "operator" ? "operator" : "dialogs");
-  const [active, setActive] = useState(live ? "" : "aidana");
+  const [active, setActive] = useState(inboxThread || (live ? "" : "aidana"));
   const [threads, setThreads] = useState<typeof initial>(live ? [] : initial);
   const [messages, setMessages] = useState<Record<string,Message[]>>(live ? {} : seeded);
-  const [mobileThread, setMobileThread] = useState(false);
+  const [mobileThread, setMobileThread] = useState(Boolean(inboxThread));
   const [search, setSearch] = useState("");
   const [searchThreads,setSearchThreads] = useState<typeof initial>();
   const [inboxFilter, setInboxFilter] = useState("Все");
@@ -447,7 +447,7 @@ export default function ConnectWorkspace({ live, embedded = false }: { live?: Li
   const isSupport = live?.mode === "operator" || selected.tone === "dark" || key === "support";
   const chat = <section className={styles.chat} aria-label="Переписка">
     <header className={styles.chatHeader}>
-      {view === "dialogs" && <button className={styles.back} type="button" aria-label="К списку диалогов" onClick={() => setMobileThread(false)}><ArrowLeft size={19} /></button>}
+      {view === "dialogs" && !inboxThread && <button className={styles.back} type="button" aria-label="К списку диалогов" onClick={() => setMobileThread(false)}><ArrowLeft size={19} /></button>}
       <span className={styles.avatar} data-tone={isSupport ? "dark" : "blue"}>{view === "buyer" ? "T" : view === "operator" ? "T" : selected.initials}</span>
       <div className="tb-grow"><strong>{view === "buyer" || view === "operator" ? businessName : selected.name}</strong><span className={styles.caption}>{isSupport ? "Официальный канал поддержки" : "Витрина · ручное общение"}</span></div>
       {view === "dialogs" && !isSupport && <button className={styles.icon} aria-label="Действия с диалогом" aria-expanded={menu} onClick={() => setMenu(!menu)}><Ellipsis size={20} /></button>}
@@ -504,6 +504,11 @@ export default function ConnectWorkspace({ live, embedded = false }: { live?: Li
       </div>
     </form>
   </section>;
+
+  if (inboxThread) return <div className={"inbox-thread " + styles.root} data-embedded="true">
+    <div className={styles.inbox} data-mobile-thread="true">{chat}</div>
+    {toast && <p role="status">{toast}</p>}
+  </div>;
 
   return <div className={"tiyin-business " + styles.root} data-embedded={Boolean(live || embedded)}>
     {!live && !embedded && <aside className={styles.sidebar}>
