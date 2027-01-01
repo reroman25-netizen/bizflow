@@ -31,7 +31,7 @@ const shopUrl = "https://tiyin.kz/apps/" + appId;
 const shopHook = "https://tiyin.kz/api/telegram/managed/webhook/" + webhookId;
 const originalFetch = global.fetch;
 const originalRequest = https.request;
-let calls, reads, claim, priorHook, ciphertext, errorMethod, receipt, failSession;
+let calls, reads, claim, priorHook, ciphertext, errorMethod, receipt, failSession, options, titanOwner;
 
 const filename = require.resolve("../lib/supabaseAdmin.ts");
 require.cache[filename] = { id: filename, filename, loaded: true, exports: {
@@ -39,6 +39,9 @@ require.cache[filename] = { id: filename, filename, loaded: true, exports: {
     auth: { getUser: async () => ({ data: { user: failSession ? null : { id: actor } }, error: null }) },
     async rpc(name, params) {
       reads.push([name, params]);
+      if (name.endsWith("_options")) return { data: options };
+      if (name.endsWith("_titan_owner")) return { data: titanOwner };
+      if (name.endsWith("_recover_titan")) return { data: true };
       if (name.endsWith("_record")) ciphertext = params.p_ciphertext;
       if (name.endsWith("_claim")) return { data: claim };
       if (name.endsWith("_finish")) {
@@ -52,7 +55,7 @@ require.cache[filename] = { id: filename, filename, loaded: true, exports: {
     },
   }),
 } };
-const { claimManagedBot, receiveManagedBotEvent, receiveManagedShopUpdate, handleManagedBotEvent } =
+const { claimManagedBot, receiveManagedBotEvent, receiveManagedShopUpdate, handleManagedBotEvent, managedBotConnection } =
   require("../lib/managedTelegram.server.ts");
 const png = sharp({ create: { width: 512, height: 512, channels: 3, background: "#ffffff" } }).png().toBuffer();
 
@@ -72,6 +75,8 @@ beforeEach(() => {
   errorMethod = null;
   receipt = null;
   failSession = false;
+  options = { canRecover: true, bots: [] };
+  titanOwner = actor;
 
   global.fetch = async (url) => {
     assert.equal(url, shopUrl + "/512.png");
@@ -198,4 +203,55 @@ test("refuses to overwrite an existing foreign webhook and permits a safe retry"
   assert.equal(reads.at(-1)[1].p_ciphertext, null);
   errorMethod = null;
   assert.equal((await bind()).status, 200);
+});
+
+function connection(action, signed = initData()) {
+  return managedBotConnection(post({ action, businessId, appId, initData: signed }, { authorization: "Bearer mock" }));
+}
+
+test("connection screen does not disclose pending bots without signed Telegram identity", async () => {
+  options = { canRecover: true, bots: [{ botId: 100, username: "TitanTiyinShopBot", active: false }] };
+  const publicStatus = await (await connection("status", "")).json();
+  assert.deepEqual(publicStatus, { bots: [], canRecover: false, telegramVerified: false });
+  const verified = await (await connection("status")).json();
+  assert.equal(verified.bots[0].username, "TitanTiyinShopBot");
+  assert.equal(verified.telegramVerified, true);
+  assert.equal(reads.at(-1)[1].p_creator, 300);
+  options = null;
+  assert.equal((await connection("recover")).status, 404);
+});
+
+test("Titan recovery verifies owner, ticket, private chat, Telegram selection and the exact bot", async () => {
+  const response = await connection("recover");
+  assert.equal(response.status, 200);
+  const { recoveryUrl } = await response.json();
+  const ticket = new URL(recoveryUrl).searchParams.get("start");
+  assert.ok(ticket.length <= 64);
+  const startRecovery = id => ({ message: { text: "/start " + ticket, from: { id, is_bot: false },
+    chat: { id, type: "private" } } });
+  await handleManagedBotEvent(startRecovery(301), managerToken);
+  assert.equal(calls.filter(([method]) => method === "sendMessage").length, 0);
+  await handleManagedBotEvent(startRecovery(300), managerToken);
+  const id = calls.at(-1)[2].reply_markup.keyboard[0][0].request_users.request_id;
+  const share = (requestId, username = "TitanTiyinShopBot") => ({ message: {
+    from: { id: 300, is_bot: false }, chat: { id: 300, type: "private" },
+    users_shared: { request_id: requestId, users: [{ user_id: 100, username }] },
+  } });
+  assert.equal(await handleManagedBotEvent(share(id ^ 1), managerToken), null);
+  titanOwner = "00000000-0000-4000-8000-000000000099";
+  assert.equal(await handleManagedBotEvent(share(id), managerToken), null);
+  titanOwner = actor;
+  await handleManagedBotEvent(share(id, "OtherBot"), managerToken);
+  assert.ok(!reads.some(([method]) => method.endsWith("_recover_titan")));
+  assert.equal((await handleManagedBotEvent(share(id), managerToken)).status, 200);
+  const recovery = reads.find(([method]) => method.endsWith("_recover_titan"))[1];
+  assert.equal(recovery.p_actor, actor);
+  assert.equal(recovery.p_creator, 300);
+  assert.equal(recovery.p_bot, 100);
+  assert.match(recovery.p_ciphertext, /^enc:v1:/);
+  assert.ok(!recovery.p_ciphertext.includes(childToken));
+  assert.match(calls.at(-1)[2].text, /Бот найден/);
+  assert.equal(await handleManagedBotEvent({
+    message: { ...startRecovery(300).message, text: "/start id_" + "a".repeat(48) },
+  }, managerToken), null);
 });

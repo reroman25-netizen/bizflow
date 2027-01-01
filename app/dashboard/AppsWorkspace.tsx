@@ -7,10 +7,12 @@ import { CatalogV2 } from "./CatalogV2";
 import { Renderer } from "@/components/pwa/Renderer";
 import { AppManagement, sections, pending } from "./AppManagement";
 import { StorefrontTraffic } from "./StorefrontTraffic";
+import { StorefrontTelegram } from "./StorefrontTelegram";
 import { Library, History, PageEditor, useMedia } from "./AppStudio";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { useCallback, useState, useEffect, useRef } from "react";
 import {
+  Bot,
   Home,
   ShoppingBag,
   Smartphone,
@@ -2127,6 +2129,12 @@ export function AppsWorkspace({
                   {m.demo ? "Опубликовать в демо" : "Опубликовать версию"}
                 </PrimaryButton>
               </>
+            )}
+            {!m.demo && !previewHost && !x.legacy && panel === "Информация о приложении" && (
+              <MenuRow title="Telegram-бот" icon={<Bot />} onClick={() => open("Telegram-бот")} />
+            )}
+            {panel === "Telegram-бот" && (
+              <StorefrontTelegram key={x.id} business={context.business} appId={x.id} name={x.name} />
             )}
             {blocksMode && panel === "Информация о приложении" && (
               <MenuRow title="Ссылки, QR и установка" icon={<QrCode />} onClick={() => tool("Ссылки и QR")} />

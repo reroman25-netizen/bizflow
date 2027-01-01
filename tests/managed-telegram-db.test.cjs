@@ -19,8 +19,10 @@ test("managed Telegram migration isolates bot bindings, leases and credentials",
       create table tiyin_apps.designs (business_id uuid, app_id uuid, state text);
     `);
     await db.exec(readFileSync("supabase/managed_telegram_bots.sql", "utf8"));
+    await db.exec(readFileSync("supabase/managed_telegram_connection.sql", "utf8"));
     const ids = Array.from({ length: 7 }, (_, i) => `00000000-0000-4000-8000-00000000000${i + 1}`);
-    const [owner, otherOwner, business, otherBusiness, app, otherApp, lease] = ids;
+    const [owner, otherOwner, business, otherBusiness, , otherApp, lease] = ids;
+    const app = "6b3ec153-31f0-4c67-8a5a-0cf6a2a2a937";
     await db.query("insert into businesses values ($1,$2,true),($3,$4,true)",
       [business, owner, otherBusiness, otherOwner]);
     await db.query("insert into tiyin_apps.apps values ($1,$2,'Titan','{}',false),($3,$4,'Other','{}',false)",
@@ -49,8 +51,23 @@ test("managed Telegram migration isolates bot bindings, leases and credentials",
     assert.equal(hook.appId, app);
     assert.equal(await call("select tiyin_managed_bot_webhook($1)", [lease]), null);
     await assert.rejects(db.query("select * from tiyin_telegram.managed_bots"), /permission denied/);
+    assert.equal(await call("select tiyin_managed_bot_titan_owner()"), owner);
+    assert.equal(await call("select tiyin_managed_bot_options($1,$2,$3,200,300)", [otherOwner, business, app]), null);
+    const options = await call("select tiyin_managed_bot_options($1,$2,$3,200,300)", [owner, business, app]);
+    assert.equal(options.canRecover, true);
+    assert.deepEqual(options.bots, [{ botId: 100, username: "TitanBot", active: true }]);
+    const recover = (actor, id, creator, username) => call(
+      "select tiyin_managed_bot_recover_titan($1,$2,200,$3,$4,'enc:v1:recovered')",
+      [actor, id, creator, username]);
+    assert.equal(await recover(otherOwner, 400, 300, "TitanTiyinShopBot"), false);
+    assert.equal(await recover(owner, 400, 300, "OtherBot"), false);
+    assert.equal(await recover(owner, 400, 300, "TitanTiyinShopBot"), true);
+    assert.equal(await recover(owner, 400, 301, "TitanTiyinShopBot"), false);
+    const otherOptions = await call("select tiyin_managed_bot_options($1,$2,$3,200,300)", [otherOwner, otherBusiness, otherApp]);
+    assert.deepEqual(otherOptions, { canRecover: false, bots: [] });
     await db.exec("reset role; set role authenticated");
     await assert.rejects(call("select tiyin_managed_bot_webhook($1)", [first.webhookId]), /permission denied/);
+    await assert.rejects(call("select tiyin_managed_bot_titan_owner()"), /permission denied/);
     await db.exec("reset role");
     await db.query("update businesses set is_active = false where id = $1", [business]);
     assert.equal(await call("select tiyin_managed_bot_webhook($1)", [first.webhookId]), null);
