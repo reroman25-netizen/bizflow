@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useSections, SectionTabs } from "./SectionLibrary";
 import { CatalogV2 } from "./CatalogV2";
 import { Renderer } from "@/components/pwa/Renderer";
+import { DeliveryAppOverview } from "./DeliveryAppOverview";
 import { AppManagement, sections, pending } from "./AppManagement";
 import { StorefrontTraffic } from "./StorefrontTraffic";
 import { Library, History, PageEditor, useMedia } from "./AppStudio";
@@ -2144,7 +2145,10 @@ export function AppsWorkspace({
             {blocksMode && panel === "Информация о приложении" && (
               <MenuRow title="Ссылки, QR и установка" icon={<QrCode />} onClick={() => tool("Ссылки и QR")} />
             )}
-            {sections[panel] && !m.demo && (
+            {panel === "Доставка" && !m.demo && (
+              <DeliveryAppOverview key={x.id} business={context.business} id={x.id} lock={lockConfig} />
+            )}
+            {sections[panel] && panel !== "Доставка" && !m.demo && (
               <AppManagement
                 key={panel}
                 section={sections[panel]}

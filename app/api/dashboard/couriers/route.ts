@@ -80,26 +80,56 @@ export async function GET(req: NextRequest) {
     }
 
     const { admin, business } = owned;
+    const app = req.nextUrl?.searchParams.get("app") || null;
+    const unified = process.env.TIYIN_DELIVERY_WORKSPACE === "1";
+    if (unified && req.nextUrl?.searchParams.get("resource") === "payroll") {
+      const courier = req.nextUrl.searchParams.get("courier") || null;
+      const period = req.nextUrl.searchParams.get("period") || "all";
+      if ((courier && !courierUuid.test(courier)) || !["today","7d","30d","all"].includes(period)) {
+        return NextResponse.json({ error: "Неверные параметры расчёта" }, { status: 400 });
+      }
+      const day = 86400000;
+      const now = Date.now();
+      const almatyOffset = 5 * 3600000;
+      const since = period === "today" ? Math.floor((now + almatyOffset) / day) * day - almatyOffset
+        : period === "7d" ? now - 7 * day : period === "30d" ? now - 30 * day : null;
+      const { data, error } = await admin.rpc("delivery_own_payroll", {
+        p_business: business.id, p_courier: courier, p_from: since === null ? null : new Date(since).toISOString(),
+      });
+      return error ? NextResponse.json({ error: "Сумма выплат недоступна" }, { status: 500 })
+        : NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
+    }
+    if (app && (!unified || !courierUuid.test(app))) {
+      return NextResponse.json({ error: "Приложение недоступно" }, { status: 404 });
+    }
+    const workspace = unified
+      ? await admin.rpc("delivery_own_workspace", { p_business: business.id, p_app: app })
+      : { data: null, error: null };
+    if (workspace.error?.code === "P0002") {
+      return NextResponse.json({ error: "Приложение недоступно" }, { status: 404 });
+    }
+    if (workspace.error || (unified && !workspace.data)) throw new Error("Справочник доставки недоступен");
+    const scoped = workspace.data;
     const [couriersRes, deliveriesRes, activeOwnRes, deliveryOrdersRes] = await Promise.all([
       admin
         .from("business_couriers")
         .select(courierFields)
         .eq("business_id", business.id)
         .order("created_at", { ascending: true }),
-      admin
+      scoped ? { data: scoped.deliveries, error: null } : admin
         .from("deliveries")
         .select("*")
         .eq("business_id", business.id)
         .order("created_at", { ascending: false })
         .limit(150),
-      admin
+      scoped ? { data: [], error: null } : admin
         .from("deliveries")
         .select("*")
         .eq("business_id", business.id)
         .eq("provider", "own_courier")
         .in("status", reassignableCourierStatuses)
         .order("updated_at", { ascending: false }),
-      admin
+      scoped ? { data: scoped.pending, error: null } : admin
         .from("orders")
         .select(
           "id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at"
@@ -118,7 +148,10 @@ export async function GET(req: NextRequest) {
     ).values());
     const activeCouriers = new Set((couriersRes.data || [])
       .filter(c => c.is_active && c.courier_verified_at).map(c => c.id));
-    const needsReassignment = (activeOwnRes.data || []).filter(
+    const reassignable = scoped
+      ? allDeliveries.filter(d => d.provider === "own_courier" && reassignableCourierStatuses.includes(d.status))
+      : (activeOwnRes.data || []);
+    const needsReassignment = reassignable.filter(
       d => !d.courier_id || !activeCouriers.has(d.courier_id)
     );
     const ownDeliveries = allDeliveries.filter(
@@ -139,14 +172,16 @@ export async function GET(req: NextRequest) {
       new Set(allDeliveries.map((d: { order_id?: string }) => d.order_id).filter(Boolean))
     );
 
-    const { data: relatedOrders, error: relatedError } = orderIds.length
+    const { data: relatedOrders, error: relatedError } = scoped ? { data: scoped.orders, error: null } : orderIds.length
       ? await admin.from("orders")
           .select("id, order_code, client_name, client_phone, delivery_address, comment, total_price, payment_method, payment_status, status, items, created_at")
           .eq("business_id", business.id)
           .in("id", orderIds)
       : { data: [], error: null };
     if (relatedError) throw relatedError;
-    const ordersMap = new Map((relatedOrders || []).map(order => [order.id, order]));
+    const ordersMap = new Map<string, Record<string, unknown>>(
+      (relatedOrders || []).map((order: { id: string }) => [order.id, order]),
+    );
     const reassignments = needsReassignment.flatMap(delivery => {
       const order = ordersMap.get(delivery.order_id);
       return order ? [{
@@ -161,6 +196,8 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
+      businessId: business.id,
+      ...(scoped ? { apps: scoped.apps, overview: scoped.overview } : {}),
       businessName: business.name || "TIYIN OS",
       businessSlug: business.slug,
       hasYandexApi: Boolean(business.delivery_api_enabled),
@@ -236,6 +273,17 @@ export async function POST(req: NextRequest) {
         confirmHandoff: body?.confirmHandoff === true,
       });
       return NextResponse.json({ ok: true, ...res });
+    }
+
+    if (action === "save_dispatch_preferences") {
+      const mode = body.courier_dispatch_mode;
+      const payout = body.courier_default_payout;
+      if (!["manual", "auto"].includes(mode) || !Number.isInteger(payout) || payout < 0 || payout > 2147483647) {
+        return NextResponse.json({ error: "Проверьте режим и сумму выплаты" }, { status: 400 });
+      }
+      const { error } = await admin.from("businesses")
+        .update({ courier_dispatch_mode: mode, courier_default_payout: payout }).eq("id", business.id);
+      return error ? NextResponse.json({ error: "Не удалось сохранить настройки" }, { status: 500 }) : NextResponse.json({ ok: true });
     }
 
     if (action === "save_city_and_pickup") {

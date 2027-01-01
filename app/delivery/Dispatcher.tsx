@@ -1,8 +1,11 @@
 "use client";
+import { DeliveryMap } from "./DeliveryMap";
+import { AppManagement } from "@/app/dashboard/AppManagement";
+import { Card, MenuRow, Metrics, PrimaryButton } from "@/components/business-ui";
 import { Loading } from "@/components/ui/Loading";
 import { Navigation as Dock, useScreenPosition } from "@/components/ui/Navigation";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -13,7 +16,8 @@ import {
   Download,
   ExternalLink,
   Loader2,
-  MapPin,
+  Home,
+  Settings,
   MessageCircle,
   Navigation,
   Package,
@@ -21,11 +25,9 @@ import {
   Plus,
   RefreshCw,
   Save,
-  Search,
   Sparkles,
   Store,
   Trash2,
-  Truck,
   Users,
   Wallet,
   X,
@@ -34,7 +36,7 @@ import { getSupabaseClient } from "@/lib/supabaseClient";
 import { LiveTrackingView } from "@/components/LiveTrackingView";
 import "@/components/business-ui/design-tokens.css";
 import { formatKZT, formatDate } from "@/lib/format";
-import { KZ_CITY_GEO_PRESETS, getCityGeoPreset } from "@/lib/kzGeo";
+import { getCityGeoPreset } from "@/lib/kzGeo";
 
 interface CourierRecord {
   id: string;
@@ -57,7 +59,12 @@ interface CourierRecord {
   created_at: string;
 }
 
-interface PendingOrderItem {
+interface DeliveryPoint { address: string; lat: number | null; lng: number | null }
+interface Attribution { delivery_app?: string | null; delivery_source?: string | null; order_pickup?: DeliveryPoint | null }
+interface DeliveryApp { id: string; name: string; connected: boolean }
+interface Overview { pending: number; active: number; delivered: number; payroll: number }
+
+interface PendingOrderItem extends Attribution {
   id: string;
   order_code: string;
   client_name: string;
@@ -74,7 +81,7 @@ interface PendingOrderItem {
   handoffRequired?: boolean;
 }
 
-interface OwnDeliveryItem {
+interface OwnDeliveryItem extends Attribution {
   id: string;
   order_id: string;
   status: string;
@@ -83,6 +90,8 @@ interface OwnDeliveryItem {
   courier_phone: string;
   courier_payout: number;
   pickup_address: string;
+  pickup_lat?: number | null;
+  pickup_lng?: number | null;
   dropoff_address: string;
   dropoff_lat: number | null;
   dropoff_lng: number | null;
@@ -100,7 +109,7 @@ interface OwnDeliveryItem {
   } | null;
 }
 
-type AppTab = "dispatch" | "couriers" | "payroll";
+type AppTab = "home" | "dispatch" | "couriers" | "manage";
 
 const TRANSPORT_OPTIONS = [
   { id: "car", label: "🚗 Автомобиль" },
@@ -116,173 +125,32 @@ const TRANSPORT_BADGE: Record<string, string> = {
   foot: "🚶 Пеший",
 };
 
-function DispatcherCityMap(props: {
-  pickupLat: number;
-  pickupLng: number;
-  cityLabel: string;
-  couriers: CourierRecord[];
-  activeDeliveries: OwnDeliveryItem[];
-  interactiveSelect?: boolean;
-  onSelectCoords?: (lat: number, lng: number) => void;
-}) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<unknown>(null);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const ensureLeaflet = (): Promise<unknown> => {
-      const win = window as unknown as { L?: unknown };
-      if (win.L) return Promise.resolve(win.L);
-      return new Promise((resolve, reject) => {
-        if (!document.getElementById("leaflet-css")) {
-          const link = document.createElement("link");
-          link.id = "leaflet-css";
-          link.rel = "stylesheet";
-          link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-          document.head.appendChild(link);
-        }
-        const existing = document.getElementById("leaflet-js") as HTMLScriptElement | null;
-        if (existing) {
-          existing.addEventListener("load", () => resolve((window as unknown as { L?: unknown }).L));
-          return;
-        }
-        const script = document.createElement("script");
-        script.id = "leaflet-js";
-        script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-        script.async = true;
-        script.onload = () => resolve((window as unknown as { L?: unknown }).L);
-        script.onerror = () => reject(new Error("Leaflet load error"));
-        document.body.appendChild(script);
-      });
-    };
-
-    let cancelled = false;
-    ensureLeaflet()
-      .then((LAny) => {
-        if (cancelled || !containerRef.current || !LAny) return;
-        const L = LAny as {
-          map: (el: HTMLElement, opts?: Record<string, unknown>) => {
-            setView: (c: [number, number], z: number) => void;
-            fitBounds: (b: [number, number][], opts?: Record<string, unknown>) => void;
-            on: (evt: string, fn: (e: { latlng: { lat: number; lng: number } }) => void) => void;
-            remove: () => void;
-          };
-          tileLayer: (url: string, opts?: Record<string, unknown>) => { addTo: (m: unknown) => void };
-          divIcon: (opts: Record<string, unknown>) => unknown;
-          marker: (c: [number, number], opts?: Record<string, unknown>) => {
-            addTo: (m: unknown) => { bindPopup: (html: string) => void };
-          };
-        };
-
-        if (mapRef.current) {
-          try {
-            (mapRef.current as { remove: () => void }).remove();
-          } catch {
-            // ignore
-          }
-          mapRef.current = null;
-        }
-
-        const map = L.map(containerRef.current, {
-          zoomControl: true,
-          attributionControl: false,
-        });
-        mapRef.current = map;
-
-        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-          maxZoom: 19,
-        }).addTo(map);
-
-        const makePin = (bg: string, label: string) =>
-          L.divIcon({
-            className: "",
-            html: `<div style="background:${bg};color:#fff;font-weight:800;font-size:11px;padding:4px 8px;border-radius:999px;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,0.28);white-space:nowrap;transform:translate(-50%,-50%)">${label}</div>`,
-            iconSize: [0, 0],
-          });
-
-        const bounds: [number, number][] = [];
-        const storePt: [number, number] = [props.pickupLat, props.pickupLng];
-        bounds.push(storePt);
-        L.marker(storePt, { icon: makePin("#08090D", "🏪 Точка А") })
-          .addTo(map)
-          .bindPopup(`Магазин / склад (${props.cityLabel})`);
-
-        if (!props.interactiveSelect) {
-          for (const c of props.couriers) {
-            if (c.is_online && c.last_lat != null && c.last_lng != null) {
-              const pt: [number, number] = [Number(c.last_lat), Number(c.last_lng)];
-              bounds.push(pt);
-              L.marker(pt, { icon: makePin("#0071E3", `🛵 ${c.name}`) })
-                .addTo(map)
-                .bindPopup(`${c.name} · на смене`);
-            }
-          }
-
-          for (const d of props.activeDeliveries) {
-            if (d.dropoff_lat != null && d.dropoff_lng != null) {
-              const pt: [number, number] = [Number(d.dropoff_lat), Number(d.dropoff_lng)];
-              bounds.push(pt);
-              L.marker(pt, {
-                icon: makePin("#34C759", `📍 ${d.order?.order_code || "Клиент"}`),
-              })
-                .addTo(map)
-                .bindPopup(d.dropoff_address);
-            }
-          }
-        }
-
-        if (bounds.length > 1) {
-          map.fitBounds(bounds, { padding: [36, 36], maxZoom: 15 });
-        } else {
-          map.setView(storePt, 14);
-        }
-
-        if (props.interactiveSelect && props.onSelectCoords) {
-          map.on("click", (e) => {
-            props.onSelectCoords?.(
-              Number(e.latlng.lat.toFixed(6)),
-              Number(e.latlng.lng.toFixed(6))
-            );
-          });
-        }
-      })
-      .catch(() => {});
-
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    props.pickupLat,
-    props.pickupLng,
-    props.cityLabel,
-    props.couriers,
-    props.activeDeliveries,
-    props.interactiveSelect,
-    props.onSelectCoords,
-  ]);
-
-  return (
-    <div className="w-full h-52 sm:h-60 rounded-[24px] overflow-hidden border border-[#E5E5EA] bg-[#E9ECEF] shadow-xs">
-      <div ref={containerRef} className="w-full h-full z-0" />
-    </div>
-  );
-}
-
 export interface DispatcherPreviewData {
   couriers: CourierRecord[];
   pendingOrders: PendingOrderItem[];
   deliveries: OwnDeliveryItem[];
 }
 
-export default function Dispatcher({ preview }: { preview?: DispatcherPreviewData }) {
+export default function Dispatcher({ preview, initialApp = "", standToken }: {
+  preview?: DispatcherPreviewData; initialApp?: string; standToken?: string;
+}) {
   const [loading, setLoading] = useState(!preview);
   const [accessToken, setAccessToken] = useState("");
   const [businessSlug, setBusinessSlug] = useState("");
   const [businessName, setBusinessName] = useState(preview ? "Tamyr Studio" : "TIYIN Доставка");
-  const [hasYandexApi, setHasYandexApi] = useState(false);
+  const [businessId, setBusinessId] = useState("");
+  const [apps, setApps] = useState<DeliveryApp[]>([]);
+  const [overview, setOverview] = useState<Overview>();
+  const [scope, setScope] = useState(initialApp);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [editingApp, setEditingApp] = useState("");
+  const [configBusy, setConfigBusy] = useState(false);
+  const [connect, setConnect] = useState(false);
+  const [payrollOpen, setPayrollOpen] = useState(false);
+  const requests = useRef(0);
+  const selectedScope = useRef(initialApp);
 
-  const [activeTab, setActiveTab] = useState<AppTab>("dispatch");
+  const [activeTab, setActiveTab] = useState<AppTab>(initialApp ? "dispatch" : "home");
   useScreenPosition(activeTab);
   const [refreshing, setRefreshing] = useState(false);
   const [toast, setToast] = useState("");
@@ -299,18 +167,17 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
   const [pendingOrders, setPendingOrders] = useState<PendingOrderItem[]>(preview?.pendingOrders ?? []);
 
   const [selectedCity, setSelectedCity] = useState("Алматы");
-  const [pickupAddress, setPickupAddress] = useState("");
   const [pickupLat, setPickupLat] = useState("43.238949");
   const [pickupLng, setPickupLng] = useState("76.889709");
-  const [pickupEntrance, setPickupEntrance] = useState("");
-  const [pickupPhone, setPickupPhone] = useState("");
   const [dispatchMode, setDispatchMode] = useState<"manual" | "auto">("manual");
   const [defaultPayout, setDefaultPayout] = useState("800");
   const [savingSettings, setSavingSettings] = useState(false);
-  const [locating, setLocating] = useState(false);
 
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null);
   const [pickerOrderId, setPickerOrderId] = useState<string | null>(null);
+  const [ranking, setRanking] = useState<{ orderId: string; suggestions: {
+    courier: { id: string }; activeOrdersCount: number; zoneMatched: boolean;
+  }[] }>();
   const [activeTrackCode, setActiveTrackCode] = useState<string | null>(null);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -324,6 +191,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [payrollCourierId, setPayrollCourierId] = useState("all");
+  const [payrollResult, setPayrollResult] = useState<{ total: number; count: number } | null>();
   const [payrollPeriod, setPayrollPeriod] = useState<"today" | "7d" | "30d" | "all">("all");
 
   const showToast = (msg: string) => {
@@ -347,18 +215,22 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
   }, []);
 
   const loadDeliveryHub = useCallback(async (token: string, silent = false) => {
-    if (!token) return;
+    if (!token || selectedScope.current !== scope) return;
     if (!silent) setRefreshing(true);
+    const request = ++requests.current;
     try {
-      const res = await fetch("/api/dashboard/couriers", {
+      const res = await fetch("/api/dashboard/couriers" + (scope ? "?app=" + encodeURIComponent(scope) : ""), {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
       const json = await res.json();
+      if (requests.current !== request) return;
       if (res.ok && json.ok) {
         setBusinessSlug(json.businessSlug || "");
         if (json.businessName) setBusinessName(json.businessName);
-        setHasYandexApi(Boolean(json.hasYandexApi));
+        setBusinessId(json.businessId || "");
+        setApps(Array.isArray(json.apps) ? json.apps : []);
+        setOverview(json.overview);
         setCouriers(Array.isArray(json.couriers) ? json.couriers : []);
         setDeliveries(Array.isArray(json.deliveries) ? json.deliveries : []);
         setPendingOrders(Array.isArray(json.pendingOrders) ? json.pendingOrders : []);
@@ -367,34 +239,37 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
           const cityName = s.city || "Алматы";
           const preset = getCityGeoPreset(cityName);
           setSelectedCity(cityName);
-          setPickupAddress(s.delivery_pickup_address || "");
           setPickupLat(
             s.delivery_pickup_lat != null ? String(s.delivery_pickup_lat) : String(preset.lat)
           );
           setPickupLng(
             s.delivery_pickup_lng != null ? String(s.delivery_pickup_lng) : String(preset.lng)
           );
-          setPickupEntrance(s.delivery_pickup_entrance || "");
-          setPickupPhone(s.delivery_pickup_phone || "");
           setDispatchMode(s.courier_dispatch_mode === "auto" ? "auto" : "manual");
           setDefaultPayout(String(s.courier_default_payout ?? 800));
           setNewPayout(String(s.courier_default_payout ?? 800));
         }
+      } else {
+        setError(json.error || "Диспетчерская недоступна");
+        if (scope) {
+          setDeliveries([]);
+          setPendingOrders([]);
+        }
       }
     } catch {
-      // ignore
+      if (requests.current === request) setError("Не удалось загрузить доставки");
     } finally {
-      setRefreshing(false);
-      setLoading(false);
+      if (requests.current === request) {
+        setRefreshing(false);
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [scope]);
 
   useEffect(() => {
     if (preview) return;
     const init = async () => {
-      const supabase = getSupabaseClient();
-      const { data } = await supabase.auth.getSession();
-      const token = data.session?.access_token || "";
+      const token = standToken || (await getSupabaseClient().auth.getSession()).data.session?.access_token || "";
       if (!token) {
         setLoading(false);
         return;
@@ -403,7 +278,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
       await loadDeliveryHub(token, false);
     };
     init();
-  }, [loadDeliveryHub, preview]);
+  }, [loadDeliveryHub, preview, standToken]);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -414,6 +289,25 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
     }, 12000);
     return () => window.clearInterval(interval);
   }, [accessToken, loadDeliveryHub]);
+
+  const unifiedReady = overview !== undefined;
+  const payrollVersion = overview?.payroll;
+  useEffect(() => {
+    if (!payrollOpen || !accessToken || !unifiedReady) return;
+    const controller = new AbortController();
+    setPayrollResult(undefined);
+    const query = new URLSearchParams({ resource: "payroll", period: payrollPeriod });
+    if (payrollCourierId !== "all") query.set("courier", payrollCourierId);
+    void fetch("/api/dashboard/couriers?" + query, {
+      signal: controller.signal, cache: "no-store",
+      headers: { Authorization: "Bearer " + accessToken },
+    }).then(async res => {
+      if (!res.ok) throw Error();
+      const result = await res.json();
+      if (!controller.signal.aborted) setPayrollResult(result);
+    }).catch(() => { if (!controller.signal.aborted) setPayrollResult(null); });
+    return () => controller.abort();
+  }, [payrollOpen,accessToken,unifiedReady,payrollVersion,payrollPeriod,payrollCourierId]);
 
   const handleInstallPwa = async () => {
     if (deferredPrompt) {
@@ -426,6 +320,26 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
       return;
     }
     setShowIosPwaTip((prev) => !prev);
+  };
+
+  const toggleCourierPicker = async (orderId: string) => {
+    if (pickerOrderId === orderId) { setPickerOrderId(null); return; }
+    setPickerOrderId(orderId);
+    setRanking(undefined);
+    if (!accessToken) return;
+    try {
+      const res = await fetch("/api/dashboard/couriers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ action: "rank_for_order", orderId }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.candidates)) setRanking({ orderId, suggestions: data.candidates });
+      }
+    } catch {
+      // The verified team remains available if distance ranking is unavailable.
+    }
   };
 
   const handleAssignCourier = async (
@@ -477,31 +391,17 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
     }
   };
 
-  const handleSendToYandex = async (orderId: string) => {
-    if (!accessToken) return;
-    setAssigningOrderId(orderId);
+  const advanceTestDelivery = async (id: string, action: "accept" | "pickup" | "deliver") => {
+    if (!standToken) return;
     setError("");
     try {
-      const res = await fetch("/api/delivery/dispatch", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
-        body: JSON.stringify({ orderId }),
+      const res = await fetch("/design-system/delivery-test/courier", {
+        method: "POST", headers: { Authorization: "Bearer " + standToken, "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Не удалось передать заказ в Яндекс Доставку");
-        return;
-      }
-      showToast("Заказ передан в Яндекс Доставку!");
-      await loadDeliveryHub(accessToken, true);
-    } catch {
-      setError("Ошибка сети при вызове Яндекс Доставки");
-    } finally {
-      setAssigningOrderId(null);
-    }
+      if (!res.ok) throw Error();
+      await loadDeliveryHub(standToken, true);
+    } catch { setError("Тестовое действие недоступно"); }
   };
 
   const handleCreateCourier = async (e: React.FormEvent) => {
@@ -603,76 +503,42 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
     }
   };
 
-  const handleSaveCityPoint = async (
-    overrideMode?: "manual" | "auto",
-    forceGeocode = false
-  ) => {
+  const saveDispatchPreferences = async () => {
     if (!accessToken) return;
     setSavingSettings(true);
     setError("");
-    const activeMode = overrideMode || dispatchMode;
     try {
       const res = await fetch("/api/dashboard/couriers", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({
-          action: "save_city_and_pickup",
-          city: selectedCity,
-          delivery_pickup_address: pickupAddress.trim(),
-          delivery_pickup_lat: forceGeocode ? null : Number(pickupLat),
-          delivery_pickup_lng: forceGeocode ? null : Number(pickupLng),
-          delivery_pickup_entrance: pickupEntrance.trim(),
-          delivery_pickup_phone: pickupPhone.trim(),
-          courier_dispatch_mode: activeMode,
-          courier_default_payout: Number(defaultPayout || 800),
-          forceGeocode,
+          action: "save_dispatch_preferences",
+          courier_dispatch_mode: dispatchMode,
+          courier_default_payout: Number(defaultPayout),
         }),
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error || "Не удалось сохранить настройки");
-        return;
-      }
-      if (json.settings) {
-        if (json.settings.delivery_pickup_lat != null) {
-          setPickupLat(String(json.settings.delivery_pickup_lat));
-        }
-        if (json.settings.delivery_pickup_lng != null) {
-          setPickupLng(String(json.settings.delivery_pickup_lng));
-        }
-      }
-      showToast(
-        forceGeocode
-          ? `Адрес найден в г. ${selectedCity}!`
-          : "Настройки TIYIN Доставки сохранены!"
-      );
+      if (!res.ok) throw Error();
+      showToast("Настройки курьеров сохранены");
     } catch {
-      setError("Ошибка сети");
+      setError("Не удалось сохранить настройки курьеров");
     } finally {
       setSavingSettings(false);
     }
   };
 
-  const handleDetectGps = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) return;
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setPickupLat(pos.coords.latitude.toFixed(6));
-        setPickupLng(pos.coords.longitude.toFixed(6));
-        setLocating(false);
-        showToast("Точка А определена по GPS!");
-      },
-      () => {
-        setLocating(false);
-        setError("Не удалось определить GPS. Нажмите прямо на карту.");
-      },
-      { enableHighAccuracy: true, timeout: 8000 }
-    );
-  };
+  const activeDeliveries = useMemo(() => deliveries.filter(d =>
+    ["queued", "request_sent", "courier_found", "picked_up"].includes(d.status)
+  ), [deliveries]);
+  const assigned = activeDeliveries.filter(d => !pendingOrders.some(o => o.reassignDeliveryId === d.id));
+  const displayed = statusFilter === "delivered" ? deliveries.filter(d => d.status === "delivered") : assigned;
+  const pickupPoints = useMemo(() => [
+    ...pendingOrders.flatMap(order => order.order_pickup ? [order.order_pickup] : []),
+    ...activeDeliveries.map(d => ({ lat: d.pickup_lat ?? d.order_pickup?.lat ?? null,
+      lng: d.pickup_lng ?? d.order_pickup?.lng ?? null, address: d.pickup_address })),
+  ], [pendingOrders, activeDeliveries]);
+  const source = (o: Attribution) =>
+    apps.find(a => a.id === o.delivery_app)?.name ||
+    (o.delivery_source === "tiyin_pay" ? "TIYIN PAY" : "Заказ бизнеса");
 
   if (loading) {
     return <Loading label="Загружаем TIYIN Доставку…" />;
@@ -697,10 +563,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
     );
   }
 
-  const activeDeliveries = deliveries.filter((d) =>
-    ["queued", "request_sent", "courier_found", "picked_up"].includes(d.status)
-  );
-  const onlineCouriers = couriers.filter((c) => c.is_online);
+  const onlineCouriers = couriers.filter((c) => c.is_online && c.is_active);
   const originUrl =
     typeof window !== "undefined" ? window.location.origin : "https://tiyin.kz";
 
@@ -708,16 +571,16 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
   const todayPrefix = new Date().toISOString().slice(0, 10);
   const filteredHistory = deliveries.filter((d) => {
     if (payrollCourierId !== "all" && d.courier_id !== payrollCourierId) return false;
-    if (payrollPeriod === "today") return String(d.created_at || "").startsWith(todayPrefix);
-    if (payrollPeriod === "7d") return nowMs - new Date(d.created_at).getTime() <= 7 * 86400 * 1000;
-    if (payrollPeriod === "30d") return nowMs - new Date(d.created_at).getTime() <= 30 * 86400 * 1000;
+    const timestamp = d.delivered_at || d.created_at;
+    if (payrollPeriod === "today") return String(timestamp).startsWith(todayPrefix);
+    if (payrollPeriod === "7d") return nowMs - new Date(timestamp).getTime() <= 7 * 86400 * 1000;
+    if (payrollPeriod === "30d") return nowMs - new Date(timestamp).getTime() <= 30 * 86400 * 1000;
     return true;
   });
   const completedHistory = filteredHistory.filter((d) => d.status === "delivered");
-  const totalPayroll = completedHistory.reduce(
-    (sum, d) => sum + Number(d.courier_payout || 0),
-    0
-  );
+  const totalPayroll = payrollCourierId === "all" && payrollPeriod === "all" && overview
+    ? overview.payroll
+    : completedHistory.reduce((sum, d) => sum + Number(d.courier_payout || 0), 0);
 
   return (
     <div className="tiyin-business min-h-screen pb-24" onSubmitCapture={preview ? event => {
@@ -813,13 +676,49 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
         {/* =============================================================== */}
         {/* TAB 1: DISPATCHER (LIVE MAP + UNASSIGNED + ACTIVE DELIVERIES)   */}
         {/* =============================================================== */}
+        {activeTab === "home" && (
+          <div className="tb-stack">
+            <Metrics items={[
+              { label: "Ожидают назначения", value: overview?.pending ?? pendingOrders.length },
+              { label: "В работе", value: overview?.active ?? activeDeliveries.length },
+              { label: "Доставлено", value: overview?.delivered ?? deliveries.filter(d => d.status === "delivered").length },
+              { label: "Курьеры на смене", value: onlineCouriers.length },
+            ]} />
+            <Card><MenuRow icon={<Wallet />} title="Расчёт зарплаты курьеров"
+              description={formatKZT(overview?.payroll ?? totalPayroll)}
+              onClick={() => { setPayrollOpen(true); setActiveTab("manage"); }} /></Card>
+            <Card><MenuRow icon={<Package />} title="Подключённые приложения и сервисы"
+              description={apps.filter(a => a.connected).map(a => a.name).join(", ") || "Приложения пока не подключены"}
+              onClick={() => { setPayrollOpen(false); setActiveTab("manage"); }} /></Card>
+          </div>
+        )}
+
         {activeTab === "dispatch" && (
           <div className="space-y-4">
-            {preview ? <div className="tb-card"><strong>Карта доставок · Алматы</strong><p className="tb-muted">Рабочая карта использует координаты заказов и курьеров.</p></div> : <DispatcherCityMap
+            <div className="tb-panel flex flex-wrap gap-3">
+              <label className="am-field">Источник заказа
+                <select aria-label="Источник заказа" className="ta-input" value={scope} onChange={e => {
+                  ++requests.current;
+                  selectedScope.current = e.target.value;
+                  setScope(e.target.value); setPickerOrderId(null); setDeliveries([]); setPendingOrders([]); setError("");
+                }}>
+                  <option value="">Все сервисы</option>
+                  {apps.map(app => <option key={app.id} value={app.id}>{app.name}</option>)}
+                </select>
+              </label>
+              <label className="am-field">Статус
+                <select aria-label="Статус" className="ta-input" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                  <option value="all">Все активные</option><option value="pending">Ожидают назначения</option>
+                  <option value="active">В работе</option><option value="delivered">Доставлено</option>
+                </select>
+              </label>
+            </div>
+            {preview ? <div className="tb-card"><strong>Карта доставок · Алматы</strong><p className="tb-muted">Рабочая карта использует координаты заказов и курьеров.</p></div> : <DeliveryMap
               pickupLat={Number(pickupLat) || getCityGeoPreset(selectedCity).lat}
               pickupLng={Number(pickupLng) || getCityGeoPreset(selectedCity).lng}
-              cityLabel={selectedCity}
+              cityLabel={scope ? "" : selectedCity}
               couriers={couriers}
+              pickupPoints={pickupPoints}
               activeDeliveries={activeDeliveries}
             />}
 
@@ -844,7 +743,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               </div>
             </div>
 
-            {/* 1. UNASSIGNED ORDERS WAITING FOR COURIER */}
+            {(statusFilter === "all" || statusFilter === "pending") && (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold text-tiyin-ink">
@@ -871,8 +770,11 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               ) : (
                 pendingOrders.map((ord) => {
                   const busy = assigningOrderId === ord.id;
+                  const ranked = ranking?.orderId === ord.id ? ranking.suggestions : [];
+                  const priority = new Map(ranked.map((entry, index) => [entry.courier.id, index]));
                   const sortedCouriers = couriers.filter(c => c.is_active && c.courier_verified_at).sort(
-                    (a, b) => Number(b.is_online) - Number(a.is_online)
+                    (a, b) => (priority.get(a.id) ?? Infinity) - (priority.get(b.id) ?? Infinity) ||
+                      Number(b.is_online) - Number(a.is_online)
                   );
                   return (
                     <div
@@ -885,6 +787,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                             <span className="font-extrabold text-sm text-tiyin-ink">
                               {ord.order_code}
                             </span>
+                            <span className="tb-muted">{source(ord)}</span>
                             {ord.reassignDeliveryId && <span className="text-xs font-bold text-amber-700">Нужно переназначить</span>}
                             <span
                               className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -898,6 +801,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                           </div>
                           <div className="text-xs text-[#424245] mt-1">
                             📍 <strong>{ord.delivery_address || "Адрес не указан"}</strong>
+                            <div className="tb-muted">Забрать: {ord.order_pickup?.address || "Точка бизнеса"}</div>
                           </div>
                           <div className="text-[11px] text-tiyin-muted mt-0.5">
                             {ord.client_name} • {ord.client_phone} · {formatKZT(ord.total_price)}
@@ -936,9 +840,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
 
                             <button
                               type="button"
-                              onClick={() =>
-                                setPickerOrderId((prev) => (prev === ord.id ? null : ord.id))
-                              }
+                              onClick={() => { void toggleCourierPicker(ord.id); }}
                               className="px-3.5 py-2 rounded-full bg-tiyin-bg hover:bg-[#EBEBF0] text-xs font-bold text-tiyin-ink"
                             >
                               Выбрать курьера ▾
@@ -946,23 +848,13 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                           </>
                         )}
 
-                        {hasYandexApi && !ord.reassignDeliveryId && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleSendToYandex(ord.id)}
-                            className="px-3.5 py-2 rounded-full bg-amber-400 hover:bg-amber-500 text-neutral-950 text-xs font-extrabold inline-flex items-center gap-1"
-                          >
-                            <Truck className="w-3.5 h-3.5" />
-                            <span>В Яндекс</span>
-                          </button>
-                        )}
                       </div>
 
                       {pickerOrderId === ord.id && (
                         <div className="pt-2 border-t border-[#F5F5F7] space-y-1.5">
-                          {sortedCouriers.map((c) => (
-                            <button
+                          {sortedCouriers.map((c) => {
+                            const suggestion = ranked[priority.get(c.id) ?? -1];
+                            return <button
                               key={c.id}
                               type="button"
                               disabled={busy}
@@ -977,11 +869,14 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                                 />
                                 <span>
                                   {c.name} ({TRANSPORT_BADGE[c.transport_type] || "Авто"})
+                                  {suggestion && <span className="tb-muted block">
+                                    {suggestion.activeOrdersCount} / {c.max_concurrent_orders} · {suggestion.zoneMatched ? "В зоне" : "Вне зоны"}
+                                  </span>}
                                 </span>
                               </span>
                               <span className="text-[#248A3D]">Назначить →</span>
-                            </button>
-                          ))}
+                            </button>;
+                          })}
                         </div>
                       )}
                     </div>
@@ -990,13 +885,16 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               )}
             </div>
 
+            )}
+            {(statusFilter === "active" || statusFilter === "delivered") && displayed.length === 0 &&
+              <div className="tb-panel text-sm tb-muted">Заказов с таким статусом пока нет.</div>}
             {/* 2. ACTIVE DELIVERIES IN PROGRESS + LIVE CUSTOMER TRACKING CONTROLS */}
-            {activeDeliveries.length > 0 && (
+            {statusFilter !== "pending" && displayed.length > 0 && (
               <div className="space-y-2.5">
                 <h2 className="text-sm font-extrabold text-tiyin-ink">
-                  Курьеры в пути ({activeDeliveries.length})
+                  {statusFilter === "delivered" ? "Доставлено" : "В работе"} ({displayed.length})
                 </h2>
-                {activeDeliveries.map((d) => {
+                {displayed.map((d) => {
                   const trackCode = d.order_id || d.id;
                   const trackPath = `/track/${encodeURIComponent(trackCode)}?shop=${encodeURIComponent(businessSlug)}`;
                   const fullTrackUrl = `${originUrl}${trackPath}`;
@@ -1015,8 +913,9 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                           <span className="font-extrabold text-sm">
                             {d.order?.order_code || "Заказ"}
                           </span>
+                          <span className="tb-muted">{source(d)}</span>
                           <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
-                            {d.status === "picked_up"
+                            {d.status === "delivered" ? `Доставлен · ${d.courier_name}` : d.status === "picked_up"
                               ? `🟢 Забрал, везёт · ${d.courier_name}`
                               : d.status === "courier_found"
                               ? `🟢 Курьер принял · ${d.courier_name}`
@@ -1035,10 +934,16 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                       </div>
 
                       <div className="text-xs text-[#424245]">
+                        <div>Забрать: {d.pickup_address || "Точка бизнеса"}</div>
                         📍 Куда: <strong>{d.dropoff_address}</strong>
                         {d.distance_km ? ` (~${d.distance_km} км)` : ""}
                       </div>
 
+                      {standToken && d.courier_id && ["request_sent","courier_found","picked_up"].includes(d.status) && (
+                        <button type="button" className="tb-link" onClick={() => {
+                          void advanceTestDelivery(d.id, d.status === "request_sent" ? "accept" : d.status === "courier_found" ? "pickup" : "deliver");
+                        }}>{d.status === "request_sent" ? "Тест · принять" : d.status === "courier_found" ? "Тест · забрать" : "Тест · доставить"}</button>
+                      )}
                       {/* Кнопки живого трекинга и отправки клиенту */}
                       <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#F5F5F7]">
                         <button
@@ -1273,9 +1178,23 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
         {/* =============================================================== */}
         {/* TAB 3: PAYROLL LEDGER & CITY / POINT A / AUTODISPATCH SETTINGS  */}
         {/* =============================================================== */}
-        {activeTab === "payroll" && (
+        {activeTab === "manage" && (
           <div className="space-y-5">
-            <div className="tb-panel space-y-4">
+            <Card>
+              <h2 className="tb-title">Подключённые приложения и сервисы</h2>
+              {apps.filter(app => app.connected).map(app => <MenuRow key={app.id} title={app.name}
+                icon={<Package />} onClick={() => { setConnect(false); setEditingApp(app.id); }} />)}
+              <PrimaryButton disabled={configBusy} onClick={() => { setEditingApp(""); setConnect(!connect); }}>Подключить</PrimaryButton>
+              {connect && (apps.some(app => !app.connected) ? apps.filter(app => !app.connected)
+                .map(app => <MenuRow key={app.id} title={app.name} icon={<Plus />}
+                  onClick={() => { setConnect(false); setEditingApp(app.id); }} />)
+                : <p className="tb-muted">Все доступные приложения уже подключены.</p>)}
+            </Card>
+            {editingApp && <Card><AppManagement key={editingApp} section="delivery" business={businessId}
+              id={editingApp} accessToken={accessToken} connectCourier={apps.find(a => a.id === editingApp)?.connected === false}
+              lock={setConfigBusy} done={() => { setEditingApp(""); void loadDeliveryHub(accessToken, true); }} /></Card>}
+            <Card><MenuRow icon={<Wallet />} title="Расчёт зарплаты" onClick={() => setPayrollOpen(!payrollOpen)} /></Card>
+            {payrollOpen && <div className="tb-panel space-y-4">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="font-extrabold text-base">Расчёт зарплаты курьерам</div>
                 <select
@@ -1318,17 +1237,20 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                 <div className="p-3.5 rounded-2xl bg-tiyin-bg">
                   <div className="text-[11px] text-tiyin-muted">Доставлено заказов</div>
                   <div className="text-xl font-extrabold mt-0.5">
-                    {completedHistory.length}
+                    {unifiedReady ? payrollResult?.count ?? "—" : completedHistory.length}
                   </div>
                 </div>
                 <div className="p-3.5 rounded-2xl bg-[#34C759]/10">
                   <div className="text-[11px] text-[#248A3D]">К выплате курьерам</div>
                   <div className="text-xl font-extrabold text-[#248A3D] mt-0.5">
-                    {formatKZT(totalPayroll)}
+                    {unifiedReady ? (payrollResult ? formatKZT(payrollResult.total) : "—") : formatKZT(totalPayroll)}
                   </div>
                 </div>
               </div>
 
+              {unifiedReady && payrollResult === undefined && <p role="status">Рассчитываем выплаты…</p>}
+              {unifiedReady && payrollResult === null && <p role="alert">Сумма выплат недоступна.</p>}
+              {completedHistory.length > 0 && <p className="tb-muted">Последние доставки</p>}
               {completedHistory.length > 0 && (
                 <div className="divide-y divide-[#F5F5F7] border border-[#E5E5EA] rounded-2xl overflow-hidden">
                   {completedHistory.slice(0, 30).map((d) => (
@@ -1349,84 +1271,12 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
                   ))}
                 </div>
               )}
-            </div>
+            </div>}
 
             <div className="tb-panel space-y-4">
               <div className="font-extrabold text-base">
-                Город, точка забора (Точка А) и автораспределение
+                Общие настройки курьеров
               </div>
-
-              <div className="grid sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold mb-1">Город (Казахстан)</label>
-                  <select
-                    value={selectedCity}
-                    onChange={(e) => {
-                      const c = e.target.value;
-                      setSelectedCity(c);
-                      const preset = getCityGeoPreset(c);
-                      setPickupLat(String(preset.lat));
-                      setPickupLng(String(preset.lng));
-                    }}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm font-bold"
-                  >
-                    {KZ_CITY_GEO_PRESETS.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold mb-1">Адрес магазина / склада</label>
-                  <div className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={pickupAddress}
-                      onChange={(e) => setPickupAddress(e.target.value)}
-                      placeholder="ул. Абая 44"
-                      className="flex-1 px-3 py-2.5 rounded-xl bg-tiyin-bg border border-[#E5E5EA] text-sm"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleSaveCityPoint(dispatchMode, true)}
-                      title="Найти на карте"
-                      className="px-3 rounded-xl bg-[#1D1D1F] text-white"
-                    >
-                      <Search className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-mono text-tiyin-muted">
-                  {pickupLat}, {pickupLng}
-                </span>
-                <button
-                  type="button"
-                  onClick={handleDetectGps}
-                  disabled={locating}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-tiyin-bg font-bold"
-                >
-                  <Navigation className="w-3.5 h-3.5 text-[#0071E3]" />
-                  <span>{locating ? "..." : "По GPS"}</span>
-                </button>
-              </div>
-
-              <DispatcherCityMap
-                pickupLat={Number(pickupLat) || getCityGeoPreset(selectedCity).lat}
-                pickupLng={Number(pickupLng) || getCityGeoPreset(selectedCity).lng}
-                cityLabel={selectedCity}
-                couriers={[]}
-                activeDeliveries={[]}
-                interactiveSelect={true}
-                onSelectCoords={(newLat, newLng) => {
-                  setPickupLat(String(newLat));
-                  setPickupLng(String(newLng));
-                }}
-              />
 
               <div className="grid sm:grid-cols-2 gap-2.5 pt-1">
                 <button
@@ -1476,7 +1326,7 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               <button
                 type="button"
                 disabled={savingSettings}
-                onClick={() => handleSaveCityPoint(dispatchMode, false)}
+                onClick={saveDispatchPreferences}
                 className="w-full py-3.5 rounded-2xl bg-[#1D1D1F] text-white text-sm font-bold flex items-center justify-center gap-2"
               >
                 <Save className="w-4 h-4" />
@@ -1603,8 +1453,13 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
       )}
 
       {/* CLEAN 3-TAB MOBILE NAVIGATION BAR */}
-      <Dock label="Доставка" current={activeTab} onSelect={id => setActiveTab(id)}
+      <Dock label="Доставка" current={activeTab} onSelect={id => {
+        if (configBusy) return;
+        if (id !== "dispatch" && scope) { ++requests.current; selectedScope.current = ""; setScope(""); setDeliveries([]); setPendingOrders([]); }
+        setActiveTab(id);
+      }}
         className="tb-module-nav" items={[
+            { id: "home" as AppTab, label: "Главная", icon: Home },
             {
               id: "dispatch" as AppTab,
               label: "Диспетчерская",
@@ -1618,10 +1473,9 @@ export default function Dispatcher({ preview }: { preview?: DispatcherPreviewDat
               icon: Users,
             },
             {
-              id: "payroll" as AppTab,
-              label: "Зарплата и точка А",
-              badge: 0,
-              icon: Wallet,
+              id: "manage" as AppTab,
+              label: "Управление",
+              icon: Settings,
             },
           ].map(({icon: Icon, ...item}) => ({ ...item, icon: <Icon size={21} /> }))} />
 

@@ -367,6 +367,17 @@ export async function assignOwnCourierToOrder(params: {
   outbox?: { id: string; claimToken: string };
 }) {
   const admin = getSupabaseAdmin();
+  const ownWorkspace = process.env.TIYIN_DELIVERY_WORKSPACE === "1";
+  let orderStatus: string | undefined;
+  if (ownWorkspace) {
+    const { data: order, error } = await admin.from("orders").select("delivery_method,status")
+      .eq("business_id", params.businessId).eq("id", params.orderId).maybeSingle();
+    if (error || !order || order.delivery_method !== "Доставка курьером") {
+      throw new CourierReassignmentError("Заказ недоступен для назначения своего курьера.");
+    }
+    orderStatus = order.status;
+  }
+
 
   const { data: existingActive, error: existingError } = await admin
     .from("deliveries")
@@ -377,8 +388,14 @@ export async function assignOwnCourierToOrder(params: {
     .maybeSingle();
 
   if (existingError) throw existingError;
+  if (ownWorkspace && existingActive && existingActive.provider !== "own_courier") {
+    throw new CourierReassignmentError("Заказ уже находится в другой службе доставки.");
+  }
   if (!params.reassignDeliveryId && existingActive) {
     return { delivery: existingActive, alreadyExisted: true };
+  }
+  if (ownWorkspace && !["new", "in_progress"].includes(orderStatus || "")) {
+    throw new CourierReassignmentError("Заказ недоступен для назначения своего курьера.");
   }
   const previous = params.reassignDeliveryId ? existingActive : null;
   if (params.reassignDeliveryId) {
@@ -411,10 +428,10 @@ export async function assignOwnCourierToOrder(params: {
     );
   }
   if (!selectedCandidate && params.autoPick) {
-    selectedCandidate =
-      ranked.candidates.find((c) => c.canAcceptMore) ||
-      ranked.candidates.find((c) => c.isOnline) ||
-      ranked.candidates[0];
+    selectedCandidate = ranked.candidates.find(c => c.canAcceptMore);
+    if (!selectedCandidate && !ownWorkspace) {
+      selectedCandidate = ranked.candidates.find(c => c.isOnline) || ranked.candidates[0];
+    }
   }
 
   if (!selectedCandidate) {
@@ -489,6 +506,17 @@ export async function assignOwnCourierToOrder(params: {
     : admin.from("deliveries").insert(draft);
   const { data: created, error: insErr } = await save.select("*").maybeSingle();
 
+  if (!previous && insErr?.code === "23505") {
+    const { data: winner } = await admin.from("deliveries").select("*")
+      .eq("business_id", params.businessId).eq("order_id", params.orderId)
+      .not("status", "in", "(cancelled,failed)").maybeSingle();
+    if (winner) {
+      if (ownWorkspace && winner.provider !== "own_courier") {
+        throw new CourierReassignmentError("Заказ уже находится в другой службе доставки.");
+      }
+      return { delivery: winner, alreadyExisted: true };
+    }
+  }
   if (insErr) throw insErr;
   if (!created) {
     throw new CourierReassignmentError("Назначение изменилось. Обновите диспетчерскую и проверьте доставку.");
@@ -629,8 +657,12 @@ export async function advanceOwnCourierDeliveryStatus(params: {
   if (params.action === "pickup") patch.picked_up_at = delivery.picked_up_at || nowIso;
   if (params.action === "deliver") patch.delivered_at = nowIso;
 
-  const { data: updated, error: updErr } = await admin
-    .from("deliveries")
+  const atomicCompletion = params.action === "deliver" && process.env.TIYIN_DELIVERY_WORKSPACE === "1";
+  const { data: updated, error: updErr } = atomicCompletion
+    ? await admin.rpc("delivery_complete_own", {
+        p_business: delivery.business_id, p_delivery: delivery.id, p_courier: courier.id, p_time: nowIso,
+      }).maybeSingle()
+    : await admin.from("deliveries")
     .update(patch)
     .eq("id", delivery.id)
     .eq("business_id", delivery.business_id)
@@ -640,7 +672,7 @@ export async function advanceOwnCourierDeliveryStatus(params: {
     .select("*")
     .maybeSingle();
 
-  if (updErr || !updated) {
+  if (updErr || !updated?.id) {
     throw new Error(updErr?.message || "Не удалось обновить статус доставки.");
   }
 
@@ -659,7 +691,7 @@ export async function advanceOwnCourierDeliveryStatus(params: {
     courierPatch.last_location_at = nowIso;
   }
 
-  if (params.action === "deliver" && delivery.status !== "delivered") {
+  if (params.action === "deliver" && !atomicCompletion && delivery.status !== "delivered") {
     const payout = Math.max(0, Math.round(Number(delivery.courier_payout || 0)));
     courierPatch.completed_count = Number(courier.completed_count || 0) + 1;
     courierPatch.total_earned = Number(courier.total_earned || 0) + payout;
@@ -673,7 +705,7 @@ export async function advanceOwnCourierDeliveryStatus(params: {
       .eq("business_id", delivery.business_id);
   }
 
-  if (params.action === "deliver") {
+  if (params.action === "deliver" && !atomicCompletion) {
     await admin
       .from("orders")
       .update({ status: "done" })

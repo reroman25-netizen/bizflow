@@ -238,6 +238,18 @@ async function handle(req: Request) {
         if (!validSettings(input.section, input.value)) return error(400);
         args.section = input.section;
         args.value = input.value;
+        if (input.pickupDetails !== undefined) {
+          fields.push("pickupDetails");
+          if (input.section !== "delivery" || process.env.TIYIN_DELIVERY_WORKSPACE !== "1") return error(400);
+          const point = input.pickupDetails;
+          if (!point || typeof point !== "object" || Array.isArray(point) ||
+            Object.keys(point).some(k => !["city","address","lat","lng","phone","comment"].includes(k)) ||
+            typeof point.city !== "string" || typeof point.address !== "string" ||
+            typeof point.phone !== "string" || typeof point.comment !== "string" ||
+            (point.lat !== null && !Number.isFinite(point.lat)) ||
+            (point.lng !== null && !Number.isFinite(point.lng))) return error(400);
+          args.pickupDetails = point;
+        }
       }
     }
     if (action === "archive") {

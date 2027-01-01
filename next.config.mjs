@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   agentRules: false,
+  ...(process.env.TIYIN_DELIVERY_STAND === "1" ? { devIndicators: false } : {}),
   ...(process.env.CODEX_PREVIEW_HOST ? {
     allowedDevOrigins: [process.env.CODEX_PREVIEW_HOST, "127.0.0.1"],
     distDir: ".next-os-preview",

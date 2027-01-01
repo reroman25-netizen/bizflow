@@ -42,10 +42,12 @@ export async function GET(req: NextRequest) {
       if (req.headers.get("x-tiyin-business") !== business.id) return pointResponse({ error: "Недоступный бизнес" }, 403);
       if (process.env.TIYIN_DELIVERY_POINTS !== "1") return pointResponse({ error: "Справочник не подключён" }, 404);
       const { data, error } = await admin.from("delivery_pickup_points")
-        .select("id,address,lat,lng,phone,is_default,revision")
+        .select(process.env.TIYIN_DELIVERY_WORKSPACE === "1"
+          ? "id,address,lat,lng,phone,is_default,revision,city,comment"
+          : "id,address,lat,lng,phone,is_default,revision")
         .eq("business_id", business.id).order("is_default", { ascending: false }).order("address", { ascending: true });
       if (error) return pointResponse({ error: "Справочник недоступен" }, 503);
-      return pointResponse({ points: data ?? [] });
+      return pointResponse({ points: data ?? [], inline: process.env.TIYIN_DELIVERY_WORKSPACE === "1" });
     }
     const { data: sec } = await admin
       .from("business_delivery_secrets")

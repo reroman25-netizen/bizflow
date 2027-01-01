@@ -14,6 +14,8 @@ import { getSupabaseClient } from "@/lib/supabaseClient";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { providers } from "./PayOverview";
 import { useMedia } from "./AppStudio";
+import { DeliveryMap } from "@/app/delivery/DeliveryMap";
+import { getCityGeoPreset } from "@/lib/kzGeo";
 import { StorefrontAddress } from "./StorefrontAddress";
 
 export const sections: Record<string, string> = {
@@ -74,10 +76,12 @@ export type PickupPoint = {
   phone: string;
   is_default: boolean;
   revision: number;
+  city?: string | null;
+  comment?: string;
 };
 
 export function usePickupPoints(business: string, accessToken: string | undefined, active: boolean, version = 0) {
-  const [result, setResult] = useState<{ business: string; state: "loading" | "ready" | "disabled" | "error"; points: PickupPoint[] }>({
+  const [result, setResult] = useState<{ business: string; state: "loading" | "ready" | "disabled" | "error"; points: PickupPoint[]; inline?: boolean }> ({
     business, state: "loading", points: [],
   });
   useEffect(() => {
@@ -96,7 +100,7 @@ export function usePickupPoints(business: string, accessToken: string | undefine
       }
       if (!res.ok) throw Error();
       const data = await res.json();
-      if (!c.signal.aborted) setResult({ business, state: "ready", points: data.points });
+      if (!c.signal.aborted) setResult({ business, state: "ready", points: data.points, inline: data.inline === true });
     })().catch(() => { if (!c.signal.aborted) setResult({ business, state: "error", points: [] }); });
     return () => c.abort();
   }, [business, accessToken, active, version]);
@@ -109,10 +113,11 @@ type Props = {
   section: string;
   accessToken?: string;
   pickupVersion?: number;
+  connectCourier?: boolean;
   done: (name: string, shop: boolean) => void;
   lock: (busy: boolean) => void;
 };
-export function AppManagement({ business, id, section, accessToken, pickupVersion, done, lock }: Props) {
+export function AppManagement({ business, id, section, accessToken, pickupVersion, connectCourier, done, lock }: Props) {
   const [model, load] = useState<Settings>(),
     [value, edit] = useState<Fields>({}),
     [tick, reload] = useState(0);
@@ -120,7 +125,10 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
     [error, warn] = useState(""),
     [conflict, stale] = useState(false);
   const media = useMedia({ business, id }, section === "profile");
-  const { state: pointsState, points } = usePickupPoints(business, accessToken, section === "delivery", pickupVersion);
+  const { state: pointsState, points, inline } = usePickupPoints(business, accessToken, section === "delivery", pickupVersion);
+  const [pickupDraft, setPickupDraft] = useState<{
+    city: string; address: string; lat: string; lng: string; phone: string; comment: string;
+  }>();
   async function request(signal?: AbortSignal, body?: object) {
     const token = accessToken || (await getSupabaseClient().auth.getSession()).data.session?.access_token;
     if (!token) throw Error();
@@ -147,6 +155,7 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
   useEffect(() => {
     const c = new AbortController();
     load(undefined);
+    setPickupDraft(undefined);
     warn("");
     stale(false);
     request(c.signal)
@@ -158,6 +167,7 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
             : {
                 ...empty[section],
                 ...r[section as "payments" | "delivery" | "bonuses"],
+                ...(section === "delivery" && connectCourier && allowed(r.caps.courier) ? { courier: true } : {}),
               },
         );
         load(r);
@@ -166,7 +176,7 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
         if (!c.signal.aborted) warn("Настройки недоступны");
       });
     return () => c.abort();
-  }, [business, id, section, tick]);
+  }, [business, id, section, tick, connectCourier]);
   if (!model)
     return error ? (
       <>
@@ -202,6 +212,13 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
         section,
         value: cleaned,
         expected: revision,
+        ...(section === "delivery" && pickupDraft && (value.pickup || value.courier) ? {
+          pickupDetails: {
+            ...pickupDraft,
+            lat: pickupDraft.lat.trim() ? Number(pickupDraft.lat) : null,
+            lng: pickupDraft.lng.trim() ? Number(pickupDraft.lng) : null,
+          },
+        } : {}),
       });
       done(result.name, result.shop);
     } catch (e) {
@@ -354,13 +371,41 @@ export function AppManagement({ business, id, section, accessToken, pickupVersio
               <label className="am-field">
                 Точка для своих курьеров и самовывоза
                 <select className="ta-input" value={String(value.pickupPoint ?? "")}
-                  onChange={event => put("pickupPoint", event.target.value)}>
+                  onChange={event => { put("pickupPoint", event.target.value); setPickupDraft(undefined); }}>
                   <option value="">Точка по умолчанию</option>
                   {points.filter(point => point.address).map(point => (
                     <option key={point.id} value={point.id}>{point.address}</option>
                   ))}
                 </select>
               </label>
+            )}
+            {inline && !!(value.pickup || value.courier) && (
+              pickupDraft ? (
+                <Card>
+                  <div className="am-prices">
+                    {([["city","Город"],["address","Адрес точки забора"],["lat","Широта"],["lng","Долгота"],
+                      ["phone","Контактный телефон"],["comment","Комментарий для курьера"]] as const).map(([key,label]) => (
+                      <label className="am-field" key={key}>{label}
+                        <input className="ta-input" value={pickupDraft[key]}
+                          inputMode={key === "lat" || key === "lng" ? "decimal" : key === "phone" ? "tel" : "text"}
+                          onChange={e => setPickupDraft({ ...pickupDraft, [key]: e.target.value })} />
+                      </label>
+                    ))}
+                  </div>
+                  <DeliveryMap pickupLat={Number(pickupDraft.lat) || getCityGeoPreset(pickupDraft.city).lat}
+                    pickupLng={Number(pickupDraft.lng) || getCityGeoPreset(pickupDraft.city).lng}
+                    cityLabel={pickupDraft.city} couriers={[]} activeDeliveries={[]} interactiveSelect
+                    onSelectCoords={(lat, lng) => setPickupDraft({ ...pickupDraft, lat: String(lat), lng: String(lng) })} />
+                  <button type="button" className="am-reset" onClick={() => setPickupDraft(undefined)}>Отменить правку точки</button>
+                </Card>
+              ) : (
+                <button type="button" className="am-reset" onClick={() => {
+                  const point = points.find(p => p.id === value.pickupPoint) ?? points.find(p => p.is_default);
+                  setPickupDraft({ city: point?.city || String(defaults.city || ""),
+                    address: point?.address ?? "", lat: String(point?.lat ?? ""), lng: String(point?.lng ?? ""),
+                    phone: point?.phone ?? "", comment: point?.comment ?? "" });
+                }}>Указать адрес и контакты точки</button>
+              )
             )}
             {pointsState === "error" && <p role="alert">Не удалось загрузить точки забора.</p>}
             {value.pickup === true && !value.pickupPoint && (pointsState === "disabled" || value.address) &&
