@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import sharp from "sharp";
-import { published, checkCart, buyerProducts, type Snapshot } from "@/lib/pwa.server";
+import { published, checkCart, buyerProducts, appManifest, appIcon, type Snapshot } from "@/lib/pwa.server";
 import { appsPool } from "@/lib/appsPool.server.cjs";
 import { manifest, viewManifest } from "@/lib/appMedia.server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
@@ -196,7 +196,7 @@ async function handle(req: Request, { params }: Context) {
     const json = JSON.stringify({
       ...v,
       products,
-      ...(catalog ? { blocksStudio: projectBuyer(isolated?.document?.plan ?? initialBlocks(catalog), catalog) } : {}),
+      ...(catalog ? { blocksStudio: projectBuyer(isolated?.document?.plan ?? initialBlocks(catalog), catalog, v.profile.brandColor) } : {}),
       checkout: enabled && v.shop,
       account: account ? { key, endpoint: base, google } : undefined,
     });
@@ -207,24 +207,9 @@ async function handle(req: Request, { params }: Context) {
       : new Response(json, { headers });
   }
   if (file === "manifest.webmanifest")
-    return Response.json(
-      {
-        id: base,
-        start_url: base,
-        scope: base,
-        name: v.name,
-        short_name: v.name.slice(0, 24),
-        display: "standalone",
-        background_color: "#ffffff",
-        theme_color: v.design.accent,
-        icons: [192, 512].map((n) => ({
-          src: base + "/" + n + ".png",
-          type: "image/png",
-          sizes: n + "x" + n,
-        })),
-      },
-      { headers: { "Content-Type": "application/manifest+json" } },
-    );
+    return Response.json(appManifest(base, v), {
+      headers: { "Content-Type": "application/manifest+json" },
+    });
   if (file === "sw.js")
     return new Response(
       `self.addEventListener("install",()=>self.skipWaiting());self.addEventListener("activate",e=>e.waitUntil(self.clients.claim()));self.addEventListener("fetch",e=>{if(e.request.mode==="navigate"&&new URL(e.request.url).pathname===${JSON.stringify(base)})e.respondWith(fetch(e.request).catch(()=>new Response("Нет соединения. Обновите страницу.",{headers:{"Content-Type":"text/plain;charset=utf-8","Cache-Control":"no-store"}})))})`,
@@ -236,7 +221,7 @@ async function handle(req: Request, { params }: Context) {
       },
     );
   const n = parseInt(file),
-    logo = v.assets.find((a) => a.id === v.profile.logo && a.kind === "image");
+    logo = appIcon(v);
   const initial = v.name.replace(/[^\p{L}\d]/gu, "").slice(0, 1) || "T";
   const color = /^#[a-f0-9]{6}$/i.test(v.design.accent ?? "")
     ? v.design.accent

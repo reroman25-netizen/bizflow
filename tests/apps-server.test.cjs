@@ -69,6 +69,31 @@ test("Workspace API: owner boundary, migration, drafts, conflicts, publication a
     "catalog_sections",
   ])
     await exec(read("apps/" + file));
+  const migration = read("apps/app_identity");
+  const getManagement = async () => (await query(
+    "select pg_get_functiondef('public.tiyin_apps_management(uuid,text,uuid,jsonb)'::regprocedure) as source",
+  ))[0].source;
+  const management = await getManagement();
+  await exec(migration);
+  assert.match(await getManagement(), /when v \? 'brandColor'/);
+
+  // Installed Supabase routines may split the original profile SQL across lines.
+  const multiline = management
+    .replace("v-array['name','shop','description','phone','address','hours','telegram','instagram','whatsapp','logo']",
+      "v - array[\n  'name', 'shop', 'description', 'phone',\n  'address', 'hours', 'telegram', 'instagram',\n  'whatsapp','logo'\n ]")
+    .replace("f.key in ('description','address','phone','hours','telegram','instagram','whatsapp','logo')",
+      "f.key in (\n  'description','address','phone','hours',\n  'telegram','instagram','whatsapp','logo'\n )")
+    .replace("app.settings:=app.settings||jsonb_build_object('shop',v->'shop','profile',v-'name'-'shop');",
+      "app.settings:=app.settings || jsonb_build_object(\n  'shop',v->'shop',\n  'profile',v-'name'-'shop'\n );")
+    .replace("or jsonb_typeof(v->'shop') is distinct from 'boolean'",
+      "or\n jsonb_typeof(v -> 'shop') is distinct from 'boolean'");
+  assert.notEqual(multiline, management);
+  await exec(multiline);
+  await exec(migration);
+  const installed = await getManagement();
+  await exec(migration);
+  assert.equal(await getManagement(), installed);
+
   assert.deepEqual(await query(read("apps/queries/check")), [
     { missing_apps: 0, placement_diffs: 0 },
   ]);

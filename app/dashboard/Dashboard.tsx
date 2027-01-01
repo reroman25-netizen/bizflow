@@ -63,7 +63,6 @@ import {
   ShieldCheck,
   ChevronDown,
   ChevronUp,
-  Palette,
   Truck,
   BarChart3,
   Receipt,
@@ -84,7 +83,6 @@ import {
   ClientRecord,
   OrderStatus,
   PaymentStatus,
-  StorefrontTemplate,
   TelegramOrderRecipient,
   DeliveryRecord,
 } from "@/lib/types";
@@ -111,11 +109,6 @@ import { canActivateFreeProTrial, hasActiveProAccess, getProPlanLabel, SAAS_BASE
 import { OrderDeliveryControl } from "@/components/OrderDeliveryControl";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { CURRENT_OFFER_VERSION } from "@/lib/legalDocs";
-import {
-  BRAND_COLOR_PRESETS,
-  extractDominantColorFromFile,
-  extractDominantColorFromUrl,
-} from "@/lib/brandColor";
 
 type MainTab = "finance" | "ledger" | "alerts" | "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products" | "analytics";
 type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share" | "account" | "billing" | "communications" | "ai";
@@ -459,7 +452,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const [saveNotice, setSaveNotice] = useState("");
   const [uploadError, setUploadError] = useState("");
   const [uploadingCover, setUploadingCover] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingProdImg, setUploadingProdImg] = useState(false);
 
   // First-time business creation form
@@ -1148,10 +1140,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
         telegram: business.telegram,
         instagram: (business.instagram || "").trim(),
         cover_url: (business.cover_url || "").trim(),
-        logo_url: (business.logo_url || "").trim(),
-        pwa_short_name: (business.pwa_short_name || "").trim().slice(0, 12),
-        storefront_template: business.storefront_template || "shop",
-        brand_color: (business.brand_color || "#111827").trim(),
         kaspi_pay_link: (business.kaspi_pay_link || "").trim(),
         halyk_enabled: Boolean(business.halyk_enabled),
         legal_name: (business.legal_name || "").trim(),
@@ -1270,126 +1258,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     const supabase = getSupabaseClient();
     await supabase.from("businesses").update({ cover_url: "" }).eq("id", business.id);
     showNotice("Установлена стандартная обложка TIYIN.");
-  };
-
-  const handleUploadLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
-    const file = e.target.files?.[0];
-    if (!file || !business) return;
-    setUploadError("");
-    setUploadingLogo(true);
-
-    const input = e.currentTarget;
-    try {
-      const [res, autoColor] = await Promise.all([
-        uploadBusinessMedia({ businessId: business.id, folder: "logos", file }),
-        extractDominantColorFromFile(file).catch(() => null),
-      ]);
-      if (res.error || !res.url) {
-        setUploadError(res.error || "Ошибка загрузки логотипа.");
-        return;
-      }
-
-      const nextColor = autoColor || business.brand_color || "#111827";
-      const supabase = getSupabaseClient();
-      const { data, error } = await supabase
-        .from("businesses")
-        .update({ logo_url: res.url, brand_color: nextColor })
-        .eq("id", business.id)
-        .select("id")
-        .maybeSingle();
-      if (error || !data) {
-        setUploadError("Файл загружен, но сохранить логотип в настройках бизнеса не удалось.");
-        return;
-      }
-
-      setBusiness({ ...business, logo_url: res.url, brand_color: nextColor });
-      showNotice(
-        autoColor
-          ? "Логотип обновлён и цвет бренда подобран автоматически!"
-          : "Логотип приложения обновлён!"
-      );
-    } catch {
-      setUploadError("Не удалось обновить логотип приложения. Попробуйте ещё раз.");
-    } finally {
-      setUploadingLogo(false);
-      input.value = "";
-    }
-  };
-
-  const handleSaveBrandColor = async (hexColor: string) => {
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
-    if (!business) return;
-    const cleanHex = hexColor.trim() || "#111827";
-    setBusiness({ ...business, brand_color: cleanHex });
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from("businesses")
-      .update({ brand_color: cleanHex })
-      .eq("id", business.id);
-    if (!error) {
-      showNotice("Цвет бренда обновлён на витрине!");
-    }
-  };
-
-  const handleAutoPickBrandColor = async () => {
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
-    if (!business?.logo_url) return;
-    const detected = await extractDominantColorFromUrl(business.logo_url);
-    if (!detected) {
-      setUploadError(
-        "Не удалось автоматически считать цвет с этого логотипа — выберите цвет вручную ниже."
-      );
-      return;
-    }
-    await handleSaveBrandColor(detected);
-  };
-
-  const handleRemoveLogo = async () => {
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
-    if (!business) return;
-    setBusiness({ ...business, logo_url: "" });
-    const supabase = getSupabaseClient();
-    await supabase.from("businesses").update({ logo_url: "" }).eq("id", business.id);
-    showNotice("Логотип удален (будет использоваться иконка с инициалами бизнеса).");
-  };
-
-  const handleSavePwaShortName = async () => {
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
-    if (!business) return;
-    const cleanShort = (business.pwa_short_name || "").trim().slice(0, 12);
-    setBusiness({ ...business, pwa_short_name: cleanShort });
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from("businesses")
-      .update({ pwa_short_name: cleanShort })
-      .eq("id", business.id);
-    if (!error) {
-      showNotice("Короткое имя приложения сохранено!");
-    }
-  };
-
-  const handleSelectStorefrontTemplate = async (tpl: StorefrontTemplate) => {
-    if (preview) { showNotice("Действие доступно в рабочем кабинете"); return; }
-    if (!business) return;
-    setBusiness({ ...business, storefront_template: tpl });
-    if (tpl === "services") {
-      setNewProdType("service");
-    } else {
-      setNewProdType("product");
-    }
-    const supabase = getSupabaseClient();
-    const { error } = await supabase
-      .from("businesses")
-      .update({ storefront_template: tpl })
-      .eq("id", business.id);
-    if (!error) {
-      showNotice(
-        tpl === "services"
-          ? "Включён шаблон «Услуги и запись»!"
-          : "Включён шаблон «Магазин / Еда»!"
-      );
-    }
   };
 
   const handleUploadProductPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -3454,7 +3322,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
 
                 <div className="tb-card tb-menu">
                   {!preview && accessToken && <CatalogSettings key={business.id} token={accessToken} shop={business.id} />}
-                  <MenuRow icon={<Building2 />} title="Бизнес" description="Профиль, реквизиты и бренд" onClick={() => openSettings("company")} />
+                  <MenuRow icon={<Building2 />} title="Бизнес" description="Профиль и реквизиты" onClick={() => openSettings("company")} />
                   <MenuRow icon={<CreditCard />} title="Оплата" description="Платёжные системы и счета" onClick={() => openSettings("payments")} />
                   <MenuRow icon={<Truck />} title="Доставка" description="Свои курьеры, Яндекс и тарифы" onClick={() => openSettings("delivery")} />
                   <MenuRow icon={<Gift />} title="Лояльность" description="Кешбэк и бонусы клиентов" onClick={() => openSettings("cashback")} />
@@ -3604,251 +3472,8 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
             {settingsSection === "company" && (
               <form onSubmit={handleSaveBusiness} className="space-y-4 max-w-2xl">
                 <h1 className="text-2xl font-bold text-neutral-950">
-                  О компании и бренд
+                  О компании
                 </h1>
-
-                {!blocksOnly && <div className="tb-panel space-y-3">
-                  <div>
-                    <div className="font-semibold text-sm text-neutral-950">
-                      Формат витрины
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Выберите внешний вид витрины под ваш тип бизнеса. Переключается мгновенно.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => handleSelectStorefrontTemplate("shop")}
-                      className={`text-left p-3.5 rounded-2xl border-2 transition ${
-                        (business.storefront_template || "shop") === "shop"
-                          ? "border-neutral-950 bg-neutral-50"
-                          : "border-slate-200 hover:border-slate-300 bg-white"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-neutral-950">
-                          Магазин / Еда
-                        </span>
-                        {(business.storefront_template || "shop") === "shop" && (
-                          <span className="px-2 py-0.5 rounded-full bg-neutral-950 text-white text-[10px] font-semibold">
-                            Активен
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                        Сетка карточек с фото, корзина, самовывоз и доставка.
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSelectStorefrontTemplate("services")}
-                      className={`text-left p-3.5 rounded-2xl border-2 transition ${
-                        business.storefront_template === "services"
-                          ? "border-neutral-950 bg-neutral-50"
-                          : "border-slate-200 hover:border-slate-300 bg-white"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-sm text-neutral-950">
-                          Услуги и запись
-                        </span>
-                        {business.storefront_template === "services" && (
-                          <span className="px-2 py-0.5 rounded-full bg-neutral-950 text-white text-[10px] font-semibold">
-                            Активен
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                        Чистый прайс-лист с длительностью и быстрой записью на дату и время.
-                      </p>
-                    </button>
-                  </div>
-                </div>}
-
-                {/* Logo Upload Card (PWA App Icon & Short Name) */}
-                <div className="tb-panel space-y-4">
-                  <div className="flex items-start justify-between gap-4">
-                    <div>
-                      <div className="font-semibold text-sm text-neutral-950">
-                        Иконка и имя приложения (PWA)
-                      </div>
-                      <p className="text-xs text-slate-500 mt-1">
-                        Загрузите квадратный логотип (PNG или JPG, лучше 512×512 px) и укажите
-                        короткое название — именно так ваше приложение будет выглядеть на главном
-                        экране телефона клиента.
-                      </p>
-                    </div>
-
-                    {/* Live App Icon Preview */}
-                    <div className="flex flex-col items-center gap-1.5 shrink-0">
-                      <div className="w-16 h-16 rounded-[18px] border border-slate-200 bg-neutral-950 overflow-hidden flex items-center justify-center shadow-sm">
-                        {business.logo_url ? (
-                          <img
-                            src={business.logo_url}
-                            alt="Логотип бизнеса"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="text-white font-extrabold text-lg tracking-tight">
-                            {(business.pwa_short_name || business.name || "TS")
-                              .trim()
-                              .slice(0, 2)
-                              .toUpperCase()}
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11px] font-medium text-neutral-800 max-w-[76px] truncate text-center leading-tight">
-                        {(business.pwa_short_name || "").trim() ||
-                          business.name.slice(0, 12)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl ui-primary  text-xs font-semibold cursor-pointer transition">
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>
-                        {uploadingLogo
-                          ? "Загружаем..."
-                          : business.logo_url
-                          ? "Заменить логотип"
-                          : "Загрузить логотип"}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={handleUploadLogo}
-                        disabled={uploadingLogo}
-                        className="hidden"
-                      />
-                    </label>
-
-                    {business.logo_url && (
-                      <button
-                        type="button"
-                        onClick={handleRemoveLogo}
-                        className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                      >
-                        Удалить логотип
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-medium text-slate-600">
-                        Короткое имя под иконкой на телефоне
-                      </label>
-                      <span className="text-[11px] text-slate-400">
-                        {(business.pwa_short_name || "").length}/12
-                      </span>
-                    </div>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        maxLength={12}
-                        value={business.pwa_short_name || ""}
-                        onChange={(e) =>
-                          setBusiness({
-                            ...business,
-                            pwa_short_name: e.target.value.slice(0, 12),
-                          })
-                        }
-                        placeholder="Например: MAKS"
-                        className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-neutral-900"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleSavePwaShortName}
-                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-neutral-900 text-xs font-semibold transition shrink-0"
-                      >
-                        Сохранить
-                      </button>
-                    </div>
-                    <p className="text-[11px] text-slate-400">
-                      До 12 символов, чтобы название не обрезалось на экране телефона (вместо «MAKS замена масла» — просто «MAKS»).
-                    </p>
-                  </div>
-                </div>
-
-                {/* Brand Color Picker Card */}
-                <div className="tb-panel space-y-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <span
-                        className="w-10 h-10 rounded-2xl text-white flex items-center justify-center shrink-0 shadow-sm"
-                        style={{ backgroundColor: business.brand_color || "#111827" }}
-                      >
-                        <Palette className="w-5 h-5" />
-                      </span>
-                      <div>
-                        <div className="font-semibold text-sm text-neutral-950">
-                          Цвет бренда на витрине
-                        </div>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Подбирается автоматически при загрузке логотипа или выбирается вручную — в этот цвет окрасятся кнопки и акценты вашей витрины.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {BRAND_COLOR_PRESETS.map((preset) => {
-                      const active =
-                        (business.brand_color || "#111827").toLowerCase() ===
-                        preset.hex.toLowerCase();
-                      return (
-                        <button
-                          key={preset.hex}
-                          type="button"
-                          onClick={() => handleSaveBrandColor(preset.hex)}
-                          title={preset.name}
-                          className={`w-9 h-9 rounded-xl flex items-center justify-center transition border-2 ${
-                            active
-                              ? "border-neutral-950 scale-110 shadow-sm"
-                              : "border-transparent hover:scale-105"
-                          }`}
-                          style={{ backgroundColor: preset.hex }}
-                        >
-                          {active && <Check className="w-4 h-4 text-white" />}
-                        </button>
-                      );
-                    })}
-
-                    {/* Custom color input */}
-                    <label
-                      className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-neutral-800 cursor-pointer transition"
-                      title="Выбрать свой оттенок"
-                    >
-                      <input
-                        type="color"
-                        value={business.brand_color || "#111827"}
-                        onChange={(e) =>
-                          setBusiness({ ...business, brand_color: e.target.value })
-                        }
-                        onBlur={(e) => handleSaveBrandColor(e.target.value)}
-                        className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent p-0"
-                      />
-                      <span className="font-mono uppercase text-[11px]">
-                        {business.brand_color || "#111827"}
-                      </span>
-                    </label>
-                  </div>
-
-                  {business.logo_url && (
-                    <button
-                      type="button"
-                      onClick={handleAutoPickBrandColor}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-neutral-900 text-xs font-semibold transition"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Взять цвет из логотипа автоматически</span>
-                    </button>
-                  )}
-                </div>
 
                 {/* Text Profile Fields */}
                 <div className="tb-panel space-y-4">
@@ -4025,8 +3650,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
               <form onSubmit={handleSaveBusiness} className="space-y-4 max-w-xl">
                 <h1 className="text-2xl font-bold text-neutral-950">Соцсети и контакты</h1>
                 <p className="text-xs text-slate-500">
-                  Заполненные поля автоматически появятся красивыми кнопками под обложкой
-                  вашей витрины.
+                  Общие контакты компании. Контакты каждой витрины TIYIN APPS можно указать в разделе «Информация о приложении».
                 </p>
                 <div className="tb-panel space-y-4">
                   <div>

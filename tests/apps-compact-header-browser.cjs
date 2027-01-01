@@ -97,8 +97,8 @@ async function check(browser, width) {
     assert.equal(await page.evaluate(() => window.shared), base + "/titan-shop");
 
     await dock.getByRole("button", { name: "Управление", exact: true }).click();
-    await page.getByRole("button", { name: /О витрине/ }).click();
-    const profile = page.getByRole("dialog", { name: "О витрине" });
+    await page.getByRole("button", { name: /Информация о приложении/ }).click();
+    const profile = page.getByRole("dialog", { name: "Информация о приложении" });
     await profile.getByRole("textbox", { name: /Короткий адрес витрины/ }).fill("titan-new");
     await profile.getByRole("button", { name: "Сохранить адрес" }).click();
     await profile.getByText("Адрес сохранён.").waitFor();

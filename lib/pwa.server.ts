@@ -111,11 +111,19 @@ export async function published(
     if (v && safe(v)) profile[k] = v;
   }
   const used = new Set<string>();
-  const logo = r.profile?.logo;
-  if (logo && assets.get(logo)?.kind === "image") {
-    profile.logo = logo;
-    used.add(logo);
+  for (const key of ["logo", "pwaIcon"] as const) {
+    const id = r.profile?.[key];
+    if (id && assets.get(id)?.kind === "image") {
+      profile[key] = id;
+      used.add(id);
+    }
   }
+  const shortName = r.profile?.pwaShortName;
+  if (shortName && safe(shortName) && Array.from(shortName).length <= 12)
+    profile.pwaShortName = shortName;
+  const color = r.profile?.brandColor;
+  if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color))
+    profile.brandColor = color;
   const images = new Map(
     [...assets.values()]
       .filter((a) => a.kind === "image")
@@ -243,10 +251,32 @@ export async function published(
     name: r.name,
     profile,
     shop,
-    design: d,
+    design: profile.brandColor ? { ...d, accent: profile.brandColor } : d,
     products,
     assets: [...assets.values()].filter((a) => used.has(a.id)),
   };
+}
+
+export function appManifest(base: string, view: View) {
+  return {
+    id: base,
+    start_url: base,
+    scope: base,
+    name: view.name,
+    short_name: view.profile.pwaShortName ?? view.name.slice(0, 24),
+    display: "standalone",
+    background_color: "#ffffff",
+    theme_color: view.design.accent,
+    icons: [192, 512].map((size) => ({
+      src: base + "/" + size + ".png",
+      type: "image/png",
+      sizes: size + "x" + size,
+    })),
+  };
+}
+
+export function appIcon(view: View) {
+  return view.assets.find((a) => a.id === (view.profile.pwaIcon ?? view.profile.logo) && a.kind === "image");
 }
 
 export async function checkCart(

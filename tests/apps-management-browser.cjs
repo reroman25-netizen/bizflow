@@ -49,11 +49,15 @@ module.exports = async (p, second, shot = async () => {}) => {
   await set("Участие в программе", true);
   await shot("loyalty");
   await save();
-  await open("О витрине");
+  await open("Информация о приложении");
   await dlg
     .getByLabel("Описание")
     .fill("Керамика ручной работы и мастер-классы");
   await dlg.getByRole("button", { name: "Логотип 1", exact: true }).click();
+  await dlg.getByLabel("Короткое имя PWA").fill("Atelier");
+  await dlg.getByLabel("Код цвета").fill("#125f83");
+  await dlg.getByLabel("Изображение для").selectOption("pwaIcon");
+  await dlg.getByRole("button", { name: "Иконка 1", exact: true }).click();
   await shot("profile");
   await save();
   await open("Оплата");
@@ -65,10 +69,12 @@ module.exports = async (p, second, shot = async () => {}) => {
     "1200",
   );
   await close();
-  await open("О витрине");
+  await open("Информация о приложении");
   await dlg.getByRole("img", { name: "Логотип" }).waitFor();
+  assert.equal(await dlg.getByLabel("Короткое имя PWA").inputValue(), "Atelier");
+  assert.equal(await dlg.getByLabel("Код цвета").inputValue(), "#125f83");
   await close();
-  for (const name of ["Клиенты", "Регистрация", "Продвижение", "Ссылки и QR"]) {
+  for (const name of ["Клиенты", "Регистрация", "Продвижение"]) {
     await p.locator(".ta-space").getByText(name, { exact: true }).click();
     await dlg.getByText("Ожидает подключения").waitFor();
     await close();
@@ -88,7 +94,7 @@ module.exports.concurrent = async (first, second) => {
     await p.locator(".service-tile").getByText("Мои приложения").click();
     await p.getByLabel("Открыть Atelier").click();
     await p.locator(".ta-dock").getByText("Управление").click();
-    await p.locator(".ta-space").getByText("О витрине").click();
+    await p.locator(".ta-space").getByText("Информация о приложении").click();
     await p.locator("dialog textarea").waitFor();
   };
   await Promise.all([settings(first), settings(second)]);

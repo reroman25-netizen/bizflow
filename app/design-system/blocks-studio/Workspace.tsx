@@ -202,6 +202,7 @@ export function Workspace({ app, guest = false, embedded, activeScreen = true, o
     <div ref={storefront}>
       <Storefront connected={{
         plan: data.plan,
+        brandColor: data.brandColor,
         catalog: owner?.catalog ?? data.storefront,
         buyer: data.storefront,
         save,

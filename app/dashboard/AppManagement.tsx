@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import {
   Banknote,
   Check,
@@ -6,6 +6,7 @@ import {
   Gift,
   Truck,
   Image as Picture,
+  Upload,
 } from "lucide-react";
 import { Card, PrimaryButton } from "@/components/business-ui";
 import { getSupabaseClient } from "@/lib/supabaseClient";
@@ -13,6 +14,7 @@ import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { providers } from "./PayOverview";
 import { useMedia } from "./AppStudio";
 import { StorefrontAddress } from "./StorefrontAddress";
+import { uploadSlideMedia } from "@/lib/uploadSlideMedia";
 
 export const sections: Record<string, string> = {
   "Информация о приложении": "profile",
@@ -114,6 +116,7 @@ type Props = {
   accessToken?: string;
   done: (name: string, shop: boolean) => void;
   lock: (busy: boolean) => void;
+  onAddressSaved?: () => void;
 };
 export async function appSettingsRequest(business: string, id: string, accessToken?: string,
   { signal, body, point = false }: { signal?: AbortSignal; body?: object; point?: boolean } = {}) {
@@ -131,7 +134,7 @@ export async function appSettingsRequest(business: string, id: string, accessTok
   return state;
 }
 
-export function AppManagement({ business, id, section, accessToken, done, lock }: Props) {
+export function AppManagement({ business, id, section, accessToken, done, lock, onAddressSaved }: Props) {
   const [model, load] = useState<AppSettings>(),
     [value, edit] = useState<Fields>({}),
     [tick, reload] = useState(0);
@@ -139,6 +142,10 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
     [error, warn] = useState(""),
     [conflict, stale] = useState(false);
   const media = useMedia({ business, id }, section === "profile");
+  const [assetField, selectAssetField] = useState<"logo" | "pwaIcon">("logo");
+  const [uploaded, rememberUpload] = useState<Record<string, string>>({});
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState("");
   useEffect(() => {
     const c = new AbortController();
     load(undefined);
@@ -176,10 +183,12 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
     (k) => value[k] === true && !allowed(caps[k]),
   );
   function put(k: string, v?: string | boolean | number) {
-    const next = { ...value };
-    if (v === undefined || v === "") delete next[k];
-    else next[k] = v;
-    edit(next);
+    edit((old) => {
+      const next = { ...old };
+      if (v === undefined || v === "") delete next[k];
+      else next[k] = v;
+      return next;
+    });
   }
   async function save() {
     saving(true);
@@ -251,7 +260,7 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
     numeric = false,
     inherit = key,
   ) {
-    const fallback = defaults[inherit];
+    const fallback = section === "profile" ? undefined : defaults[inherit];
     return (
       <label className="am-field" key={key}>
         {label}
@@ -294,7 +303,34 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
     },
     0,
   );
-  const logo = media.assets.find((a) => a.id === (value.logo ?? defaults.logo));
+  const imageUrl = (id: Fields[string] | undefined) =>
+    typeof id === "string" ? uploaded[id] ?? media.assets.find((a) => a.id === id)?.url : undefined;
+  const logo = imageUrl(value.logo);
+  const pwaIcon = imageUrl(value.pwaIcon) ?? logo;
+
+  async function uploadImage(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    setUploadError("");
+    lock(true);
+    try {
+      const result = await uploadSlideMedia({ businessId: business, appId: id, file });
+      if (!result.url || !result.assetId) {
+        setUploadError(result.error ?? "Не удалось загрузить изображение.");
+        return;
+      }
+      const { assetId, url } = result;
+      rememberUpload((old) => ({ ...old, [assetId]: url }));
+      put(assetField, assetId);
+      media.refresh();
+    } finally {
+      input.value = "";
+      lock(false);
+      setUploading(false);
+    }
+  }
   return (
     <div className="am-settings">
       <div className="am-scope">
@@ -305,7 +341,7 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
             ? "Настройки применяются только к этому приложению."
             : "Настройки этого приложения вступят в силу после подключения нового движка."}
       </div>
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy || uploading}>
         {section === "payments" && (
           <>
             <h3>TIYIN PAY</h3>
@@ -392,7 +428,7 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
           <>
             <div className="tb-row">
               {logo ? (
-                <img className="am-logo" src={logo.url} alt="Логотип" />
+                <img className="am-logo" src={logo} alt="Логотип" />
               ) : (
                 <span className="tb-icon">
                   <Picture />
@@ -405,9 +441,33 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
                 disabled={!value.logo}
                 onClick={() => put("logo")}
               >
-                {value.logo ? "Как у бизнеса" : "От бизнеса"}
+                {value.logo ? "Сбросить" : "По названию"}
               </button>
             </div>
+            <div className="tb-row">
+              {pwaIcon ? <img className="am-logo" src={pwaIcon} alt="Иконка PWA" />
+                : <span className="tb-icon"><Picture /></span>}
+              <strong className="tb-grow">Иконка PWA</strong>
+              <button type="button" className="am-reset" disabled={!value.pwaIcon}
+                onClick={() => put("pwaIcon")}>
+                {value.pwaIcon ? "Использовать логотип" : "По умолчанию"}
+              </button>
+            </div>
+            <label className="am-field">
+              Изображение для
+              <select className="ta-input" value={assetField}
+                onChange={(e) => selectAssetField(e.target.value === "pwaIcon" ? "pwaIcon" : "logo")}>
+                <option value="logo">Логотипа витрины</option>
+                <option value="pwaIcon">Иконки PWA</option>
+              </select>
+            </label>
+            <label className="tb-row">
+              <Upload size={18} />
+              <span className="tb-grow">{uploading ? "Загружаем…" : assetField === "logo" ? "Загрузить логотип" : "Загрузить иконку"}</span>
+              <input type="file" className="sr-only" accept="image/*" onChange={(event) => void uploadImage(event)} />
+            </label>
+            {uploadError && <p role="alert" className="am-alert">{uploadError}</p>}
+            <p className="tb-muted">Или выберите изображение из медиатеки</p>
             <div className="am-images">
               {media.assets
                 .filter((a) => a.kind === "image" && !a.archived)
@@ -415,22 +475,31 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
                   <button
                     type="button"
                     key={a.id}
-                    aria-label={"Логотип " + (i + 1)}
-                    aria-pressed={a.id === value.logo}
-                    onClick={() => put("logo", a.id)}
+                    aria-label={(assetField === "logo" ? "Логотип " : "Иконка ") + (i + 1)}
+                    aria-pressed={a.id === value[assetField]}
+                    onClick={() => put(assetField, a.id)}
                   >
                     <img alt="" src={a.url} />
-                    {a.id === value.logo && <Check size={16} />}
+                    {a.id === value[assetField] && <Check size={16} />}
                   </button>
                 ))}
             </div>
-            <p className="tb-muted">
-              {media.error ||
-                "Добавляйте изображения в медиатеке. Пустые поля наследуют данные бизнеса."}
-            </p>
+            {media.error && <p role="status" className="tb-muted">{media.error}</p>}
             {field("name", "Название витрины", 40)}
+            {field("pwaShortName", "Короткое имя PWA", 12)}
+            <label className="am-field">
+              Цвет оформления
+              <span className="flex items-center gap-2">
+                <input type="color" aria-label="Выбрать цвет оформления"
+                  value={/^#[0-9a-f]{6}$/i.test(String(value.brandColor)) ? String(value.brandColor) : "#111827"}
+                  onChange={(e) => put("brandColor", e.target.value)} />
+                <input className="ta-input" aria-label="Код цвета" value={String(value.brandColor ?? "")}
+                  maxLength={7} placeholder="Текущий цвет"
+                  onChange={(e) => put("brandColor", e.target.value)} />
+              </span>
+            </label>
             {process.env.NEXT_PUBLIC_TIYIN_APPS === "1" && (
-              <StorefrontAddress business={business} app={id} name={model.name} lock={lock} />
+              <StorefrontAddress business={business} app={id} name={model.name} lock={lock} onSaved={onAddressSaved} />
             )}
             <label className="am-field">
               Тип приложения
@@ -449,7 +518,7 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
                 className="ta-input"
                 rows={3}
                 maxLength={500}
-                placeholder={String(defaults.description || "Как у бизнеса")}
+                placeholder="Описание витрины"
                 value={String(value.description ?? "")}
                 onChange={(e) =>
                   put("description", e.target.value.replace(/[\r\n]/g, " "))
@@ -481,6 +550,7 @@ export function AppManagement({ business, id, section, accessToken, done, lock }
         <PrimaryButton
           disabled={
             busy ||
+            uploading ||
             invalid ||
             conflict ||
             (section === "profile" && !String(value.name ?? "").trim())

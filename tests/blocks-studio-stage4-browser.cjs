@@ -189,9 +189,10 @@ async function run() {
     console.log("PASS scoped editor duplicates, moves, hides and removes a block");
 
     await buyerTab(owner,"Главная").click();
-    for (const name of ["Витрина","Товары и услуги","Финансы","Оплата","Доставка","Клиенты","Настройки PWA"])
+    for (const name of ["Витрина","Товары и услуги","Финансы","Оплата","Доставка","Клиенты"])
       await owner.getByRole("button",{name:new RegExp("^"+name)}).first().waitFor();
-    await owner.getByRole("button",{name:/^Настройки PWA/}).first().click();
+    await owner.locator(".ta-dock").getByText("Управление", { exact: true }).click();
+    await owner.getByRole("button",{name:/^Информация о приложении/}).first().click();
     await owner.getByRole("dialog").getByLabel(/Название/).first().waitFor();
     const profile = owner.getByRole("dialog");
     await profile.getByRole("button",{name:"Логотип 1",exact:true}).click();

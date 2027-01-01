@@ -14,7 +14,7 @@ export function initial(catalog: Catalog): StudioPlan {
 }
 
 
-export function projectBuyer(plan: StudioPlan, buyer: Catalog) {
+export function projectBuyer(plan: StudioPlan, buyer: Catalog, accent?: string) {
   const blocks = plan.blocks.filter((block) => block.visible).map((block): Block => {
     const permitted = new Set(entries(buyer, block.kind).map((item) => item.id));
     return { ...block, ids: block.ids.filter((id) => permitted.has(id)) };
@@ -28,7 +28,7 @@ export function projectBuyer(plan: StudioPlan, buyer: Catalog) {
       .map((item) => categories.has(item.id) ? item : { ...item, image: "", optimized: undefined }),
     media: buyer.media.filter((item) => media.has(item.id)),
   };
-  return { plan: { ...plan, blocks }, storefront };
+  return { plan: { ...plan, settings: accent ? { ...plan.settings, accent } : plan.settings, blocks }, storefront };
 }
 
 // The runtime has already scoped products to visible Blocks Studio blocks.

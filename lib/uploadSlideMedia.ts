@@ -30,12 +30,14 @@ async function convertIphonePhoto(file: File) {
   }
 }
 
-export async function uploadSlideMedia({ businessId, file, signal }: {
+export async function uploadSlideMedia({ businessId, file, signal, appId }: {
   businessId: string;
   file: File;
   signal?: AbortSignal;
-}): Promise<{ url?: string; mediaType?: "image" | "video"; error?: string }> {
+  appId?: string;
+}): Promise<{ url?: string; mediaType?: "image" | "video"; assetId?: string; error?: string }> {
   if (!file.size) return { error: "Выбранный файл пуст." };
+  if (appId && file.size > slideMediaLimits.image) return { error: "Изображение должно быть до 15 МиБ." };
   if (file.size > slideMediaLimits.video) return { error: "Видео должно быть до 50 МиБ, фото — до 15 МиБ." };
 
   try {
@@ -47,7 +49,8 @@ export async function uploadSlideMedia({ businessId, file, signal }: {
     const response = await fetch("/api/dashboard/slide-media", {
       method: "POST",
       signal,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream", "X-Business-Id": businessId },
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream", "X-Business-Id": businessId,
+        ...(appId ? { "X-Tiyin-App": appId } : {}) },
       body,
     });
 
@@ -56,7 +59,8 @@ export async function uploadSlideMedia({ businessId, file, signal }: {
     if (!response.ok || typeof result.url !== "string") {
       return { error: typeof result.error === "string" ? result.error : "Не удалось загрузить медиафайл." };
     }
-    return { url: result.url, mediaType: result.mediaType === "video" ? "video" : "image" };
+    return { url: result.url, mediaType: result.mediaType === "video" ? "video" : "image",
+      assetId: typeof result.assetId === "string" ? result.assetId : undefined };
   } catch {
     return { error: "Не удалось загрузить медиафайл. Проверьте соединение и повторите попытку." };
   }

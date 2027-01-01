@@ -42,6 +42,9 @@ export type Product = {
 export type Profile = Partial<
   Record<
     | "logo"
+    | "pwaIcon"
+    | "pwaShortName"
+    | "brandColor"
     | "address"
     | "hours"
     | "phone"
