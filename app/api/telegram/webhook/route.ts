@@ -1,3 +1,4 @@
+import { handleManagedBotEvent } from "@/lib/managedTelegram.server";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import {
@@ -68,6 +69,8 @@ export async function POST(req: NextRequest) {
     if (!update || typeof update !== "object" || Array.isArray(update)) {
       return NextResponse.json({ ok: false }, { status: 400 });
     }
+    const managed = await handleManagedBotEvent(update, getNotifyBotToken());
+    if (managed) return managed;
     const cb = update.callback_query;
     if (typeof cb?.data !== "string" || typeof cb.id !== "string" || !cb.id) {
       return NextResponse.json({ ok: true });

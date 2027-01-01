@@ -1,3 +1,4 @@
+import { handleManagedBotEvent } from "@/lib/managedTelegram.server";
 import { NextRequest } from "next/server";
 import {
   privateTelegramActor,
@@ -17,7 +18,10 @@ export async function POST(req: NextRequest) {
   )
     return new Response(null, { status: 403 });
   try {
-    const { message: m } = await req.json();
+    const update = await req.json();
+    const managed = await handleManagedBotEvent(update, token.trim());
+    if (managed) return managed;
+    const { message: m } = update;
     const actor = privateTelegramActor(m?.from, m?.chat);
     const id = String(m?.text || "").match(/^\/start id_([a-f0-9]{48})$/)?.[1];
     if (actor && id && Math.abs(Date.now() / 1000 - Number(m.date)) < 180) {

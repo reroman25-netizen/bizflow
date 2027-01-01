@@ -29,7 +29,10 @@ export function privateTelegramActor(
 }
 
 export function verifiedCourierMiniAppActor(initData: string, maxAgeSeconds = 300): string | null {
-  const token = getCourierBotToken();
+  return verifiedTelegramMiniAppActor(initData, getCourierBotToken(), maxAgeSeconds);
+}
+
+export function verifiedTelegramMiniAppActor(initData: string, token: string, maxAgeSeconds = 300): string | null {
   if (!token || !initData || initData.length > 8192) return null;
   const params = new URLSearchParams(initData);
   const keys = Array.from(params.keys());
@@ -39,7 +42,7 @@ export function verifiedCourierMiniAppActor(initData: string, maxAgeSeconds = 30
   const age = Math.floor(Date.now() / 1000) - authDate;
   if (!/^[0-9a-f]{64}$/i.test(hash) || !Number.isSafeInteger(authDate) || age < -30 || age > maxAgeSeconds) return null;
 
-  // Verify Telegram's Web App data-check string against the dedicated bot.
+  // Verify Telegram's Web App data-check string against the selected bot.
   params.delete("hash");
   const check = Array.from(params.entries()).map(([key, value]) => `${key}=${value}`).sort().join("\n");
   const key = createHmac("sha256", "WebAppData").update(token).digest();
