@@ -17,6 +17,7 @@ const apps = [
 ].map((app) => ({ ...app, logoUrl: "/tiyin-mark-light.png", business: business.id, shop: true, blocksWorkspace: true, published: 1, revision: 1 }));
 const settings = { background: "#fff", accent: "#db4545", padding: 8, gap: 12, nav: "floating", navLabels: true, header: "compact", search: true };
 const logo = "/tiyin-mark-light.png";
+const fixtureOrder = "40000000-0000-4000-8000-000000000001";
 const studioPath = "/design-system/blocks-studio/catalog-live/data";
 
 async function check(browser, width) {
@@ -40,6 +41,18 @@ async function check(browser, width) {
       if (url.origin === identity) {
         if (url.pathname === "/auth/v1/user") return route.fulfill({ json: owner });
         if (url.pathname === "/rest/v1/businesses") return route.fulfill({ json: [business] });
+        if (["/rest/v1/orders", "/rest/v1/clients"].includes(url.pathname)) {
+          assert.equal(url.searchParams.get("business_id"), "eq." + business.id);
+          const isOrder = url.pathname.endsWith("/orders");
+          if (request.method() === "HEAD") return route.fulfill({
+            status: 200, headers: { "Access-Control-Expose-Headers": "Content-Range", "Content-Range": "*/" + (isOrder ? "1" : "2") },
+          });
+          if (isOrder && !url.searchParams.has("id")) return route.fulfill({ json: [{
+            id: fixtureOrder, business_id: business.id, order_code: "TITAN-42",
+            client_name: "Асель", client_phone: "+77001234567", total_price: 700, items: [],
+            status: "new", payment_status: "paid", created_at: new Date(Date.now() - 60000).toISOString(),
+          }] });
+        }
         return route.fulfill({ json: [] });
       }
       if (url.origin !== base) return route.abort();
@@ -75,10 +88,54 @@ async function check(browser, width) {
           plan: { settings, blocks: [] }, published: true, revision: 1,
         } });
       }
+      if (url.pathname === "/api/dashboard/inbox") return route.fulfill({ json: {
+        origins: [], events: [{ key: "payment:" + fixtureOrder, order_id: fixtureOrder, kind: "payment_paid", at: new Date().toISOString() }],
+        marks: {},
+      } });
+      if (url.pathname === "/api/telegram/managed/settings" && url.searchParams.get("action") === "workspace") {
+        assert.equal(url.searchParams.get("businessId"), business.id);
+        return route.fulfill({ json: { shops: [
+          { ...apps[0], businessId: business.id, botId: 1, username: "FixtureShopBot", channel: "Канал Titan" },
+          { ...apps[1], businessId: "other", botId: 2, username: "OtherShopBot", channel: "Чужой канал" },
+        ] } });
+      }
       if (url.pathname === "/api/dashboard/tracking-links") return route.fulfill({ json: { storefronts: [], links: [] } });
       if (url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
       return route.continue();
     });
+
+    await page.goto(base + "/business");
+    const dock = page.getByRole("navigation", { name: "Разделы кабинета" });
+    const navigation = name => dock.getByRole("button", { name: name === "Входящие" ? /^Входящие/ : name, exact: name !== "Входящие" });
+    await navigation("OS").waitFor();
+    assert.deepEqual((await dock.getByRole("button").allTextContents()).map(label => label.replace(/\d+$/, "").trim()),
+      ["Главная", "OS", "Финансы", "Входящие"]);
+    assert.equal(await page.getByRole("heading", { name: "Мои приложения", exact: true }).count(), 0);
+    await navigation("OS").click();
+    await page.getByRole("heading", { name: "Рабочие показатели", exact: true }).waitFor();
+    assert.equal(await navigation("OS").locator("svg rect").count(), 3);
+    assert.equal(await navigation("OS").locator("svg circle").count(), 1);
+    assert.equal(await dock.getByRole("button").evaluateAll(buttons => new Set(buttons.map(b =>
+      Math.round(b.getBoundingClientRect().width) + ":" + b.getBoundingClientRect().height)).size), 1);
+    await page.getByRole("button", { name: /Клиенты 2/ }).waitFor();
+    await page.getByRole("button", { name: /Новые события 1/ }).waitFor();
+    await page.getByRole("button", { name: "7 дней", exact: true }).click();
+    await page.getByRole("button", { name: /Заказы 1/ }).waitFor();
+    await page.getByRole("button", { name: /Оборот 700\s*₸/ }).waitFor();
+    await page.getByText("@FixtureShopBot · Канал Titan").waitFor();
+    assert.equal(await page.getByText(/Чужой канал/).count(), 0);
+    assert.match(await page.getByRole("link", { name: "История" }).getAttribute("href"), /#publications$/);
+    if (process.env.TIYIN_OS_CAPTURE && width === 390) {
+      await page.screenshot({ path: process.env.TIYIN_OS_CAPTURE, fullPage: true });
+    }
+    await page.getByRole("button", { name: "Профиль пользователя" }).click();
+    await page.getByRole("heading", { name: "Профиль", exact: true }).waitFor();
+    await page.getByRole("link", { name: /Данные аккаунта/ }).waitFor();
+    assert.equal(await page.getByRole("heading", { name: "Сервисы и инструменты" }).count(), 0);
+    await navigation("Финансы").click();
+    await page.locator(".finance").waitFor();
+    await navigation("Входящие").click();
+    await page.getByRole("group", { name: "Входящие", exact: true }).waitFor();
 
     await page.goto(base + "/business?service=apps");
     await page.getByRole("button", { name: "Открыть Titan" }).click();

@@ -1,0 +1,35 @@
+.os-workspace { gap: 18px; }
+.os-workspace .os-work-period { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.os-work-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.os-work-metric {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
+  gap: 4px;
+  padding: 12px;
+  text-align: start;
+}
+.os-work-metric strong { font-size: clamp(16px, 5vw, 22px); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.os-work-metric small, .os-work-connection p { color: var(--tiyin-muted); font-size: 12px; }
+.os-work-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--tiyin-blue-soft);
+  color: var(--tiyin-blue);
+}
+.os-work-list { padding-inline: 12px; }
+.os-work-list > :not(:last-child) { border-bottom: 1px solid var(--ui-line, var(--tiyin-bg)); }
+.os-work-connection { padding-block: 10px; }
+.os-work-connection-label, .os-work-actions { display: flex; align-items: center; gap: 8px; }
+.os-work-connection-label > div { min-width: 0; overflow-wrap: anywhere; }
+.os-work-actions { flex-wrap: wrap; column-gap: 16px; padding-top: 4px; }
+.os-work-actions a { min-height: 44px; }
+.os-profile { max-width: 600px; margin-inline: auto; width: 100%; }
+@media (max-width: 767px) {
+  .os-workspace-shell .os-profile-main { padding-top: calc(12px + var(--os-safe-top)); }
+}

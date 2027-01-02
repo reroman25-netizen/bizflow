@@ -126,3 +126,52 @@ test("queue obeys Retry After and never logs or returns the bot token", async ()
   assert.ok(changes.some(([table]) => table === "telegram_shop_settings"));
   assert.ok(!JSON.stringify(changes).includes(botToken));
 });
+
+test("The OS publication summary reads channels and settings only for the requested owned business", async () => {
+  const originalRpc = admin.rpc;
+  const originalFrom = admin.from;
+  const anotherBusiness = "10000000-0000-4000-8000-000000000003";
+  const anotherApp = "10000000-0000-4000-8000-000000000004";
+  process.env.TIYIN_TELEGRAM_V3 = "1";
+  try {
+    admin.rpc = async (name, args) => {
+      assert.equal(name, "telegram_shop_workspace");
+      assert.deepEqual(args, { p_owner: businessId });
+      return { data: [
+        { id: appId, businessId, botId, name: "Titan", username: "TestBot" },
+        { id: anotherApp, businessId: anotherBusiness, botId: 123, name: "Other", username: "OtherBot" },
+      ] };
+    };
+    admin.from = table => {
+      const filters = {};
+      return {
+        select() { return this; },
+        eq(key, value) { filters[key] = value; return this; },
+        in(key, values) { filters[key] = values; return this; },
+        then(resolve) {
+          assert.equal(filters.business_id, businessId);
+          if (table === "telegram_shop_settings") {
+            assert.deepEqual(filters.bot_id, [botId]);
+            return resolve({ data: [{ app_id: appId, bot_id: botId, enabled: false }] });
+          }
+          assert.equal(table, "telegram_shop_destinations");
+          assert.deepEqual(filters.app_id, [appId]);
+          assert.equal(filters.kind, "channel");
+          return resolve({ data: [{ app_id: appId, bot_id: botId, title: "Новости" }] });
+        },
+      };
+    };
+    const response = await manageShopTelegram(new Request(
+      "https://fixture.invalid/api/telegram/managed/settings?action=workspace&businessId=" + businessId,
+      { headers: { authorization: "Bearer mock" } },
+    ));
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).shops, [
+      { id: appId, businessId, botId, name: "Titan", username: "TestBot", channel: "Новости", enabled: false },
+    ]);
+  } finally {
+    delete process.env.TIYIN_TELEGRAM_V3;
+    admin.rpc = originalRpc;
+    admin.from = originalFrom;
+  }
+});

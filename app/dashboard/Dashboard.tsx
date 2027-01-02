@@ -5,7 +5,8 @@ import { appWorkspaceHref, type AppView } from "@/lib/tiyinAppsNavigation";
 import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
 import { Home as EcosystemHome } from "@/app/business/os/Home";
 import { TelegramInsets } from "@/app/business/os/TelegramInsets";
-import { BusinessTurnover, MyApps } from "@/app/business/os/BusinessSummary";
+import { Workstation, WorkspaceIcon, type WorkspacePeriod } from "@/app/business/os/Workstation";
+import { BusinessTurnover } from "@/app/business/os/BusinessSummary";
 import { useMonthlyTurnover } from "./useMonthlyTurnover";
 import { Finance } from "./Finance";
 import { Inbox as InboxFeed } from "./Inbox";
@@ -13,7 +14,7 @@ import { confirmed } from "./finance";
 import { CatalogV2 } from "./CatalogV2";
 import { PayOverview, type PaymentPanel } from "./PayOverview";
 import type { PaymentSettingsPublic } from "@/lib/types";
-import { ServiceGrid, Summary } from "@/components/business-ui/Services";
+import { Summary } from "@/components/business-ui/Services";
 import Identity from "@/app/auth/Identity";
 import { BusinessAppActions } from "@/components/BusinessAppActions";
 import { CatalogSettings } from "./CatalogSettings";
@@ -112,7 +113,7 @@ import { OrderDeliveryControl } from "@/components/OrderDeliveryControl";
 import { evaluateClientDelivery } from "@/lib/deliveryPricing";
 import { CURRENT_OFFER_VERSION } from "@/lib/legalDocs";
 
-type MainTab = "finance" | "ledger" | "alerts" | "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products" | "analytics";
+type MainTab = "os" | "finance" | "ledger" | "alerts" | "home" | "orders" | "connect" | "ai" | "catalog" | "settings" | "services" | "products" | "analytics";
 type SettingsSection = "menu" | "company" | "payments" | "delivery" | "cashback" | "contacts" | "clients" | "share" | "account" | "billing" | "communications" | "ai";
 
 const SOURCE_LABELS: Record<string, { label: string; className: string }> = {
@@ -194,7 +195,7 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview, unified = false, blocksOnly = false, initialService, initialApp, ecosystemHref = tiyinOsHome, publicHome = false }: { preview?: BusinessPreviewData; unified?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; initialApp?: { app: string; view: AppView }; ecosystemHref?: string; publicHome?: boolean }) {
+export default function Dashboard({ preview, unified = false, blocksOnly = false, telegramEnabled = false, initialService, initialApp, ecosystemHref = tiyinOsHome, publicHome = false }: { preview?: BusinessPreviewData; unified?: boolean; blocksOnly?: boolean; telegramEnabled?: boolean; initialService?: BusinessDestination; initialApp?: { app: string; view: AppView }; ecosystemHref?: string; publicHome?: boolean }) {
   const dashboardPath = unified ? "/business" : "/dashboard";
   const authEntry = "/auth?returnTo=" + encodeURIComponent(initialApp ? appWorkspaceHref(initialApp.app, initialApp.view) : initialService ? businessHref(initialService) : dashboardPath);
   const router = useRouter();
@@ -215,6 +216,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     if (initialService === "catalog") return "catalog";
     if (initialService === "notifications") return "alerts";
     if (initialService === "support") return "connect";
+    if (initialService === "workspace") return "os";
     if (initialService === "profile") return "services";
     if (initialService) return "settings";
     return "home";
@@ -263,10 +265,15 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const listApps = useRef(apps.request);
   listApps.current = apps.request;
   useEffect(() => {
-    if (business?.id && !loading && activeTab === "home" && !apps.demo)
+    if (business?.id && !loading && activeTab === "os" && !apps.demo)
       void listApps.current("list", { logos: "1" });
   }, [business?.id, loading, activeTab, apps.demo]);
-  const turnover = useMonthlyTurnover(business?.id, !loading && activeTab === "home", entries, !!preview);
+  const [workspacePeriod, setWorkspacePeriod] = useState<WorkspacePeriod>(30);
+  const turnover = useMonthlyTurnover(business?.id, !loading && (activeTab === "home" || activeTab === "os"),
+    entries, !!preview, activeTab === "os" ? workspacePeriod : 30);
+  const workspaceOrders = useMemo(() => orders.map(order => order.id).slice(0, 1000).join(","), [orders]);
+  const workspaceVersion = useMemo(() => orders.slice(0, 1000)
+    .map(order => [order.id, order.status, order.payment_status, order.receipt_uploaded_at].join(":")).join(","), [orders]);
   const inApps = activeTab === "services" && apps.route !== "os";
   const inApp = inApps && apps.route !== "list";
   const appOrders = inApp && apps.route === "orders";
@@ -283,7 +290,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     }
   }, [preview, initialApp, initialService, restoringApp, inApps, inApp, apps.scope.app_id, apps.route]);
   const scrollTarget = useScreenPosition(activeTab + (inApps ? apps.scope.app_id + apps.route : "") + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
-  const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [orderSourceFilter, setOrderSourceFilter] = useState<string>("all");
   const [inboxSettings, setInboxSettings] = useState(false);
@@ -304,7 +310,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     setUploadError("");
     if (!parent) {
       if (initialService) router.push(ecosystemHref);
-      else setActiveTab("services");
+      else setActiveTab(activeTab === "services" ? "home" : "services");
       return;
     }
     scrollTarget.current = parent.offset;
@@ -314,11 +320,12 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     setDeliveryPanel(parent.deliveryPanel);
     setCatalogPanel(parent.catalogPanel);
     setOrdersSubTab(parent.ordersSubTab);
+    setInboxSettings(false);
     setOrderFocus(parent.orderFocus);
     setOrderSourceFilter(parent.orderSourceFilter);
     setTrail(trail.slice(0,-1));
   };
-  const nested = trail.length > 0 || ["settings","catalog","products","analytics"].includes(activeTab);
+  const nested = trail.length > 0 || (activeTab === "services" && !inApps) || ["settings","catalog","products","analytics"].includes(activeTab);
   function backAction(){
     if(inApps){
       if(inApp) apps.back();
@@ -350,7 +357,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     return ()=>window.removeEventListener("popstate",pop);
   },[canBack]);
   const rootTab = trail[0]?.activeTab ?? activeTab;
-  const selectedTab = ["orders","connect","alerts"].includes(activeTab)?"orders":["catalog","settings","products","analytics"].includes(rootTab) ? "services" : rootTab;
+  const selectedTab = ["orders","connect","alerts"].includes(activeTab)?"orders":["catalog","products","analytics"].includes(rootTab) ? "os" : rootTab;
 
   // Telegram order recipients (owner / managers without dashboard access)
   const [ownerChannel,setOwnerChannel]=useState<string|null>(null);
@@ -1024,19 +1031,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       window.clearInterval(intervalId);
     };
   }, [business?.id, playOrderChime, fireSystemBannerNotification]);
-
-  useEffect(() => {
-    if (!accessToken || activeTab !== "home") return;
-    const controller = new AbortController();
-    const options = { headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal, cache: "no-store" as const };
-    void Promise.allSettled([
-      fetch("/api/dashboard/couriers", options).then(async response => response.ok && (await response.json()).couriers?.some((courier: { is_active?: boolean }) => courier.is_active) === true),
-      fetch("/api/dashboard/ai-center", options).then(async response => response.ok && Boolean((await response.json()).aiConfig?.ai_enabled)),
-    ]).then(([own, ai]) => {
-      if (!controller.signal.aborted) setHomeServices({ own: own.status === "fulfilled" && own.value, ai: ai.status === "fulfilled" && ai.value });
-    });
-    return () => controller.abort();
-  }, [accessToken, activeTab]);
 
   const openSettings = (sec: SettingsSection) => {
     setInboxAi(undefined);
@@ -2151,7 +2145,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const newOrdersCount = orders.filter((o) => o.status === "new").length;
   const analysisOrders = activeTab === "analytics" ? ordersInPeriod(orders,analyticsPeriod) : [];
 
-  const checksCount = orders.filter(order => order.payment_status === "pending_review").length;
   const sourceFilter = appOrders ? apps.source : orderSourceFilter;
   const filteredOrders = (appOrders ? apps.orders : orders).filter(order =>
     (!appOrders || [order.order_code,order.client_name,order.client_phone].join(" ").toLowerCase().includes(apps.query.trim().toLowerCase())) &&
@@ -2182,6 +2175,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     badge?: number;
   }[] = [
     { id: "home", label: "Главная", icon: <Home className="w-5 h-5" /> },
+    { id: "os", label: "OS", icon: <WorkspaceIcon /> },
     {id:"finance",label:"Финансы",icon:<WalletCards/>},
     {
       id: "orders",
@@ -2190,7 +2184,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       badge: newOrdersCount > 0 ? newOrdersCount : undefined,
     },
 
-    { id: "services", label: "Профиль", icon: <CircleUserRound className="w-5 h-5" /> },
   ];
 
   const switchScreen=(tab:MainTab)=>{
@@ -2225,12 +2218,17 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       setActiveTab("services");
     }
   }
+  function openProfile() {
+    remember();
+    switchScreen("services");
+  }
   function openHomeService(service: BusinessDestination) {
     if (service === "apps") return openHomeApps();
     if (service === "telegram") return router.push(businessHref(service));
     if (service === "pay") return openSettings("payments");
     if (service === "delivery") return openSettings("delivery");
-    if (service === "profile") return handleSelectMainTab("services");
+    if (service === "profile") return openProfile();
+    if (service === "workspace") return handleSelectMainTab("os");
     remember();
     if (service === "catalog") {
       setCatalogPanel("editor");
@@ -2381,7 +2379,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
       </aside>}
 
       {/* MOBILE TOP APP BAR (APPLE FROSTED HEADER) */}
-      {!inApps && activeTab !== "home" && <header className="tb-mobile-header md:hidden bg-white/85 backdrop-blur-xl border-b border-[#E5E5EA] px-4 h-14 flex items-center justify-between sticky top-0 z-30">
+      {!inApps && !["home", "os", "services"].includes(activeTab) && <header className="tb-mobile-header md:hidden bg-white/85 backdrop-blur-xl border-b border-[#E5E5EA] px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
             href={ecosystemHref}
@@ -2505,8 +2503,8 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
 
       {/* MAIN CONTENT AREA */}
       <main className={"tb-content flex-1 w-full max-w-[960px] mx-auto " +
-        (activeTab === "home" ? "os-dashboard-main" : ((activeTab === "orders" && ordersSubTab === "orders" || activeTab === "alerts") && !inboxSettings
-          ? "px-3 pt-2 pb-28 md:py-6 md:px-8" : "px-4 pt-4 pb-28 md:py-8 md:px-8") + (inApps ? " os-apps-main" : ""))}>
+        (activeTab === "home" || activeTab === "os" ? "os-dashboard-main" : ((activeTab === "orders" && ordersSubTab === "orders" || activeTab === "alerts") && !inboxSettings
+          ? "px-3 pt-2 pb-28 md:py-6 md:px-8" : "px-4 pt-4 pb-28 md:py-8 md:px-8") + (inApps ? " os-apps-main" : activeTab === "services" ? " os-profile-main" : ""))}>
 
         {preview && activeTab !== "home" && <p className="tb-preview-label">Предпросмотр · демонстрационные данные <a className="underline" href="/design-system/business-preview?state=create">Первый запуск</a></p>}
         {saveNotice && (
@@ -2529,37 +2527,24 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
             startCreate={startCreateApp} onCreateShown={() => setStartCreateApp(false)} />
         </div>}
         {!inApps && nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
-        {!inApps && activeTab === "services" && <div className="tb-stack">
-          <header className="tb-row workspace-header service-heading"><h1 className="tb-grow">Профиль</h1></header>
+        {!inApps && activeTab === "services" && <section className="os-profile tb-stack" aria-labelledby="profile-heading">
+          <header className="tb-row workspace-header service-heading">
+            <span className="tb-icon" aria-hidden><CircleUserRound size={22} /></span>
+            <h1 id="profile-heading" className="tb-grow">Профиль</h1>
+          </header>
           <Card>
-            <MenuRow icon={<Building2 />} title={business.name} description="Данные бизнеса и реквизиты" onClick={() => openSettings("company")} />
-            <MenuRow icon={<Settings />} title="Настройки" description="Аккаунт, тариф и управление бизнесом" onClick={() => openSettings("menu")} />
-            <MenuRow icon={<QrCode />} title="Ссылки и QR" onClick={() => openHomeApps()} />
-            <MenuRow icon={<BarChart3 />} title="Статистика витрин" onClick={() => openSettings("share")} />
-            {homeServices.own && <MenuRow icon={<Truck />} title="Диспетчерская доставки" href={preview ? "/design-system/business-preview/delivery" : "/delivery"} />}
-            {unified && <BusinessAppActions ecosystemHref={ecosystemHref} />}
+            <MenuRow icon={<CircleUserRound />} title="Данные аккаунта" description="TIYIN ID" href="/auth/security" />
+            <MenuRow icon={<Building2 />} title="Данные бизнеса" description={business.name} onClick={() => openSettings("company")} />
+            <MenuRow icon={<Settings />} title="Настройки" description="Контакты, тариф и параметры бизнеса" onClick={() => openSettings("menu")} />
+            <MenuRow icon={<ShieldCheck />} title="Безопасность" description="Вход и устройства" onClick={() => openSettings("account")} />
+            <MenuRow icon={<Bell />} title="Уведомления" description="Получатели, push и звук" onClick={() => {
+              remember(); setInboxSettings(true); switchScreen("alerts");
+            }} />
+            <MenuRow icon={<MessageSquare />} title="Поддержка" onClick={() => { remember(); switchScreen("connect"); }} />
           </Card>
-          <h2>Сервисы и инструменты</h2>
-          <ServiceGrid details={{
-            products: dataErrors.products ? undefined : `Товары и услуги · ${products.length}`,
-            crm: dataErrors.clients ? undefined : `База клиентов · ${clients.length}`,
-            payments: !dataErrors.orders && checksCount ? `Чеки на проверку · ${checksCount}` : undefined,
-            delivery: business.delivery_enabled ? "Доставка включена" : "Доставка выключена",
-            analytics: dataErrors.orders ? undefined : `Заказы · ${orders.length}`,
-            ai: homeServices.ai ? "AI включён" : undefined,
-          }} open={key => {
-            if(key==="apps"){remember();apps.openList();}
-            else if (key === "crm") {
-              remember();
-              setOrdersSubTab("clients");
-              setActiveTab("orders");
-            } else if (key === "catalog" || key === "products" || key === "analytics") {
-              remember();
-              setCatalogPanel("editor");
-              setActiveTab(key);
-            } else openSettings(key);
-          }}/>
-        </div>}
+          {unified && <BusinessAppActions showHomeLink={false} />}
+          <Button variant="danger" leftIcon={<LogOut size={18} />} onClick={handleLogout}>Выйти из аккаунта</Button>
+        </section>}
         {(activeTab === "products" || (activeTab==="catalog"&&catalogPanel==="editor")) && (dataErrors.products?<p role="alert">Не удалось загрузить каталог</p>:<CatalogV2 key={"catalog:" + business.id} library={{business,products,onProductsChange:setProducts}} preview={!!preview} apps={()=>{remember();setActiveTab("services");apps.openList()}}/>)}
         {activeTab === "analytics" && <div className="tb-stack">
           <h1>Аналитика</h1>
@@ -2604,11 +2589,19 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
               delivery: (id, delivery) => setDeliveriesByOrder(previous => ({ ...previous, [id]: delivery })),
             }} />}
         {activeTab === "home" && <EcosystemHome open={openHomeService}
-          work={<>
-            <BusinessTurnover {...turnover} open={() => handleSelectMainTab("finance")} />
-            <MyApps items={apps.items} busy={apps.busy} warning={apps.warning}
-              list={() => openHomeApps()} enter={(id) => void openHomeApp(id)} create={() => openHomeApps(true)} />
-          </>} />}
+          work={<BusinessTurnover {...turnover} open={() => handleSelectMainTab("finance")} />} />}
+        {activeTab === "os" && <Workstation key={business.id} business={business.id} token={accessToken}
+          period={workspacePeriod} selectPeriod={setWorkspacePeriod} turnover={turnover.value?.total} turnoverError={turnover.error}
+          orderIds={dataErrors.orders ? undefined : workspaceOrders} activityVersion={workspaceVersion}
+          apps={apps.items.map(item => ({ id: item.id, name: item.name, logoUrl: item.logoUrl, published: apps.blockPublication[item.id] ?? !!(item.live || item.published) }))}
+          busy={apps.busy} warning={apps.warning} telegramEnabled={telegramEnabled}
+          growthEnabled={!preview && process.env.NEXT_PUBLIC_TIYIN_APPS === "1"}
+          previewCounts={preview ? { orders: ordersInPeriod(orders, workspacePeriod === 1 ? "today" : workspacePeriod === 7 ? "week" : "month").length, clients: clients.length } : undefined}
+          openProfile={openProfile} finance={() => handleSelectMainTab("finance")} orders={() => handleSelectMainTab("orders")}
+          clients={() => { remember(); setOrdersSubTab("clients"); switchScreen("orders"); }}
+          events={() => { remember(); switchScreen("alerts"); }}
+          list={() => openHomeApps()} enter={id => void openHomeApp(id)} create={() => openHomeApps(true)}
+          stats={() => openSettings("share")} analytics={() => { remember(); switchScreen("analytics"); }} />}
 
         {/* TAB 2: ORDERS + CLIENTS + TELEGRAM RECIPIENTS */}
         {((activeTab === "orders" && ordersSubTab === "clients") || (appOrders && !apps.feed.failed && !apps.feed.loading)) && (
@@ -3366,8 +3359,6 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
                 <div className="tb-card tb-menu">
                   {!preview && accessToken && <CatalogSettings key={business.id} token={accessToken} shop={business.id} />}
                   <MenuRow icon={<Building2 />} title="Бизнес" description="Профиль и реквизиты" onClick={() => openSettings("company")} />
-                  <MenuRow icon={<CreditCard />} title="Оплата" description="Платёжные системы и счета" onClick={() => openSettings("payments")} />
-                  <MenuRow icon={<Truck />} title="Доставка" description="Свои курьеры, Яндекс и тарифы" onClick={() => openSettings("delivery")} />
                   <MenuRow icon={<Gift />} title="Лояльность" description="Кешбэк и бонусы клиентов" onClick={() => openSettings("cashback")} />
                   <MenuRow icon={<Phone />} title="Контакты" description="Телефон и социальные сети" onClick={() => openSettings("contacts")} />
                   <MenuRow icon={<Bell />} title="Коммуникации" description="TIYIN Connect, рассылки и TIYIN AI" onClick={() => openSettings("communications")} />

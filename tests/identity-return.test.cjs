@@ -53,7 +53,7 @@ test("Only registered local destinations and single storefront order paths survi
 
 
 test("Unified business entries survive both login contexts", () => {
-  for (const path of ["/business", "/business/launch", "/business/os", "/business?service=apps", "/business?service=catalog", "/business?service=pay", "/business?service=delivery", "/business?service=notifications", "/business?service=profile", "/business?service=support"]) {
+  for (const path of ["/business", "/business/launch", "/business/os", "/business?service=apps", "/business?service=catalog", "/business?service=pay", "/business?service=delivery", "/business?service=notifications", "/business?service=profile", "/business?service=workspace", "/business?service=support"]) {
     assert.equal(out.safeTarget(path), path);
     for (const host of ["tiyin.kz", "app.tiyin.kz"])
       assert.equal(out.destination(host, new URLSearchParams({ returnTo: path, from: "consumer" })), path);
@@ -71,4 +71,9 @@ test("An app deep link retains the selected app and view through login", () => {
   assert.equal(out.safeTarget(link + "&app=" + id), null);
   assert.equal(out.safeTarget(link + "&next=https://example.invalid"), null);
   assert.equal(out.safeTarget("/business?service=apps&app=%2F%2Fexample.invalid"), null);
+});
+
+test("A Telegram publication link returns to the personal workspace after login", () => {
+  const link = "/business/telegram?app=aaaaaaaa-0000-4000-8000-000000000001&from=os&compose=1";
+  assert.equal(out.safeTarget(link), link);
 });

@@ -562,7 +562,25 @@ export async function manageShopTelegram(req: Request) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequest("Неверный формат запроса.");
     if (process.env.TIYIN_TELEGRAM_V3 === "1" && req.method === "GET" && body.action === "workspace") {
       const { admin, ownerId } = await ownerSession(req);
-      return safeResult({ shops: checked(await admin.rpc("telegram_shop_workspace", { p_owner: ownerId })) });
+      const shops = checked(await admin.rpc("telegram_shop_workspace", { p_owner: ownerId })) as {
+        id: string; businessId: string; name: string; botId: number | null; username: string | null;
+      }[];
+      if (body.businessId === undefined) return safeResult({ shops });
+      if (typeof body.businessId !== "string" || !uuid.test(body.businessId)) throw new BadRequest(ownerError);
+      const connections = shops.filter(shop => shop.businessId === body.businessId && shop.botId);
+      if (!connections.length) return safeResult({ shops: [] });
+      const [channels, settings] = await Promise.all([
+        admin.from("telegram_shop_destinations").select("app_id,bot_id,title")
+          .eq("business_id", body.businessId).eq("kind", "channel").in("app_id", connections.map(shop => shop.id)),
+        admin.from("telegram_shop_settings").select("app_id,bot_id,enabled")
+          .eq("business_id", body.businessId).in("bot_id", connections.map(shop => shop.botId)),
+      ]);
+      const titles = new Map((checked(channels) ?? []).map(channel => [channel.app_id + "/" + channel.bot_id, channel.title]));
+      const paused = new Set((checked(settings) ?? []).filter(row => !row.enabled).map(row => row.app_id + "/" + row.bot_id));
+      return safeResult({ shops: connections.map(shop => {
+        const key = shop.id + "/" + shop.botId;
+        return { ...shop, channel: titles.get(key), enabled: !paused.has(key) };
+      }) });
     }
     const { bot, admin, ownerId } = await ownerBinding(req, {
       businessId: body.businessId, appId: body.appId, botId: Number(body.botId),

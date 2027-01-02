@@ -8,5 +8,6 @@ export const metadata: Metadata = {
 };
 
 export default function Page() {
-  return <Dashboard unified publicHome blocksOnly={blocksFinalReleaseEnabled()} />;
+  return <Dashboard unified publicHome blocksOnly={blocksFinalReleaseEnabled()}
+    telegramEnabled={process.env.TIYIN_TELEGRAM_V2 === "1" && process.env.TIYIN_TELEGRAM_V3 === "1"} />;
 }

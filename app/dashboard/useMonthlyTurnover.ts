@@ -6,13 +6,12 @@ import { confirmed, day, periodStart, summarize, type Entry } from "./finance";
 
 type Turnover = Pick<ReturnType<typeof summarize>, "total" | "previous" | "change">;
 type Result = { value?: Turnover; error?: boolean };
-const days = 30;
 const pageSize = 200;
 
-export function useMonthlyTurnover(business: string | undefined, active: boolean, entries: Entry[], preview: boolean): Result {
-  const [result, setResult] = useState<Result & { business?: string }>({});
+export function useMonthlyTurnover(business: string | undefined, active: boolean, entries: Entry[], preview: boolean, days = 30): Result {
+  const [result, setResult] = useState<Result & { business?: string; days?: number }>({});
   // Refresh when the existing order synchronization encounters a changed payment.
-  const recentEntries = useMemo(() => JSON.stringify(entries.filter((entry) => entry.time >= periodStart(days * 2, Date.now()))), [entries]);
+  const recentEntries = useMemo(() => JSON.stringify(entries.filter((entry) => entry.time >= periodStart(days * 2, Date.now()))), [entries, days]);
   useEffect(() => {
     if (!business || !active || preview) return;
     let request: AbortController | undefined;
@@ -41,9 +40,9 @@ export function useMonthlyTurnover(business: string | undefined, active: boolean
           rows.push(...data);
           cursor = data.at(-1)!.id;
         }
-        if (!controller.signal.aborted) setResult({ business, value: summarize(confirmed(rows, business!), days, now) });
+        if (!controller.signal.aborted) setResult({ business, days, value: summarize(confirmed(rows, business!), days, now) });
       } catch {
-        if (!controller.signal.aborted) setResult({ business, error: true });
+        if (!controller.signal.aborted) setResult({ business, days, error: true });
       }
     }
     void refresh();
@@ -54,7 +53,7 @@ export function useMonthlyTurnover(business: string | undefined, active: boolean
       clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [business, active, preview, recentEntries]);
+  }, [business, active, preview, days, recentEntries]);
   if (preview) return { value: summarize(entries, days, Date.now()) };
-  return result.business === business ? result : {};
+  return result.business === business && result.days === days ? result : {};
 }

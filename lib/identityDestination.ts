@@ -27,7 +27,7 @@ export function safeTarget(value: string | null) {
     const keys = [...query.keys()];
     const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
     if (new Set(keys).size === keys.length && keys.every(key =>
-      key === "compose" ? query.get(key) === "1" : key === "from" ? query.get(key) === "apps" :
+      key === "compose" ? query.get(key) === "1" : key === "from" ? ["apps", "os"].includes(query.get(key) ?? "") :
         (key === "app" || key === "product") && id.test(query.get(key) || "")
     )) return "/business/telegram?" + query.toString();
   }

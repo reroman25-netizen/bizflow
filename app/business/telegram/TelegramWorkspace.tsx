@@ -34,8 +34,8 @@ const field = "w-full rounded-xl bg-white px-3 py-3 border border-slate-300 text
 const root = "/business/telegram";
 
 export type TelegramDemo = { shops: Shop[]; overview: Overview; products: Product[] };
-function appHref(app: string, compose = false, product?: string) {
-  return root + "?" + new URLSearchParams({ app, ...(compose ? { compose: "1" } : {}), ...(product ? { product } : {}) });
+function appHref(app: string, compose = false, product?: string, fromOs?: boolean) {
+  return root + "?" + new URLSearchParams({ app, ...(compose ? { compose: "1" } : {}), ...(product ? { product } : {}), ...(fromOs ? { from: "os" } : {}) });
 }
 async function request(action: string, shop?: Shop, body?: Record<string, unknown> | FormData) {
   const { data: { session } } = await getSupabaseClient().auth.getSession();
@@ -65,8 +65,8 @@ function Tile({ icon, title, detail, selected, onClick, disabled }: {
     {detail && <span className="tb-muted text-xs font-normal">{detail}</span>}</Button>;
 }
 
-export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, demo, fromApps }: {
-  appId?: string; catalogProduct?: string; compose: boolean; enabled: boolean; demo?: TelegramDemo; fromApps?: boolean;
+export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, demo, fromApps, fromOs }: {
+  appId?: string; catalogProduct?: string; compose: boolean; enabled: boolean; demo?: TelegramDemo; fromApps?: boolean; fromOs?: boolean;
 }) {
   const router = useRouter();
   const [shops, setShops] = useState<Shop[] | null>(demo?.shops ?? null);
@@ -82,15 +82,15 @@ export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, dem
   }, [enabled, demo]);
   const shop = shops?.find(item => item.id === (demo ? demoApp : appId));
   const returnApp = fromApps && appDestination(appId, "home");
-  const returnHref = returnApp ? appWorkspaceHref(returnApp.app) : "/business";
+  const returnHref = returnApp ? appWorkspaceHref(returnApp.app) : fromOs ? "/business?service=workspace" : "/business";
   const go = (id?: string, edit = false) => {
     if (demo) { setDemoApp(id); setDemoCompose(edit); }
-    else router.push(id ? appHref(id, edit, edit ? catalogProduct : undefined) :
+    else router.push(id ? appHref(id, edit, edit ? catalogProduct : undefined, fromOs) :
       root + (catalogProduct ? "?compose=1&product=" + encodeURIComponent(catalogProduct) : ""));
   };
   const back = () => {
     if (shop && (demo ? demoCompose : compose)) go(shop.id);
-    else if (returnApp || !shop) router.push(returnHref);
+    else if (returnApp || fromOs || !shop) router.push(returnHref);
     else go();
   };
   useTelegramBack(back);
@@ -140,6 +140,9 @@ function ShopScreen({ shop, compose, productId, choose, create, finish, demo, re
     setOverview(data);
   }, [shop, demo]);
   useEffect(() => { void load().catch(e => setError(e.message)); }, [load]);
+  useEffect(() => {
+    if (!compose && location.hash === "#publications") document.getElementById("publications")?.scrollIntoView();
+  }, [compose, shop.id]);
   const run = async (fn: () => Promise<void>) => {
     if (running.current) return;
     running.current = true; setBusy(true); setError(""); setNote("");
@@ -185,7 +188,7 @@ function ShopScreen({ shop, compose, productId, choose, create, finish, demo, re
       <Tile icon={<BarChart3 size={21} />} title="Статистика" onClick={() => open("stats")} />
     </div>
     {!panel && message}
-    <section className="tb-stack">
+    <section id="publications" className="tb-stack">
       <div className="flex items-center justify-between"><h2 className="font-semibold">Публикации</h2>
         {shop.botId && <Button size="icon" variant="ghost" aria-label="Обновить публикации" loading={busy} onClick={() => void run(load)}><RefreshCw size={18} /></Button>}</div>
       {overview?.history.length ? <Card>{overview.history.map(entry => <div key={entry.id} className="space-y-1 px-3 py-3">

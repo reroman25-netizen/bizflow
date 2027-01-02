@@ -11,5 +11,6 @@ export default async function BusinessPage({ searchParams }: { searchParams: Pro
   const destination = businessDestination(query.service);
   const app = destination === "apps" ? appDestination(query.app, query.view) : undefined;
   if (destination === "telegram") redirect("/business/telegram");
-  return <Dashboard key={destination ?? "business"} unified initialService={destination} initialApp={app} blocksOnly={blocksFinalReleaseEnabled()} />;
+  return <Dashboard key={destination ?? "business"} unified initialService={destination} initialApp={app} blocksOnly={blocksFinalReleaseEnabled()}
+    telegramEnabled={process.env.TIYIN_TELEGRAM_V2 === "1" && process.env.TIYIN_TELEGRAM_V3 === "1"} />;
 }

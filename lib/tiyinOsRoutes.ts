@@ -1,9 +1,9 @@
 export const tiyinOsHome = "/business/os";
 
-const destinations = ["apps", "telegram", "catalog", "pay", "delivery", "notifications", "profile", "support"] as const;
+const destinations = ["apps", "telegram", "catalog", "pay", "delivery", "notifications", "workspace", "profile", "support"] as const;
 export type BusinessDestination = (typeof destinations)[number];
 
-const cabinetTabs = ["home", "finance", "alerts", "orders", "connect", "ai", "catalog", "settings", "services", "products"] as const;
+const cabinetTabs = ["home", "os", "finance", "alerts", "orders", "connect", "ai", "catalog", "settings", "services", "products"] as const;
 
 export function businessTab(value: string | string[] | null | undefined) {
   return cabinetTabs.find((tab) => tab === value);
