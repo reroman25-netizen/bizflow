@@ -1,4 +1,5 @@
 "use client";
+import { telegramContinuation, telegramLaunchData } from "@/lib/telegramLaunch.client";
 import { Button } from "@/components/ui/Button";
 import { businessHref, businessTab, tiyinOsHome, type BusinessDestination } from "@/lib/tiyinOsRoutes";
 import { appWorkspaceHref, type AppView } from "@/lib/tiyinAppsNavigation";
@@ -281,6 +282,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   useEffect(() => {
     if (preview || restoringApp || resolvingApp.current || (initialApp && !openedApps.current)) return;
     if (inApps) {
+      telegramLaunchData();
       appsReturnUrl.current ||= initialService === "apps" ? "/business" : location.pathname + location.search;
       const next = appWorkspaceHref(inApp ? apps.scope.app_id : undefined, inApp ? apps.route as AppView : undefined);
       if (location.pathname + location.search !== next) history.replaceState(history.state, "", next);
@@ -661,6 +663,11 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
 
     if (preview) return;
 
+    const telegramTarget = telegramContinuation();
+    if (telegramTarget && ["/business", "/business/os", "/dashboard"].includes(location.pathname)) {
+      router.replace(telegramTarget);
+      return;
+    }
     const init = async () => {
       const supabase = getSupabaseClient();
       const { data } = await supabase.auth.getSession();

@@ -25,7 +25,7 @@ const nextConfig = {
       ],
     }, {
       source: "/:businessRoute(dashboard|business)/:path*",
-      headers: [{ key: "Content-Security-Policy", value: "script-src 'self' 'unsafe-inline'" }],
+      headers: [{ key: "Content-Security-Policy", value: "script-src 'self' 'unsafe-inline' https://telegram.org/js/telegram-web-app.js" }],
     }, {
       source: "/track/:path*",
       headers: [

@@ -214,6 +214,9 @@ export async function managedBotConnection(req: Request): Promise<Response> {
       ? await rpc<BotConnection | null>(admin, "options", { ...args, p_manager: owner.id, p_creator: Number(creator) })
       : options;
     if (!accessible) return Response.json({ error: "managed_bot_or_storefront_unavailable" }, { status: 404 });
+    const launchTime = Number(new URLSearchParams(input.initData).get("auth_date"));
+    const launchState = creator ? "verified" : !input.initData ? "missing" :
+      launchTime > 0 && Math.floor(Date.now() / 1000) - launchTime > businessMiniAppMaxAge ? "expired" : "invalid";
     const managementEnabled = process.env.TIYIN_TELEGRAM_V2 === "1";
     const username = managerUsername();
     return Response.json({
@@ -222,7 +225,7 @@ export async function managedBotConnection(req: Request): Promise<Response> {
       bots: creator ? accessible.bots : accessible.bots.filter(bot => bot.active)
         .map(({ username, active, botId }) => ({ username, active, ...(managementEnabled ? { botId } : {}) })),
       canRecover: Boolean(creator && accessible.canRecover && username === defaultManagerUsername),
-      telegramVerified: Boolean(creator),
+      telegramVerified: Boolean(creator), launchState,
     });
   } catch {
     return Response.json({ error: "managed_bot_setup_unavailable" }, { status: 503 });
@@ -380,7 +383,7 @@ export async function claimManagedBot(req: Request): Promise<Response> {
   const input = await req.json().catch(() => null);
   if (typeof input?.businessId !== "string" || !uuid.test(input.businessId) ||
       typeof input.appId !== "string" || !uuid.test(input.appId) || !telegramId(input.botId) ||
-      typeof input.initData !== "string") return Response.json({ error: "invalid_request" }, { status: 400 });
+      typeof input.initData !== "string" || input.initData.length > 8192) return Response.json({ error: "invalid_request" }, { status: 400 });
 
   try {
     subkey("token");

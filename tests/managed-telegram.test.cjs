@@ -212,11 +212,18 @@ function connection(action, signed = initData()) {
 test("connection screen does not disclose pending bots without signed Telegram identity", async () => {
   options = { canRecover: true, bots: [{ botId: 100, username: "TitanTiyinShopBot", active: false }] };
   const publicStatus = await (await connection("status", "")).json();
-  assert.deepEqual(publicStatus, { bots: [], canRecover: false, telegramVerified: false });
+  assert.deepEqual(publicStatus, { bots: [], canRecover: false, telegramVerified: false, launchState: "missing" });
   const verified = await (await connection("status")).json();
   assert.equal(verified.bots[0].username, "TitanTiyinShopBot");
   assert.equal(verified.telegramVerified, true);
   assert.equal(reads.at(-1)[1].p_creator, 300);
+  const expired = await (await connection("status", initData(managerToken, 3601))).json();
+  assert.equal(expired.launchState, "expired");
+  assert.deepEqual(expired.bots, []);
+  const denied = await (await connection("status", initData("999:untrusted-test-bot"))).json();
+  assert.equal(denied.launchState, "invalid");
+  assert.deepEqual(denied.bots, []);
+  assert.equal(reads.at(-1)[1].p_creator, null);
   options = null;
   assert.equal((await connection("recover")).status, 404);
 });

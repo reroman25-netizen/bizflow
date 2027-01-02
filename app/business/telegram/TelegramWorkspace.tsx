@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BarChart3, Bell, Bot, ChevronDown, ChevronLeft, CirclePlus, ImagePlus, Megaphone,
+import { BarChart3, Bell, Bot, ChevronDown, ChevronLeft, CirclePlus, ExternalLink, ImagePlus, Megaphone,
   Package, Plus, RefreshCw, Send, Type, Users, Video } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { StorefrontTelegram } from "@/app/dashboard/StorefrontTelegram";
-import { TelegramPostPreview } from "@/app/dashboard/TelegramBotManagement";
+import { TelegramBotManagement, TelegramPostPreview } from "@/app/dashboard/TelegramBotManagement";
 import { TelegramInsets } from "@/app/business/os/TelegramInsets";
 import { Button } from "@/components/ui/Button";
 import { Card, MenuRow } from "@/components/business-ui";
@@ -14,29 +14,27 @@ import { Sheet } from "@/components/ui/Sheet";
 import { useTelegramBack } from "@/components/ui/interaction";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { appDestination, appWorkspaceHref } from "@/lib/tiyinAppsNavigation";
+import { getTelegramWorkspaces, type TelegramShop as Shop } from "@/lib/shopTelegram.client";
+import { telegramWorkspaceHref, type TelegramSection } from "@/lib/telegramNavigation";
+import { telegramLaunchData } from "@/lib/telegramLaunch.client";
 import type { TelegramPost } from "@/lib/shopTelegram";
 
-type Shop = { id: string; businessId: string; name: string; botId?: number; username?: string };
 type Product = { id: string; name: string; price: number; description?: string; image_url?: string };
 type Destination = { id: string; kind: "channel" | "group"; title: string };
 type Entry = { id: string; title: string; date: string; cancelled: boolean; expanded: boolean;
   audience: boolean; counts: Record<string, number>; destinations: (Destination & { state: string })[] };
 type Overview = { destinations: Destination[]; history: Entry[]; audience: number; reachable: number;
   invite: string; enabled: boolean; miniApp: boolean | null };
-type Panel = "bot" | "channel" | "group" | "invite" | "stats" | "commands";
+type Panel = "channel" | "group" | "invite" | "stats";
 const formats = [[Package, "Товар"], [ImagePlus, "Фото"], [Video, "Видео"], [Type, "Текст"]] as const;
 const ctas = ["Купить", "Открыть магазин", "Подробнее", ""];
 const chatLabels = { channel: "Канал", group: "Группа" };
 const statusNames: Record<string, string> = { queued: "В очереди", sending: "Отправляется", sent: "Отправлено",
   failed: "Ошибка", uncertain: "Получение не подтверждено", skipped: "Пропущено" };
-const commandLabels = { start: "Открыть магазин", subscribe: "Подписаться на новости", unsubscribe: "Отписаться от новостей" };
 const field = "w-full rounded-xl bg-white px-3 py-3 border border-slate-300 text-sm";
 const root = "/business/telegram";
 
 export type TelegramDemo = { shops: Shop[]; overview: Overview; products: Product[] };
-function appHref(app: string, compose = false, product?: string, fromOs?: boolean) {
-  return root + "?" + new URLSearchParams({ app, ...(compose ? { compose: "1" } : {}), ...(product ? { product } : {}), ...(fromOs ? { from: "os" } : {}) });
-}
 async function request(action: string, shop?: Shop, body?: Record<string, unknown> | FormData) {
   const { data: { session } } = await getSupabaseClient().auth.getSession();
   if (!session) {
@@ -65,64 +63,95 @@ function Tile({ icon, title, detail, selected, onClick, disabled }: {
     {detail && <span className="tb-muted text-xs font-normal">{detail}</span>}</Button>;
 }
 
-export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, demo, fromApps, fromOs }: {
-  appId?: string; catalogProduct?: string; compose: boolean; enabled: boolean; demo?: TelegramDemo; fromApps?: boolean; fromOs?: boolean;
+export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, demo, fromApps, fromOs, section, bot }: {
+  appId?: string; catalogProduct?: string; compose: boolean; enabled: boolean; demo?: TelegramDemo;
+  fromApps?: boolean; fromOs?: boolean; section?: TelegramSection; bot?: string;
 }) {
   const router = useRouter();
-  const [shops, setShops] = useState<Shop[] | null>(demo?.shops ?? null);
+  const [result, setResult] = useState<{ key: string; shops: Shop[] }>();
   const [demoApp, setDemoApp] = useState(appId);
   const [demoCompose, setDemoCompose] = useState(compose);
+  const [demoSection, setDemoSection] = useState<TelegramSection>();
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
+  const key = (appId ?? "") + "/" + (bot ?? "");
+  const shops = demo?.shops ?? (result?.key === key ? result.shops : null);
+  const from = fromApps ? "apps" : fromOs ? "os" : undefined;
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    const { data: { session } } = await getSupabaseClient().auth.getSession();
+    if (!session) {
+      if (!signal?.aborted) location.assign("/auth?returnTo=" + encodeURIComponent(location.pathname + location.search));
+      return;
+    }
+    const rows = await getTelegramWorkspaces(appId, signal, bot);
+    if (!signal?.aborted) setResult({ key, shops: rows });
+  }, [appId, bot, key]);
   useEffect(() => {
     if (!enabled || demo) return;
-    let active = true;
-    request("workspace").then(result => { if (active) setShops(result.shops); })
-      .catch(e => { if (active) setError(e.message); });
-    return () => { active = false; };
-  }, [enabled, demo]);
-  const shop = shops?.find(item => item.id === (demo ? demoApp : appId));
+    const controller = new AbortController();
+    setError("");
+    void reload(controller.signal).catch(e => { if (!controller.signal.aborted) setError(e.message); });
+    return () => controller.abort();
+  }, [enabled, demo, reload, retry]);
+  const selected = demo ? demoApp : appId;
+  const shop = shops?.find(item => item.id === selected);
   const returnApp = fromApps && appDestination(appId, "home");
   const returnHref = returnApp ? appWorkspaceHref(returnApp.app) : fromOs ? "/business?service=workspace" : "/business";
-  const go = (id?: string, edit = false) => {
-    if (demo) { setDemoApp(id); setDemoCompose(edit); }
-    else router.push(id ? appHref(id, edit, edit ? catalogProduct : undefined, fromOs) :
-      root + (catalogProduct ? "?compose=1&product=" + encodeURIComponent(catalogProduct) : ""));
+  const writing = demo ? demoCompose : compose;
+  const subview = demo ? demoSection : section;
+  const go = (id?: string, edit = false, next?: TelegramSection, replace = false) => {
+    if (demo) { setDemoApp(id); setDemoCompose(edit); setDemoSection(next); }
+    else {
+      telegramLaunchData();
+      const url = id ? telegramWorkspaceHref(id, from, { compose: edit, product: edit ? catalogProduct : undefined, section: next, bot: id === appId ? bot : undefined }) :
+        root + (catalogProduct || fromOs ? "?" + new URLSearchParams({
+          ...(catalogProduct ? { compose: "1", product: catalogProduct } : {}), ...(fromOs ? { from: "os" } : {}),
+        }) : "");
+      if (replace) router.replace(url); else router.push(url);
+    }
   };
   const back = () => {
-    if (shop && (demo ? demoCompose : compose)) go(shop.id);
-    else if (returnApp || fromOs || !shop) router.push(returnHref);
-    else go();
+    if (shop && (writing || subview)) go(shop.id, false, undefined, true);
+    else if (returnApp || fromOs || !selected) router.replace(returnHref);
+    else go(undefined, false, undefined, true);
   };
   useTelegramBack(back);
+  const heading = writing && shop?.botId ? "Новая публикация" : subview === "bot" && shop?.botId ? "Бот" :
+    shop ? "Telegram Mini App" : "TIYIN TELEGRAM";
   return <TelegramInsets workspace><main className="tiyin-business business-workspace min-h-dvh bg-tiyin-bg px-3 pb-8">
     <div className="mx-auto max-w-lg tb-stack py-3">
-      <header className="flex items-center gap-3">
-        {shop ? <Button size="icon" variant="secondary" aria-label="Назад"
-          onClick={back}><ChevronLeft /></Button>
-          : <Link href={returnHref} className="tb-icon" aria-label="Кабинет TIYIN"><ChevronLeft /></Link>}
-        <h1 className="text-xl font-bold">{shop && (demo ? demoCompose : compose) ? "Новая публикация" : "TIYIN TELEGRAM"}</h1>
-        {demo && <small>Синтетические данные</small>}
+      <header className="grid grid-cols-[44px_1fr_44px] items-center gap-2 text-center">
+        <Button size="icon" variant="secondary" aria-label="Назад" onClick={back}><ChevronLeft size={21} /></Button>
+        <h1 className="text-xl font-bold">{heading}</h1>
       </header>
+      {demo && <small className="tb-muted">Синтетические данные</small>}
       {!enabled ? <p role="status">TIYIN TELEGRAM пока не включён.</p> :
-        error ? <p role="alert">{error}</p> : !shops ? <p role="status">Загружаем витрины…</p> :
-        shop ? <ShopScreen key={shop.id + (demo ? demoCompose : compose)} shop={shop}
-          compose={demo ? demoCompose : compose} productId={catalogProduct}
-          choose={() => go()} create={() => go(shop.id, true)} finish={() => go(shop.id)}
-          demo={demo} reloadShops={() => request("workspace").then(result => setShops(result.shops)).catch(e => setError(e.message))} /> :
-        <><h2 className="text-base font-semibold">Выберите витрину</h2>
+        error ? <Card><p role="alert">{error}</p><Button variant="ghost" onClick={() => setRetry(value => value + 1)}>Повторить</Button></Card> :
+        !shops ? <p role="status">Загружаем приложения…</p> :
+        shop && subview && shop.botId ? demo ? <p className="tb-muted">Настройки бота доступны на подключённом стенде.</p> :
+          <TelegramBotManagement key={shop.id + ":" + shop.botId + ":" + subview} appId={shop.id} botId={String(shop.botId)}
+            businessId={shop.businessId} initialTab={subview === "bot" ? undefined : subview} close={back} /> :
+        shop ? <ShopScreen key={shop.id + ":" + (shop.botId ?? "") + ":" + writing} shop={shop}
+          compose={writing} productId={catalogProduct}
+          choose={fromApps ? undefined : () => go()} create={() => go(shop.id, true)} finish={back}
+          from={from} openSettings={target => go(shop.id, false, target)} demo={demo} reloadShops={() => reload()} /> :
+        selected ? <p role="alert">Это приложение недоступно в текущем кабинете.</p> :
+        <><h2 className="text-base font-semibold">Выберите приложение</h2>
           {shops.length ? <Card>{shops.map(item => <MenuRow key={item.id}
             title={item.name} icon={<Package />} description={item.username ? "@" + item.username : "Бот не подключён"}
             onClick={() => go(item.id, compose || !!catalogProduct)} />)}</Card> :
-            <p className="tb-muted">Опубликуйте витрину в <Link className="text-tiyin-blue" href="/business?service=apps">TIYIN APPS</Link>.</p>}
+            <p className="tb-muted">Опубликуйте приложение в <Link className="text-tiyin-blue" href="/business?service=apps">TIYIN APPS</Link>.</p>}
         </>}
     </div>
   </main></TelegramInsets>;
 }
 
-function ShopScreen({ shop, compose, productId, choose, create, finish, demo, reloadShops }: {
-  shop: Shop; compose: boolean; productId?: string; choose: () => void; create: () => void;
-  finish: () => void; demo?: TelegramDemo; reloadShops: () => void;
+function ShopScreen({ shop, compose, productId, choose, create, finish, demo, reloadShops, from, openSettings }: {
+  shop: Shop; compose: boolean; productId?: string; choose?: () => void; create: () => void;
+  finish: () => void; demo?: TelegramDemo; reloadShops: () => Promise<void>;
+  from?: "apps" | "os"; openSettings: (section: TelegramSection) => void;
 }) {
+  const [logoFailed, setLogoFailed] = useState(false);
   const [overview, setOverview] = useState<Overview | null>((shop.botId ? demo?.overview : undefined) ?? null);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [error, setError] = useState("");
@@ -130,10 +159,8 @@ function ShopScreen({ shop, compose, productId, choose, create, finish, demo, re
   const [busy, setBusy] = useState(false);
   const [chat, setChat] = useState("");
   const [invite, setInvite] = useState("");
-  const [labels, setLabels] = useState(commandLabels);
   const running = useRef(false);
   const operation = useRef("");
-  const botPath = root + "/" + shop.id + "/" + shop.botId + "?from=telegram&business=" + shop.businessId;
   const load = useCallback(async () => {
     if (demo || !shop.botId) return;
     const data = await request("workspace-overview", shop);
@@ -164,27 +191,33 @@ function ShopScreen({ shop, compose, productId, choose, create, finish, demo, re
 
   return <>
     <div className="flex items-center gap-3">
-      {!demo ? <img className="size-12 rounded-xl" width={48} height={48} src={"/apps/" + shop.id + "/192.png"} alt="" /> :
-        <span className="tb-icon"><Package /></span>}
-      <div className="min-w-0">
-        <button className="flex min-h-11 items-center gap-2 text-left text-lg font-semibold" onClick={choose}>
-          {shop.name}<ChevronDown size={16} /></button>
-        <p className="tb-muted text-sm">Представительство в Telegram</p>
+      {!demo && !logoFailed && shop.eligible !== false ? <img className="size-12 rounded-xl" width={48} height={48}
+        src={"/apps/" + shop.id + "/192.png"} alt="" onError={() => setLogoFailed(true)} /> : <span className="tb-icon"><Package /></span>}
+      <div className="min-w-0 flex-1">
+        {choose ? <button className="flex min-h-11 items-center gap-2 text-left text-lg font-semibold" onClick={choose}>
+          {shop.name}<ChevronDown size={16} /></button> : <h2 className="text-lg font-semibold">{shop.name}</h2>}
+        <p className="tb-muted text-sm">{shop.username ? "@" + shop.username : "Telegram не подключён"}</p>
       </div>
+      {shop.botId && shop.username && <a href={"https://t.me/" + shop.username} target="_blank" rel="noreferrer"
+        className="tb-icon" aria-label="Открыть бот"><ExternalLink size={19} /></a>}
     </div>
-    {compose && !shop.botId && <p role="status">Подключите бота, чтобы опубликовать товар.</p>}
+    {!shop.botId ? shop.eligible === false ? <Card>
+      <p>Подключение доступно для опубликованного приложения TIYIN APPS с поддержкой Telegram.</p>
+      <MenuRow title="Открыть приложение" icon={<Package />} href={appWorkspaceHref(shop.id)} />
+    </Card> : demo ? <Card><p>Подключение ботов доступно на подключённом стенде.</p></Card> :
+      <StorefrontTelegram business={shop.businessId} appId={shop.id} name={shop.name} from={from} onConnected={reloadShops} /> : <>
     <div className="grid grid-cols-3 gap-2">
-      <Tile icon={<Bot size={23} />} title="Бот" detail={shop.botId ? "Подключён" : "Подключить"} onClick={() => open("bot")} />
+      <Tile icon={<Bot size={23} />} title="Бот" detail={shop.botId ? "Подключён" : "Подключить"} onClick={() => openSettings("bot")} />
       <Tile icon={<Megaphone size={23} />} title="Канал" detail={overview?.destinations.find(d => d.kind === "channel")?.title || "Подключить"}
         onClick={() => open("channel")} />
       <Tile icon={<Users size={23} />} title="Группа" detail={overview?.destinations.find(d => d.kind === "group")?.title || "Подключить"}
         onClick={() => open("group")} />
     </div>
-    <Button fullWidth leftIcon={<Plus size={19} />} onClick={() => shop.botId ? create() : open("bot")}>Новая публикация</Button>
+    <Button fullWidth leftIcon={<Plus size={19} />} onClick={create}>Новая публикация</Button>
     <div className="grid grid-cols-4 gap-2">
-      <Tile icon={<Send size={21} />} title="Рассылка" onClick={() => demo ? create() : shop.botId ? location.assign(botPath + "&section=campaigns") : open("bot")} />
+      <Tile icon={<Send size={21} />} title="Рассылка" onClick={() => openSettings("campaigns")} />
       <Tile icon={<Users size={21} />} title="Пригласить" onClick={() => open("invite")} />
-      <Tile icon={<Bell size={21} />} title="Уведомления" onClick={() => !demo && shop.botId ? location.assign(botPath + "&section=notifications") : open("bot")} />
+      <Tile icon={<Bell size={21} />} title="Уведомления" onClick={() => openSettings("notifications")} />
       <Tile icon={<BarChart3 size={21} />} title="Статистика" onClick={() => open("stats")} />
     </div>
     {!panel && message}
@@ -199,34 +232,12 @@ function ShopScreen({ shop, compose, productId, choose, create, finish, demo, re
           .map(([state, n]) => (statusNames[state] ?? state) + " " + n).join(" · ") || (!entry.expanded ? "Ожидает очереди" : "Нет отправок")}</p>}
       </div>)}</Card> : <p className="tb-muted py-2">{overview || !shop.botId ? "Публикаций пока нет." : "Загружаем публикации…"}</p>}
     </section>
+    </>}
     {panel && <Sheet title={panel === "channel" || panel === "group" ? chatLabels[panel] :
-      ({ bot: "Бот", invite: "Пригласить клиентов", stats: "Статистика", commands: "Команды" } as const)[panel]}
+      ({ invite: "Пригласить клиентов", stats: "Статистика" } as const)[panel]}
       close={() => { if (!busy) setPanel(null); }} busy={busy}>
       <div className="tb-stack">
         {message}
-        {panel === "bot" && (demo ? <p>Бот тестовой витрины подключён.</p> : <>
-          {shop.botId && <>
-            <Card><MenuRow title="Оформление и приветствие" icon={<Bot />} href={botPath} />
-              <MenuRow title="Команды" icon={<Type />} onClick={() => {
-                open("commands"); void run(async () => {
-                  const result = await request("commands", shop);
-                  setLabels(Object.fromEntries(Object.entries(commandLabels).map(([command, label]) =>
-                    [command, result.commands.find((item: { command: string }) => item.command === command)?.description || label])) as typeof commandLabels);
-                });
-              }} /></Card>
-            <p className="tb-muted text-sm">{overview?.miniApp === true ? "Main Mini App подключено" :
-              overview?.miniApp === false ? "Настройте Main Mini App в BotFather" : "Статус Main Mini App не подтверждён"}</p>
-          </>}
-          {!shop.botId && <><StorefrontTelegram business={shop.businessId} appId={shop.id} name={shop.name} />
-            <Button variant="secondary" onClick={reloadShops}>Проверить подключение</Button></>}
-        </>)}
-        {panel === "commands" && <>
-          {Object.entries(labels).map(([key, label]) => <label key={key}>/{key}<input className={field} maxLength={128} value={label}
-            onChange={e => setLabels({ ...labels, [key]: e.target.value })} /></label>)}
-          <Button loading={busy} onClick={() => void run(async () => {
-            await request("commands", shop, { labels }); setNote("Команды сохранены в Telegram.");
-          })}>Сохранить</Button>
-        </>}
         {(panel === "channel" || panel === "group") && (!shop.botId ? <p>Сначала подключите бота.</p> : connected ? <>
           <p><strong>{connected.title}</strong></p>
           <Button variant="secondary" disabled={busy} onClick={() => chatAction("check")}>Проверить права</Button>

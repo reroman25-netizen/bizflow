@@ -12,6 +12,7 @@ const compile = (file, requireModule) => {
 const routes = compile("lib/tiyinOsRoutes.ts");
 const out = compile("lib/identityDestination.ts", (id) => {
   if (id === "./tiyinOsRoutes") return routes;
+  if (id === "./telegramNavigation") return compile("lib/telegramNavigation.ts");
   assert.equal(id, "./tiyinAppsNavigation");
   return compile("lib/tiyinAppsNavigation.ts");
 });
@@ -76,4 +77,15 @@ test("An app deep link retains the selected app and view through login", () => {
 test("A Telegram publication link returns to the personal workspace after login", () => {
   const link = "/business/telegram?app=aaaaaaaa-0000-4000-8000-000000000001&from=os&compose=1";
   assert.equal(out.safeTarget(link), link);
+});
+
+
+test("Telegram bot sections preserve context without accepting an external return path", () => {
+  const id = "aaaaaaaa-0000-4000-8000-000000000001";
+  const href = "/business/telegram?app=" + id + "&from=apps&section=bot&bot=101";
+  assert.equal(out.safeTarget(href), href);
+  assert.equal(out.safeTarget(href.replace("section=bot", "section=https://example.invalid")), null);
+  const { telegramLaunchTarget } = compile("lib/telegramNavigation.ts");
+  assert.equal(telegramLaunchTarget("manage_" + id + "_apps"), "/business/telegram?app=" + id + "&from=apps");
+  assert.equal(telegramLaunchTarget("manage_" + id + "_other"), undefined);
 });

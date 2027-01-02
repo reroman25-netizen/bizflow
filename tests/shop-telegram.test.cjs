@@ -175,3 +175,49 @@ test("The OS publication summary reads channels and settings only for the reques
     admin.from = originalFrom;
   }
 });
+
+test("The Telegram workspace checks the owning session, application and legacy bot together", async () => {
+  const originalRpc = admin.rpc;
+  const originalFrom = admin.from;
+  const foreignApp = "10000000-0000-4000-8000-000000000003";
+  const anotherBot = 321;
+  const owned = { id: appId, businessId, botId, name: "Titan", username: "TestBot" };
+  process.env.TIYIN_TELEGRAM_V3 = "1";
+  try {
+    admin.rpc = async (name, args) => {
+      if (name === "telegram_shop_workspace") {
+        assert.deepEqual(args, { p_owner: businessId });
+        return { data: [owned] };
+      }
+      assert.equal(name, "telegram_shop_binding");
+      assert.equal(args.p_actor, businessId);
+      assert.equal(args.p_business, businessId);
+      assert.equal(args.p_app, appId);
+      return { data: args.p_bot === botId ? { ...owned, appId } : null };
+    };
+    admin.from = () => ({
+      select() { return this; },
+      eq(key, value) {
+        assert.deepEqual([key, value], key === "owner_id" ? ["owner_id", businessId] : ["is_active", true]);
+        return this;
+      },
+      maybeSingle: async () => ({ data: null }),
+    });
+    async function workspace(app, bot) {
+      const query = new URLSearchParams({ action: "workspace", appId: app, ...(bot ? { bot } : {}) });
+      const response = await manageShopTelegram(new Request("https://fixture.invalid/api/telegram/managed/settings?" + query,
+        { headers: { authorization: "Bearer mock" } }));
+      assert.equal(response.status, 200);
+      return (await response.json()).shops;
+    }
+    assert.deepEqual(await workspace(appId), [owned]);
+    assert.deepEqual(await workspace(appId, botId), [owned]);
+    assert.deepEqual(await workspace(appId, anotherBot), []);
+    assert.deepEqual(await workspace(foreignApp), []);
+    assert.deepEqual(await workspace(foreignApp, botId), []);
+  } finally {
+    delete process.env.TIYIN_TELEGRAM_V3;
+    admin.rpc = originalRpc;
+    admin.from = originalFrom;
+  }
+});

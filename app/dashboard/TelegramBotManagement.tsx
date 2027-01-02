@@ -1,13 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { appWorkspaceHref } from "@/lib/tiyinAppsNavigation";
-import { Bot, ChevronLeft, ExternalLink, ImagePlus, Megaphone, Send, Settings2 } from "lucide-react";
+import { Bell, Bot, ExternalLink, ImagePlus, LayoutGrid, Megaphone, Send, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Card, MenuRow } from "@/components/business-ui";
+import { Card } from "@/components/business-ui";
 import { Button } from "@/components/ui/Button";
 import { Sheet } from "@/components/ui/Sheet";
-import { TelegramInsets } from "@/app/business/os/TelegramInsets";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { renderTelegramTemplate, telegramEvents,
   type TelegramEvent, type TelegramPost, type TelegramTemplates } from "@/lib/shopTelegram";
@@ -23,11 +20,13 @@ type Overview = {
   settings: { enabled: boolean; welcome: TelegramPost; notifications: TelegramTemplates } | null;
 };
 type Product = { id: string; name: string; price: number; description?: string; image_url?: string };
-type Tab = "profile" | "welcome" | "notifications" | "campaigns";
+type Tab = "profile" | "welcome" | "notifications" | "campaigns" | "commands" | "settings";
+const defaultCommands = { start: "Открыть магазин", subscribe: "Подписаться на новости", unsubscribe: "Отписаться от новостей" };
 
 const sections = [
   ["profile", "Оформление", ImagePlus], ["welcome", "Приветствие", Send],
-  ["notifications", "Уведомления", Settings2], ["campaigns", "Рассылки", Megaphone],
+  ["commands", "Команды", LayoutGrid], ["notifications", "Уведомления", Bell],
+  ["settings", "Настройки", Settings2], ["campaigns", "Рассылки", Megaphone],
 ] as const;
 const inputClass = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus-visible:ring-2";
 const sample = { номер: "TEST-1048", имя: "Алина", сумма: "8 500", статус: "Принят", бонусы: "85" };
@@ -88,7 +87,7 @@ function PostForm({ post, onChange, busy, upload, links = false }: {
   </>;
 }
 
-export function TelegramBotManagement(access: Access & { initialTab?: "notifications" | "campaigns"; workspace?: boolean; fromApps?: boolean }) {
+export function TelegramBotManagement(access: Access & { initialTab?: "notifications" | "campaigns"; close: () => void }) {
   const { businessId, appId, botId } = access;
   const [overview, setOverview] = useState<Overview | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -106,6 +105,8 @@ export function TelegramBotManagement(access: Access & { initialTab?: "notificat
   const [mediaPreview, setMediaPreview] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [operationId, setOperationId] = useState("");
+  const [miniApp, setMiniApp] = useState<boolean | null>(null);
+  const [labels, setLabels] = useState(defaultCommands);
   const [pause, setPause] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -182,6 +183,15 @@ export function TelegramBotManagement(access: Access & { initialTab?: "notificat
   function editor(next: Tab) {
     setTab(next); setError(""); setMessage(""); setMediaPreview("");
     if (next === "profile") void run(loadProfile);
+    if (next === "settings") void run(async () => {
+      const data = await request("workspace-overview");
+      setMiniApp(data.miniApp);
+    });
+    if (next === "commands") void run(async () => {
+      const result = await request("commands");
+      setLabels(Object.fromEntries(Object.entries(defaultCommands).map(([command, label]) =>
+        [command, result.commands.find((item: { command: string }) => item.command === command)?.description || label])) as typeof defaultCommands);
+    });
   }
   function upload(file: File, forWelcome: boolean) {
     void run(async () => {
@@ -200,42 +210,53 @@ export function TelegramBotManagement(access: Access & { initialTab?: "notificat
   const campaignPayload = () => ({ kind, post, productId, scheduledAt: scheduled ? new Date(scheduled).toISOString() : null,
     operationId, confirmed });
 
-  return <TelegramInsets workspace>
-    <main className="tiyin-business min-h-dvh bg-tiyin-bg px-4 pb-10 pt-4">
-      <div className="mx-auto max-w-xl tb-stack">
-        <Link href={access.fromApps ? appWorkspaceHref(appId) : access.workspace ? "/business/telegram?app=" + appId : "/business?service=apps"} className="inline-flex items-center gap-2 text-tiyin-blue"><ChevronLeft size={20} />{access.workspace ? "TIYIN TELEGRAM" : "TIYIN APPS"}</Link>
-        <h1 className="text-2xl font-bold">Telegram-бот</h1>
-        {overview && <Card>
-          <div className="flex items-center gap-3 p-4">
-            {avatar ? <img src={avatar} alt="" className="size-14 rounded-2xl object-cover" /> :
+  return <>
+        {overview && !access.initialTab && <>
+          <div className="tb-stack items-center text-center">
+            {avatar ? <img src={avatar} alt="" className="size-14 rounded-xl object-cover" /> :
               <span className="tb-icon"><Bot size={24} /></span>}
-            <div className="min-w-0 flex-1"><h2 className="truncate text-lg font-semibold">{profile?.name || overview.shop}</h2>
-              <p className="tb-muted">@{overview.username}</p><p>{active ? "Подключён" : "Сообщения приостановлены"}</p>
-              <p className="tb-muted text-sm">Доступно для сообщений: {overview.reachable}</p>
-            </div>
-            <a href={"https://t.me/" + overview.username} target="_blank" rel="noreferrer" className="tb-link inline-flex items-center gap-1"
-              aria-label="Открыть бота в Telegram"><ExternalLink size={18} /></a>
+            <div><h2 className="text-lg font-semibold">{profile?.name || overview.shop}</h2>
+              <p className="tb-muted">@{overview.username}</p></div>
           </div>
-        </Card>}
+          <div className="grid grid-cols-3 gap-2" role="group" aria-label="Управление ботом">
+            {sections.filter(([id]) => id !== "campaigns").map(([id, title, Icon]) =>
+              <Button key={id} variant="secondary" className="!h-auto min-h-16 flex-col !gap-1 !rounded-xl px-1 !whitespace-normal"
+                leftIcon={<Icon size={21} className="text-tiyin-blue" />} onClick={() => editor(id)}>{title}</Button>)}
+            <a href={"https://t.me/" + overview.username} target="_blank" rel="noreferrer"
+              className="flex min-h-16 flex-col items-center justify-center gap-1 rounded-xl bg-tiyin-bg text-sm font-semibold">
+              <ExternalLink size={21} className="text-tiyin-blue" aria-hidden />Открыть бот
+            </a>
+          </div>
+        </>}
         {!tab && error && <p role="alert">{error}</p>}
         {!overview && !error && <p role="status">Загружаем настройки…</p>}
-        {overview && <Card>
-          {sections.map(([id, label, Icon]) => <MenuRow key={id} title={label} icon={<Icon />} onClick={() => editor(id)} />)}
-        </Card>}
-        {overview && <Button variant="secondary" disabled={busy} onClick={() => active ? setPause(true) :
-          void run(async () => { await request("enable", {}); await load(); }, "Сообщения включены.")}>
-          {active ? "Приостановить сообщения" : "Включить сообщения"}
-        </Button>}
         {pause && <Sheet title="Приостановить сообщения" close={() => setPause(false)} busy={busy}>
           <div className="p-4 tb-stack"><p>Ожидающие рассылки и сообщения будут отменены.</p>
             <Button loading={busy} onClick={() => void run(async () => {
               await request("disable", {}); await load(); setPause(false);
             })}>Приостановить</Button></div>
         </Sheet>}
-        {tab && <Sheet title={sections.find(([id]) => id === tab)?.[1] || "Настройки"} mode="full" busy={busy} close={() => { setTab(null); setCampaign(false); }}>
+        {tab && <Sheet title={sections.find(([id]) => id === tab)?.[1] || "Настройки"} mode="full" busy={busy} close={() => { if (access.initialTab) access.close(); else setTab(null); setCampaign(false); }}>
           <div className="tb-stack mx-auto w-full max-w-xl p-4">
             {error && <p role="alert">{error}</p>}
             {message && <p role="status">{message}</p>}
+            {tab === "commands" && <>
+              {Object.entries(labels).map(([command, description]) => <Field key={command} title={"/" + command}>
+                <input className={inputClass} value={description} maxLength={128}
+                  onChange={event => setLabels({ ...labels, [command]: event.target.value })} />
+              </Field>)}
+              <Button loading={busy} onClick={() => void run(() => request("commands", { labels }), "Команды сохранены в Telegram.")}>Сохранить</Button>
+            </>}
+            {tab === "settings" && overview && <>
+              <p>{active ? "Сообщения включены" : "Сообщения приостановлены"}</p>
+              <p>{miniApp === true ? "Main Mini App подключено" : miniApp === false ?
+                "Настройте Main Mini App в BotFather" : "Статус Main Mini App не подтверждён"}</p>
+              <p>Доступно личных чатов: {overview.reachable}</p>
+              <Button variant="secondary" disabled={busy} onClick={() => active ? setPause(true) :
+                void run(async () => { await request("enable", {}); await load(); }, "Сообщения включены.")}>
+                {active ? "Приостановить сообщения" : "Включить сообщения"}
+              </Button>
+            </>}
             {tab === "profile" && profile && <>
               <Field title="Название"><input className={inputClass} value={profile.name} maxLength={64} onChange={e => setProfile({ ...profile, name: e.target.value })} /></Field>
               <Field title="Краткое описание"><textarea className={inputClass} value={profile.shortDescription} maxLength={120} onChange={e => setProfile({ ...profile, shortDescription: e.target.value })} /></Field>
@@ -308,7 +329,7 @@ export function TelegramBotManagement(access: Access & { initialTab?: "notificat
               <Button disabled={!active || busy} onClick={createCampaign}>Создать</Button>
               <Button variant="secondary" disabled={busy} onClick={() => void run(() => load())}>Обновить историю</Button>
               {overview.campaigns.map(row => <Card key={row.id}><div className="space-y-2 p-3">
-                <strong>{row.payload.item?.name || row.payload.post.text.slice(0, 72)}</strong>
+                <strong>{row.payload.item?.name || row.payload.post?.text?.slice(0, 72)}</strong>
                 <p>{new Date(row.scheduled_at).toLocaleString("ru-RU")}{row.cancelled && " · Остановлена"}</p>
                 <p className="tb-muted">Отправлено: {row.counts.sent || 0} · В очереди: {(row.counts.queued || 0) + (row.counts.sending || 0)}
                   {" · Ошибки: "}{row.counts.failed || 0}{" · Не подтверждено: "}{row.counts.uncertain || 0}</p>
@@ -316,7 +337,5 @@ export function TelegramBotManagement(access: Access & { initialTab?: "notificat
             </>)}
           </div>
         </Sheet>}
-      </div>
-    </main>
-  </TelegramInsets>;
+  </>;
 }

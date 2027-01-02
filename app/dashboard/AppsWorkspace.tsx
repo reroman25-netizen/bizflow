@@ -8,12 +8,12 @@ import { Renderer } from "@/components/pwa/Renderer";
 import { DeliveryAppOverview } from "./DeliveryAppOverview";
 import { AppManagement, sections, pending } from "./AppManagement";
 import { StorefrontTraffic } from "./StorefrontTraffic";
-import { StorefrontTelegram } from "./StorefrontTelegram";
+import { getTelegramWorkspaces } from "@/lib/shopTelegram.client";
+import { telegramWorkspaceHref } from "@/lib/telegramNavigation";
 import { Library, History, PageEditor, useMedia } from "./AppStudio";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 import { useCallback, useState, useEffect, useRef } from "react";
 import {
-  Bot,
   ShoppingBag,
   Smartphone,
   ChevronLeft,
@@ -796,6 +796,19 @@ export function AppsWorkspace({
   </span>;
   const published = m.blockPublication[x.id] ?? !!(x.published || x.live);
   const appStatus = blocksMode ? published ? "Опубликовано" : "Черновик" : status(x);
+  const [telegramBinding, setTelegramBinding] = useState<{ key: string; active: boolean | null }>();
+  const telegramKey = context.business + "/" + x.id;
+  useEffect(() => {
+    if (!visible || route !== "home" || !x.id || m.demo || previewHost || x.legacy || !published) return;
+    const controller = new AbortController();
+    void getTelegramWorkspaces(x.id, controller.signal).then(shops => {
+      if (!controller.signal.aborted) setTelegramBinding({
+        key: telegramKey, active: shops.some(shop => shop.id === x.id && shop.businessId === context.business && !!shop.botId),
+      });
+    }).catch(() => { if (!controller.signal.aborted) setTelegramBinding({ key: telegramKey, active: null }); });
+    return () => controller.abort();
+  }, [visible, route, x.id, x.legacy, m.demo, previewHost, published, telegramKey, context.business]);
+
   return (
     <section className="ta-space tb-stack">
       <header className="ta-workspace-top">
@@ -942,7 +955,11 @@ export function AppsWorkspace({
         <section className="ta-section" aria-labelledby="ta-services-heading">
           <h2 id="ta-services-heading">Сервисы приложения</h2>
           <Card>
-            <MenuRow title="Telegram" description="Бот, канал и публикации" icon={<Send />} onClick={() => toolsFor("Telegram-бот")} />
+            <MenuRow title="Telegram Mini App" icon={<Send className="text-tiyin-blue" />}
+              description={telegramBinding?.key === telegramKey && telegramBinding.active === true
+                ? "Приложение подключено" : telegramBinding?.key === telegramKey && telegramBinding.active === null
+                  ? "Статус недоступен" : "Подключить приложение"}
+              href={telegramWorkspaceHref(x.id, "apps")} />
             {management.filter(([title]) => ["Оплата", "Доставка", "Бонусы", "Клиенты", "Продвижение"].includes(title))
               .map(([title, Icon, description]) => <MenuRow key={title} title={title} icon={<Icon />} description={description}
                 onClick={() => toolsFor(title)} />)}
@@ -1059,7 +1076,7 @@ export function AppsWorkspace({
       {panel && form === null && (
         <Sheet
           title={panel}
-          mode={["Информация о приложении", "Оплата", "Доставка", "Бонусы", "Telegram-бот", "Продвижение", "Клиенты", "Регистрация", "Публикация"].includes(panel) ? "full" : undefined}
+          mode={["Информация о приложении", "Оплата", "Доставка", "Бонусы", "Продвижение", "Клиенты", "Регистрация", "Публикация"].includes(panel) ? "full" : undefined}
           close={close}
           busy={
             configBusy ||
@@ -2014,16 +2031,6 @@ export function AppsWorkspace({
                 </PrimaryButton>
               </>
             )}
-            {!m.demo && !previewHost && !x.legacy && panel === "Информация о приложении" && (
-              <MenuRow title="Telegram-бот" icon={<Bot />} onClick={() => open("Telegram-бот")} />
-            )}
-            {panel === "Telegram-бот" && (m.demo || previewHost || x.legacy || !published ? (
-              <p>Подключение доступно для опубликованного приложения с поддержкой Telegram.</p>
-            ) : <>
-              <MenuRow title="Каналы и публикации" icon={<Send />}
-                href={"/business/telegram?app=" + x.id + "&from=apps"} />
-              <StorefrontTelegram returnToApp key={x.id} business={context.business} appId={x.id} name={x.name} />
-            </>)}
             {panel === "Информация о приложении" && link && (
               <>
                 <MenuRow title="Ссылки, QR и установка" icon={<QrCode />} aria-expanded={identityLinks}

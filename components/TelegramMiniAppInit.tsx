@@ -1,5 +1,6 @@
 "use client";
 
+import { telegramLaunchData } from "@/lib/telegramLaunch.client";
 import { useEffect } from "react";
 
 interface TelegramWebApp {
@@ -20,6 +21,7 @@ declare global {
 }
 
 function initTelegramApp() {
+  telegramLaunchData();
   const tg = window.Telegram?.WebApp;
   if (!tg) return false;
 
@@ -40,6 +42,8 @@ export function TelegramMiniAppInit() {
   useEffect(() => {
     if (typeof window === "undefined" || ["/auth/callback", "/auth/sso", "/auth/consent"].includes(location.pathname) ||
       process.env.NEXT_PUBLIC_SUPABASE_URL === "https://identity.invalid") return;
+
+    telegramLaunchData();
 
     // 1. Блокируем случайный щипок (pinch-zoom) на iOS Safari / PWA / Telegram WebView
     const preventGesture = (e: Event) => {

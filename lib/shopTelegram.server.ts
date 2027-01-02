@@ -565,6 +565,31 @@ export async function manageShopTelegram(req: Request) {
       const shops = checked(await admin.rpc("telegram_shop_workspace", { p_owner: ownerId })) as {
         id: string; businessId: string; name: string; botId: number | null; username: string | null;
       }[];
+      if (body.appId !== undefined) {
+        if (typeof body.appId !== "string" || !uuid.test(body.appId)) throw new BadRequest("Выберите приложение.");
+        const shop = shops.find(item => item.id === body.appId);
+        if (body.bot !== undefined) {
+          const botId = Number(body.bot);
+          if (!shop || !Number.isSafeInteger(botId) || botId <= 0) return safeResult({ shops: [] });
+          const binding = checked(await admin.rpc("telegram_shop_binding", {
+            p_actor: ownerId, p_business: shop.businessId, p_app: shop.id, p_bot: botId,
+          })) as Binding | null;
+          return safeResult({ shops: binding ? [{ id: binding.appId, businessId: binding.businessId,
+            name: binding.name, botId: binding.botId, username: binding.username }] : [] });
+        }
+        if (shop) return safeResult({ shops: [shop] });
+        // Drafts and legacy apps are absent from the published Telegram list.
+        const business = checked(await admin.from("businesses").select("id")
+          .eq("owner_id", ownerId).eq("is_active", true).maybeSingle());
+        if (!business) return safeResult({ shops: [] });
+        const result = await admin.rpc("tiyin_apps_workspace", { p_actor: ownerId, p_action: "get",
+          p_id: body.appId, p_args: { business: business.id } });
+        if (result.error && !["P0002", "42501"].includes(result.error.code)) throw Error();
+        const app = result.error ? null : result.data;
+        return safeResult({ shops: app?.id === body.appId ? [{
+          id: app.id, name: app.name, businessId: business.id, eligible: false,
+        }] : [] });
+      }
       if (body.businessId === undefined) return safeResult({ shops });
       if (typeof body.businessId !== "string" || !uuid.test(body.businessId)) throw new BadRequest(ownerError);
       const connections = shops.filter(shop => shop.businessId === body.businessId && shop.botId);
