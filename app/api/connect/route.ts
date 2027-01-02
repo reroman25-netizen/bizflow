@@ -60,9 +60,15 @@ async function listThreads(ctx: ConnectAccess, search?:string) {
   if (ctx.actor === "customer" && !ctx.subject) return [];
   const result=await ctx.admin.rpc("connect_list_threads",{p_business:ctx.business.id,p_actor:ctx.actor,p_subject:ctx.subject,p_search:search || null});
   check(result);
-  return (result.data ?? []).map((row:{updated_at:string;[key:string]:unknown})=>{
+  const telegramThreads = ctx.actor === "business" && process.env.TIYIN_TELEGRAM_V2 === "1" && result.data?.length
+    ? await ctx.admin.from("telegram_shop_audience").select("thread_id").eq("business_id",ctx.business.id)
+      .in("thread_id",result.data.map((row: { id: string }) => row.id))
+    : {data:[],error:null};
+  check(telegramThreads);
+  const telegramIds = new Set(telegramThreads.data?.map(row => row.thread_id));
+  return (result.data ?? []).map((row:{id:string;updated_at:string;[key:string]:unknown})=>{
     const {updated_at,...thread}=row;
-    return {...thread,updatedAt:updated_at};
+    return {...thread,updatedAt:updated_at,...(telegramIds.has(row.id)?{channel:"telegram"}:{})};
   });
 }
 
@@ -74,7 +80,7 @@ async function auditSupport(ctx: ConnectAccess, event: "case_list" | "case_read"
 }
 
 async function loadMessages(ctx: ConnectAccess, id: string, before?: string | null) {
-  await requireConnectThread(ctx,id);
+  const thread = await requireConnectThread(ctx,id);
   let query = ctx.admin.from("connect_messages").select("id,sender,body,reply_to,reference,created_at")
     .eq("business_id",ctx.business.id).eq("thread_id",id);
   if (before && /^\d+$/.test(before)) query = query.lt("id",before);
@@ -89,8 +95,15 @@ async function loadMessages(ctx: ConnectAccess, id: string, before?: string | nu
   const files = ids.length ? await ctx.admin.from("connect_attachments").select("id,filename,content_type,message_id")
     .eq("business_id",ctx.business.id).eq("thread_id",id).in("message_id",ids) : {data:[],error:null};
   check(files);
+  let delivery: Record<string, string> = {};
+  if (process.env.TIYIN_TELEGRAM_V2 === "1" && ctx.actor === "business" && thread.subject.startsWith("telegram:") && ids.length) {
+    const result = await ctx.admin.rpc("telegram_shop_reply_status",{p_business:ctx.business.id,p_thread:id,p_ids:ids});
+    check(result); delivery = result.data ?? {};
+  }
   await auditSupport(ctx,"case_read",id);
-  return { messages:rows.map(row => ({ ...row, attachment:files.data?.find(file => file.message_id === row.id) })),
+  return { messages:rows.map(row => ({ ...row, attachment:files.data?.find(file => file.message_id === row.id),
+      ...(delivery[row.id] ? {telegramDelivery:delivery[row.id]} : {}),
+    })),
     peerReceived:Math.max(0,...(states.data ?? []).map(row => row.received_through ?? 0)),
     peerRead:Math.max(0,...(states.data ?? []).map(row => row.read_through ?? 0)),
     typing:(states.data ?? []).some(row => row.typing_until && Date.parse(row.typing_until)>Date.now()),
@@ -232,6 +245,15 @@ export async function POST(req: NextRequest) {
       return accessJson({ok:true});
     }
     const thread = await requireConnectThread(ctx,body.thread);
+    if (body.action === "retryTelegram" && process.env.TIYIN_TELEGRAM_V2 === "1" && ctx.actor === "business") {
+      if (!Number.isSafeInteger(body.messageId) || body.messageId <= 0 || !thread.subject.startsWith("telegram:")) {
+        throw new ConnectError(400,"Сообщение Telegram недоступно.");
+      }
+      const retry = await ctx.admin.rpc("telegram_shop_retry_reply",{p_business:ctx.business.id,p_thread:thread.id,p_message:body.messageId});
+      check(retry);
+      if (retry.data !== true) throw new ConnectError(409,"Сообщение пока нельзя отправить повторно.");
+      return accessJson({ok:true});
+    }
     if (body.action === "send") {
       const text = typeof body.body === "string" ? body.body.trim() : "";
       if (text.length > 4000 || typeof body.operationId !== "string" || !uuid.test(body.operationId)

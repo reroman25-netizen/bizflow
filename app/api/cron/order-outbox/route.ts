@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest } from "next/server";
 import { accessJson } from "@/lib/orderAccess";
 import { runConnectPushTick } from "@/lib/connectPush";
+import { runShopTelegramTick } from "@/lib/shopTelegram.server";
 import { runOrderOutboxTick } from "@/lib/orderOutbox";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export async function POST(req: NextRequest) {
       runOrderOutboxTick(),
       runConnectPushTick().catch(()=>console.warn("[connect] push tick unavailable")),
     ]);
+    await runShopTelegramTick().catch(() => console.warn("[telegram shop] worker unavailable"));
     return accessJson({ ok: true, ...orders });
   } catch {
     return accessJson({ ok: false, error: "Outbox unavailable" }, 503);

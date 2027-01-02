@@ -25,7 +25,17 @@ export async function POST(req: NextRequest) {
         p_actor: user.id, p_business: business.id, p_orders: data.orders,
       });
       if (result.error) throw result.error;
-      return reply(result.data);
+      return reply(process.env.TIYIN_TELEGRAM_V2 === "1" ? { ...result.data, telegramMilestones: true } : result.data);
+    }
+    if (data.action === "telegramMilestone" && process.env.TIYIN_TELEGRAM_V2 === "1") {
+      if (typeof data.orderId !== "string" || !uuid.test(data.orderId) || !["preparing","ready"].includes(data.event)) {
+        return reply({ error: "Укажите заказ и этап подготовки" }, 400);
+      }
+      const result = await admin.rpc("telegram_shop_order_milestone", {
+        p_actor:user.id,p_business:business.id,p_order:data.orderId,p_event:data.event,
+      });
+      if (result.error) throw result.error;
+      return result.data === true ? reply({ ok:true }) : reply({ error:"Этап недоступен для этого заказа" }, 409);
     }
     if (typeof data.key !== "string" || !/^(?:order|payment|paid_invoice|receipt|delivery|delivered):[a-f0-9-]{1,36}(?::[0-9]{1,13})?$/.test(data.key)
       || !["read", "archive", "restore"].includes(data.action)) {

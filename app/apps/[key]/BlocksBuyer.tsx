@@ -5,11 +5,12 @@ import type { Catalog, StudioPlan } from "@/app/design-system/blocks-studio/mode
 import { Commerce, useCart } from "@/components/pwa/Cart";
 import type { View } from "@/components/pwa/Renderer";
 
-export function BlocksBuyer({ view, apiBase, account, initialProduct }: {
+export function BlocksBuyer({ view, apiBase, account, initialProduct, initialAccount }: {
   view: View & { blocksStudio: { plan: StudioPlan; storefront: Catalog } };
   apiBase: string;
   account?: ReactNode;
   initialProduct?: string;
+  initialAccount?: boolean;
 }) {
   const basket = useCart(view, true, apiBase);
   const [cartOpen, setCartOpen] = useState(false);
@@ -35,7 +36,7 @@ export function BlocksBuyer({ view, apiBase, account, initialProduct }: {
   return <>
     <Storefront connected={{
       plan, catalog: storefront, buyer: storefront,
-      readOnly: true, initialProduct, publicHref: apiBase,
+      readOnly: true, initialProduct, initialAccount, publicHref: apiBase,
       commerce: {
         buying: view.shop,
         account,

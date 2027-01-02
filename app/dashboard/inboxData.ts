@@ -4,13 +4,14 @@ export type InboxTab = "all" | "orders" | "messages" | "events";
 export type InboxMark = { read?: boolean; archived?: boolean };
 export type InboxEvent = { key: string; order_id: string; kind: string; at: string };
 export type InboxMetadata = {
+  telegramMilestones?: boolean;
   origins: { id: string; app: string; name: string }[];
   events: InboxEvent[];
   marks: Record<string, InboxMark>;
 };
 export type InboxThread = {
   id: string; name: string; snippet: string; updatedAt: string; unread: number;
-  scope: "customer" | "support"; archived: boolean;
+  scope: "customer" | "support"; channel?: "telegram"; archived: boolean;
 };
 export type InboxAi = { id: string; channel: string; customer_name?: string; client_name?: string;
   summary?: string; last_message_at: string; tag?: string };

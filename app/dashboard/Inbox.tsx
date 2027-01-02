@@ -147,6 +147,20 @@ export function Inbox({ businessId, token, orders, products, deliveries, origin,
     };
   }, [businessId, ids, reload, token]);
 
+  useEffect(() => {
+    if (!metadata.telegramMilestones || !token || token.startsWith("fixture-")) return;
+    const supabase = getSupabaseClient();
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const channel = supabase.channel("connect:" + businessId + ":feed", { config: { private: true } })
+      .on("broadcast", { event: "changed" }, () => {
+        if (timer || document.visibilityState === "hidden") return;
+        timer = setTimeout(() => { timer = undefined; refresh(value => value + 1); }, 700);
+      });
+    void supabase.realtime.setAuth(token).then(() => { if (!disposed) channel.subscribe(); }).catch(() => {});
+    return () => { disposed = true; clearTimeout(timer); void supabase.removeChannel(channel); };
+  }, [businessId, token, metadata.telegramMilestones]);
+
   const openedId = selected?.id;
   useEffect(() => {
     if (!openedId || !token) return;
@@ -183,7 +197,8 @@ export function Inbox({ businessId, token, orders, products, deliveries, origin,
     }),
     ...threads.filter(thread => !thread.archived).map((thread): Entry => ({
       key: "thread:" + thread.id, kind: "messages", thread, at: thread.updatedAt,
-      source: { id: thread.scope === "support" ? "support" : "connect", name: thread.scope === "support" ? "Поддержка TIYIN" : "TIYIN Connect", tone: "message" },
+      source: thread.channel === "telegram" ? { id: "telegram", name: "Telegram", tone: "message" } :
+        { id: thread.scope === "support" ? "support" : "connect", name: thread.scope === "support" ? "Поддержка TIYIN" : "TIYIN Connect", tone: "message" },
       unread: thread.unread > 0,
     })),
     ...ai.filter(thread => Boolean(thread.last_message_at)).map((thread): Entry => ({
@@ -329,11 +344,12 @@ export function Inbox({ businessId, token, orders, products, deliveries, origin,
       </div>
     </InboxOverlay>}
     {chosen && selected && <InboxOrderDetails key={selected.id} order={chosen} source={inboxSource(chosen, origins, logos)}
+      telegramMilestones={metadata.telegramMilestones && origins.has(chosen.id)}
       initial={selected.view} close={() => { select(undefined); setLatestDelivery(undefined); }} token={token} products={products} origin={origin}
       delivery={latestDelivery?.id === chosen.id ? latestDelivery.value : deliveries[chosen.id] || null} archived={archived(chosen.id)} events={metadata.events.filter(event => event.order_id === chosen.id)}
       actions={{ ...actions, delivery: (id, value) => { setLatestDelivery({ id, value }); actions.delivery(id, value); },
         archive: (id, value) => mark("order:" + id, value ? "archive" : "restore", id) }} demo={preview} />}
-    {chat && token && <InboxOverlay title={chat.name} subtitle={chat.scope === "support" ? "Поддержка TIYIN" : "TIYIN Connect"}
+    {chat && token && <InboxOverlay title={chat.name} subtitle={chat.channel === "telegram" ? "Telegram" : chat.scope === "support" ? "Поддержка TIYIN" : "TIYIN Connect"}
       close={() => { setChat(undefined); refresh(value => value + 1); }}>
       <ConnectWorkspace inboxThread={chat.id} live={{ mode: "business", businessId, accessToken: token }} />
     </InboxOverlay>}

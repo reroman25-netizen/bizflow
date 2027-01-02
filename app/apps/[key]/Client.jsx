@@ -7,8 +7,8 @@ import "../../../components/ui/system.css";
 import { captureStorefrontAnchor, restoreStorefrontAnchor } from "../../design-system/blocks-studio/scrollAnchor";
 import { BlocksBuyer } from "./BlocksBuyer";
 import { Renderer } from "../../../components/pwa/Renderer";
-/** @param {{ appKey?: string, initialProduct?: string }} props */
-export default function Client({ appKey, initialProduct }) {
+/** @param {{ appKey?: string, initialProduct?: string, initialAccount?: boolean }} props */
+export default function Client({ appKey, initialProduct, initialAccount }) {
   const params = useParams();
   const root = "/apps/" + (appKey || params.key);
   const [data, set] = useState(null),
@@ -104,8 +104,9 @@ export default function Client({ appKey, initialProduct }) {
       key={data.scope.app}
       view={data}
       initialProduct={initialProduct}
+      initialAccount={initialAccount}
       apiBase={root}
-      account={data.account && <Account blocksTrigger config={data.account} app={data.scope.app} />}
+      account={data.account && <Account blocksTrigger initialOpen={initialAccount} config={data.account} app={data.scope.app} />}
     />
   ) : data ? (
     <Renderer
@@ -114,7 +115,7 @@ export default function Client({ appKey, initialProduct }) {
       initialProduct={initialProduct}
       apiBase={root}
       account={
-        data.account && <Account config={data.account} app={data.scope.app} />
+        data.account && <Account initialOpen={initialAccount} config={data.account} app={data.scope.app} />
       }
       view={data}
       page={page}

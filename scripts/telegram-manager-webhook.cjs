@@ -8,6 +8,7 @@ const env = process.env;
 const notify = normalize(env.TELEGRAM_NOTIFY_BOT_TOKEN || env.TELEGRAM_BOT_TOKEN);
 const auth = normalize(env.TELEGRAM_AUTH_BOT_TOKEN);
 const dedicated = normalize(env.TELEGRAM_MANAGED_MANAGER_TOKEN);
+const managerUsername = normalize(env.TELEGRAM_MANAGED_MANAGER_USERNAME).toLowerCase() || "tiyinapp";
 const allowedPaths = new Map([
   ["/api/telegram/webhook", [notify, env.TELEGRAM_WEBHOOK_SECRET]],
   ["/api/auth/telegram-bot", [auth, env.TIYIN_ID_WEBHOOK_SECRET]],
@@ -56,12 +57,12 @@ async function main() {
   for (const candidate of new Set(dedicated ? [dedicated] : [notify, auth])) {
     if (!candidate) continue;
     const me = await telegram(candidate, "getMe").catch(() => null);
-    if (me?.username?.toLowerCase() === "tiyinapp" && me.can_manage_bots === true) {
+    if (me?.username?.toLowerCase() === managerUsername && me.can_manage_bots === true) {
       token = candidate;
       break;
     }
   }
-  if (!token) throw new Error("Серверный токен @tiyinapp с правом управления ботами не найден.");
+  if (!token) throw new Error("Серверный токен управляющего бота с правом управления не найден.");
 
   const info = await telegram(token, "getWebhookInfo");
   if (!info.url) throw new Error("У @tiyinapp нет активного webhook. Команда обновляет только действующий webhook.");

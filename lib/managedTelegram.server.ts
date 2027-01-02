@@ -6,7 +6,7 @@ import {
 } from "@/lib/courierTelegramAuth";
 import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 
-const managerUsername = "tiyinapp";
+const defaultManagerUsername = "tiyinapp";
 const botToken = /^\d+:[A-Za-z0-9_-]+$/;
 const telegramUsername = /^[A-Za-z0-9_]{5,32}$/;
 const webhookHeader = "x-telegram-bot-api-secret-token";
@@ -20,6 +20,12 @@ type Claim = {
   webhookId: string; username: string; name: string; description: string | null; credentialRevision: string;
 } | { busy: true };
 type WebhookBot = { botId: number; appId: string; name: string; username: string; ciphertext: string; active: boolean };
+
+function managerUsername() {
+  const username = process.env.TELEGRAM_MANAGED_MANAGER_USERNAME?.trim().toLowerCase() || defaultManagerUsername;
+  if (!telegramUsername.test(username)) throw new Error("Invalid Telegram manager username");
+  return username;
+}
 
 function telegramId(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -44,7 +50,7 @@ function encryptToken(id: number, token: string): string {
     .map(value => typeof value === "string" ? value : value.toString("base64url")).join(":");
 }
 
-function decryptToken(id: number, stored: string): string {
+export function decryptToken(id: number, stored: string): string {
   const [prefix, version, iv, tag, ciphertext] = stored.split(":");
   if (prefix !== "enc" || version !== "v1" || !ciphertext) throw new Error("Invalid managed credential");
   const decipher = createDecipheriv("aes-256-gcm", subkey("token"), Buffer.from(iv, "base64url"));
@@ -53,7 +59,11 @@ function decryptToken(id: number, stored: string): string {
   return Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64url")), decipher.final()]).toString("utf8");
 }
 
-async function telegram<T>(token: string, method: string, params: Record<string, unknown> | FormData = {}): Promise<T> {
+export class ManagedTelegramApiError extends Error {
+  constructor(readonly code: number, readonly retryAfter?: number) { super("Managed Telegram Bot API call failed"); }
+}
+
+export async function telegram<T>(token: string, method: string, params: Record<string, unknown> | FormData = {}): Promise<T> {
   if (!botToken.test(token)) throw new Error("Managed Telegram Bot API call failed");
   const requestBody = new Response(params instanceof FormData ? params : JSON.stringify(params));
   const body = Buffer.from(await requestBody.arrayBuffer());
@@ -70,10 +80,6 @@ async function telegram<T>(token: string, method: string, params: Record<string,
       },
     }, async response => {
       try {
-        if (!response.statusCode || response.statusCode < 200 || response.statusCode >= 300) {
-          response.resume();
-          throw failure();
-        }
         const chunks: Buffer[] = [];
         let size = 0;
         for await (const chunk of response) {
@@ -82,10 +88,17 @@ async function telegram<T>(token: string, method: string, params: Record<string,
           chunks.push(chunk);
         }
         const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (payload?.ok !== true) throw failure();
+        if (payload?.ok !== true || response.statusCode !== 200) {
+          if (payload?.ok === false && payload.error_code === response.statusCode) {
+            const delay = Number(payload.parameters?.retry_after);
+            throw new ManagedTelegramApiError(payload.error_code,
+              Number.isFinite(delay) ? Math.min(86400, Math.max(1, Math.ceil(delay))) : undefined);
+          }
+          throw failure();
+        }
         resolve(payload.result as T);
-      } catch {
-        reject(failure());
+      } catch (error) {
+        reject(error instanceof ManagedTelegramApiError ? error : failure());
       }
     });
     request.on("error", () => reject(failure()));
@@ -123,7 +136,7 @@ async function manager(receivingToken?: string) {
     if (!token || (receivingToken !== undefined && receivingToken !== token)) continue;
     try {
       const bot = await telegram<TelegramBot>(token, "getMe");
-      if (bot.is_bot && telegramId(bot.id) && bot.username?.toLowerCase() === managerUsername && bot.can_manage_bots) {
+      if (bot.is_bot && telegramId(bot.id) && bot.username?.toLowerCase() === managerUsername() && bot.can_manage_bots) {
         return { id: bot.id, token };
       }
     } catch {
@@ -190,21 +203,25 @@ export async function managedBotConnection(req: Request): Promise<Response> {
     const owner = creator ? await manager() : null;
     if (creator && !owner) return Response.json({ error: "manager_unavailable" }, { status: 503 });
     if (input.action === "recover") {
-      if (!options.canRecover || !creator) {
+      if (!options.canRecover || managerUsername() !== defaultManagerUsername || !creator) {
         return Response.json({ error: "telegram_identity_required" }, { status: 403 });
       }
       const [window] = recoveryWindows();
       const ticket = recoveryProof(data.user.id, creator, window, "start").subarray(0, 16).toString("base64url");
-      return Response.json({ recoveryUrl: `https://t.me/${managerUsername}?start=${recoveryPrefix}${window.toString(36)}_${ticket}` });
+      return Response.json({ recoveryUrl: `https://t.me/${managerUsername()}?start=${recoveryPrefix}${window.toString(36)}_${ticket}` });
     }
     const accessible = creator && owner
       ? await rpc<BotConnection | null>(admin, "options", { ...args, p_manager: owner.id, p_creator: Number(creator) })
       : options;
     if (!accessible) return Response.json({ error: "managed_bot_or_storefront_unavailable" }, { status: 404 });
+    const managementEnabled = process.env.TIYIN_TELEGRAM_V2 === "1";
+    const username = managerUsername();
     return Response.json({
+      ...(managementEnabled ? { managementEnabled } : {}),
+      ...(username !== defaultManagerUsername ? { managerUsername: username } : {}),
       bots: creator ? accessible.bots : accessible.bots.filter(bot => bot.active)
-        .map(({ username, active }) => ({ username, active })),
-      canRecover: Boolean(creator && accessible.canRecover),
+        .map(({ username, active, botId }) => ({ username, active, ...(managementEnabled ? { botId } : {}) })),
+      canRecover: Boolean(creator && accessible.canRecover && username === defaultManagerUsername),
       telegramVerified: Boolean(creator),
     });
   } catch {
@@ -318,7 +335,7 @@ function httpsOrigin(value: string): string {
   return url.origin;
 }
 
-function storefrontUrl(appId: string): string {
+export function storefrontUrl(appId: string): string {
   return httpsOrigin(process.env.TIYIN_APPS_ORIGIN || "") + "/apps/" + appId;
 }
 
@@ -433,7 +450,13 @@ export async function receiveManagedShopUpdate(req: Request, webhookId: string):
     if (!uuid.test(webhookId) || !verifyTelegramWebhookSecret(req.headers.get(webhookHeader), webhookSecret(webhookId))) {
       return new Response(null, { status: 403 });
     }
-    const m = (await req.json().catch(() => null))?.message;
+    const update = await req.json().catch(() => null);
+    if (process.env.TIYIN_TELEGRAM_V2 === "1") {
+      const { ingestShopTelegram } = await import("@/lib/shopTelegram.server");
+      await ingestShopTelegram(webhookId, update);
+      return new Response(null, { status: 200 });
+    }
+    const m = update?.message;
     const actor = privateTelegramActor(m?.from, m?.chat);
     const command = typeof m?.text === "string" && /^\/start(?:@([A-Za-z0-9_]+))?(?:\s+[\w-]{1,64})?$/.exec(m.text);
     if (!actor || !command) return new Response(null, { status: 200 });

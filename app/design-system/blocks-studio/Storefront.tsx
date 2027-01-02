@@ -436,6 +436,7 @@ export type StorefrontConnection = {
   demo?: boolean;
   embedded?: boolean;
   initialProduct?: string;
+  initialAccount?: boolean;
   commerce?: {
     change: (
       id: string,
@@ -471,7 +472,7 @@ export default function Storefront({
   const { settings, blocks } = connected.plan;
   const { commerce } = connected;
   const [editing, setEditing] = useState(false);
-  const [page, setPage] = useState<StorefrontPage>("home");
+  const [page, setPage] = useState<StorefrontPage>(connected.initialAccount ? "profile" : "home");
   const isOverview = page === "overview";
   const editablePage = page === "home" || isOverview;
   const c = editing && editablePage ? connected.catalog : connected.buyer;

@@ -2,7 +2,7 @@ import Client from "./Client";
 import { notFound } from "next/navigation";
 type Props = {
   params: Promise<{ key: string }>;
-  searchParams: Promise<{ product?: string | string[] }>;
+  searchParams: Promise<{ product?: string | string[]; account?: string | string[] }>;
 };
 export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: Pick<Props, "params">) {
@@ -20,6 +20,6 @@ export default async function Page({ params, searchParams }: Props) {
     !/^([a-f0-9]{8}-([a-f0-9]{4}-){3}[a-f0-9]{12})$/.test((await params).key)
   )
     notFound();
-  const { product } = await searchParams;
-  return <Client initialProduct={typeof product === "string" ? product : undefined} />;
+  const { product, account } = await searchParams;
+  return <Client initialAccount={account === "1"} initialProduct={typeof product === "string" ? product : undefined} />;
 }

@@ -42,10 +42,10 @@ export function InboxOverlay({ title, subtitle, close, children, footer, busy, b
 type View = "order" | "payment" | "delivery" | "more" | "history";
 type Confirm = { title: string; action: () => Promise<boolean> };
 
-export function InboxOrderDetails({ order, source, initial, close, products, origin, delivery, token, events, archived, actions, demo }: {
+export function InboxOrderDetails({ order, source, initial, close, products, origin, delivery, token, events, archived, actions, demo, telegramMilestones }: {
   order: Order; source: InboxSource; initial: "order" | "payment"; close: () => void; products: Product[];
   origin: string; delivery: DeliveryRecord | null; token: string; events: InboxEvent[]; archived: boolean;
-  actions: OrderSheetActions; demo?: boolean;
+  actions: OrderSheetActions; demo?: boolean; telegramMilestones?: boolean;
 }) {
   const [view, show] = useState<View>(initial);
   const [confirm, setConfirm] = useState<Confirm>();
@@ -155,6 +155,18 @@ export function InboxOrderDetails({ order, source, initial, close, products, ori
         <button type="button" className="inbox-soft inbox-row inbox-wide" onClick={() => navigate("payment")}>
           <span className="inbox-grow"><b>Оплата</b><span className="inbox-muted inbox-block">{order.payment_method || "Уточнить"} · {payName(order)}</span></span><ChevronRight size={17} />
         </button>
+        {telegramMilestones && token && order.status === "in_progress" && <div className="inbox-soft">
+          <strong>Подготовка заказа</strong>
+          <div className="flex flex-wrap gap-2">
+            {([["preparing", "Готовится"], ["ready", "Готов к выдаче"]] as const).map(([event, label]) =>
+              <button key={event} type="button" className="inbox-soft-button" disabled={busy}
+                onClick={() => void run(async () => (await fetch("/api/dashboard/inbox", {
+                  method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + token,
+                    "x-tiyin-business": order.business_id },
+                  body: JSON.stringify({ action: "telegramMilestone", orderId: order.id, event }),
+                })).ok)}>{label}</button>)}
+          </div>
+        </div>}
         {hasDelivery && <button type="button" className="inbox-soft inbox-row inbox-wide" onClick={() => navigate("delivery")}>
           <span className="inbox-grow"><b>{order.delivery_method === "Яндекс Доставка" ? "Доставка" : "Курьер"}</b>
             <span className="inbox-muted inbox-block">{delivery?.courier_name || "Назначение и статус доставки"}</span></span>

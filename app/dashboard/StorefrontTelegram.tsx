@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { getSupabaseClient } from "@/lib/supabaseClient";
 
 type BotOption = { botId?: number; username: string; active: boolean };
-type Options = { bots: BotOption[]; canRecover: boolean; telegramVerified: boolean };
+type Options = { managerUsername?: string; managementEnabled?: boolean; bots: BotOption[]; canRecover: boolean; telegramVerified: boolean };
 type Action = "status" | "recover" | "connect";
 const messages: Record<string, string> = {
   authorization_required: "Войдите в кабинет бизнеса ещё раз.",
@@ -94,7 +94,8 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
   }, []);
 
   const connected = options?.bots.some(bot => bot.active);
-  const createUrl = "https://t.me/newbot/tiyinapp?name=" + encodeURIComponent(name);
+  const manager = options?.managerUsername || "tiyinapp";
+  const createUrl = "https://t.me/newbot/" + manager + "?name=" + encodeURIComponent(name);
 
   return (
     <div className="tb-stack">
@@ -102,7 +103,10 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
       {action === "status" && !options && <p role="status">Проверяем подключение…</p>}
       {options?.bots.map(bot => (
         <Card key={bot.username.toLowerCase()}>
-          {bot.active ? (
+          {bot.active && options.managementEnabled && bot.botId ? (
+            <MenuRow icon={<Bot />} title={"@" + bot.username} description="Управление ботом"
+              href={`/business/telegram/${appId}/${bot.botId}?business=${business}`} />
+          ) : bot.active ? (
             <MenuRow icon={<Bot />} title={"@" + bot.username} description="Подключён"
               onClick={() => openTelegram("https://t.me/" + bot.username)} />
           ) : (
@@ -118,7 +122,7 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
         <>
           <p>Не удалось подтвердить данные запуска Telegram. Откройте TIYIN OS заново и вернитесь в эту витрину.</p>
           <Button variant="secondary" rightIcon={<ExternalLink size={16} />}
-            onClick={() => openTelegram("https://t.me/tiyinapp?startapp")}>Открыть TIYIN OS</Button>
+            onClick={() => openTelegram("https://t.me/" + manager + "?startapp")}>Открыть TIYIN OS</Button>
         </>
       )}
       {options?.telegramVerified && !connected && (

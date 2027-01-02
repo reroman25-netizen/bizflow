@@ -7,9 +7,9 @@ import "../storefront/buyer.css";
 import "./account-history.css";
 import "./account.css";
 
-export function Account({ config, app, blocksTrigger = false }) {
+export function Account({ config, app, blocksTrigger = false, initialOpen = false }) {
   const [callback] = useState(() => new URLSearchParams(location.search));
-  const [open, show] = useState(callback.has("code") || callback.has("error"));
+  const [open, show] = useState(initialOpen || callback.has("code") || callback.has("error"));
   return (
     <>
       <button className={blocksTrigger ? "cta dark" : undefined}

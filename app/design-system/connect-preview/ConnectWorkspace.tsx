@@ -8,7 +8,7 @@ import { getSupabaseClient } from "@/lib/supabaseClient";
 import styles from "./preview.module.css";
 
 type View = "dialogs" | "campaigns" | "audience" | "settings" | "buyer" | "operator";
-type Message = { read?: boolean; received?: boolean; file?: { id: string; filename: string }; id: number; text: string; mine?: boolean; time: string; attachment?: string; quote?: string };
+type Message = { telegramDelivery?: string; read?: boolean; received?: boolean; file?: { id: string; filename: string }; id: number; text: string; mine?: boolean; time: string; attachment?: string; quote?: string };
 const initial = [
   { id: "support", name: "Поддержка TIYIN", initials: "T", snippet: "Поможем с работой кабинета", time: "", tone: "dark", unread: 0 },
   { id: "aidana", name: "Айдана К.", initials: "АК", snippet: "Можно забрать заказ сегодня?", time: "12:42", tone: "blue", unread: 2 },
@@ -155,9 +155,9 @@ export default function ConnectWorkspace({ live, embedded = false, inboxThread }
   }
 
   function mapMessages(data: {messages: {id:number;sender:string;body:string;created_at:string;reply_to:number;
-    reference?:{title:string;amount:number};attachment?:{id:string;filename:string}}[];peerRead:number;peerReceived:number}) {
+    reference?:{title:string;amount:number};attachment?:{id:string;filename:string};telegramDelivery?:string}[];peerRead:number;peerReceived:number}) {
     return data.messages.map(row => ({
-      id:row.id,text:row.body,mine:row.sender===(liveMode==="buyer"?"customer":liveMode),
+      id:row.id,text:row.body,telegramDelivery:row.telegramDelivery,mine:row.sender===(liveMode==="buyer"?"customer":liveMode),
       time:new Date(row.created_at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit"}),
       attachment:row.reference ? `${row.reference.title}${row.reference.amount!=null ? " · "+new Intl.NumberFormat("ru-RU").format(row.reference.amount)+" ₸":""}` : undefined, file:row.attachment, read:data.peerRead>=row.id,received:data.peerReceived>=row.id,
       quote:row.reply_to ? data.messages.find(message=>message.id===row.reply_to)?.body ?? "Ответ на сообщение" : undefined,
@@ -475,7 +475,17 @@ export default function ConnectWorkspace({ live, embedded = false, inboxThread }
               catch(error){report(error);}
             }}>{message.file.filename}</button>}
             {message.text}
-            <small>{message.time}{mine && (live && !message.received ? <Check size={14} aria-label="Отправлено" /> : <CheckCheck size={14} aria-label={live && !message.read ? "Доставлено" : "Прочитано"} />)}</small>
+            <small>{message.time}{mine && (message.telegramDelivery ?
+              <span>{({queued:"В очереди",sending:"Отправляется",sent:"Отправлено в Telegram",failed:"Ошибка отправки",
+                uncertain:"Доставка не подтверждена",skipped:"Отменено"} as Record<string,string>)[message.telegramDelivery]}</span>
+              : live && !message.received ? <Check size={14} aria-label="Отправлено" /> :
+                <CheckCheck size={14} aria-label={live && !message.read ? "Доставлено" : "Прочитано"} />)}</small>
+            {mine && message.telegramDelivery === "failed" && <button type="button" className={styles.link}
+              onClick={async () => {
+                try { await api("", { body: { action:"retryTelegram",thread:active,messageId:message.id } });
+                  setToast("Сообщение поставлено в очередь."); }
+                catch (error) { report(error); }
+              }}>Повторить отправку</button>}
           </div>
           <button className={styles.reply} onClick={() => {setQuote(message.text || message.attachment || message.file?.filename || "Вложение");setReplyId(message.id);}} aria-label={"Ответить на сообщение " + message.id}>↩</button>
         </div>;
