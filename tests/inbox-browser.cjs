@@ -14,7 +14,7 @@ const { chromium } = require("playwright-core");
     await page.route("**/*", route => route.request().url().startsWith("http://127.0.0.1:3000/") &&
       route.request().method() === "GET" ? route.continue() : route.abort());
     await page.goto("http://127.0.0.1:3000/design-system/business-preview?state=finance");
-    await page.waitForFunction(() => Boolean(window.history.state?.__NA));
+    await page.locator(".os-workspace-shell[style]").waitFor();
     await page.getByRole("navigation").getByRole("button", { name: /^Входящие/ }).click();
     const tabs = page.getByRole("group", { name: "Входящие", exact: true });
     assert.equal(await tabs.getByRole("button", { name: "Все", exact: true }).getAttribute("aria-pressed"), "true");
