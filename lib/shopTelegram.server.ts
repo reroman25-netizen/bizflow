@@ -342,13 +342,15 @@ async function dispatchJob(admin: Admin, job: Job, bot: Dispatch) {
   return "sent";
 }
 
-export async function runShopTelegramTick() {
-  if (process.env.TIYIN_TELEGRAM_V2 !== "1") return;
+export async function runShopTelegramTick(priorityOnly = false) {
+  if (process.env.TIYIN_TELEGRAM_V2 !== "1") return 0;
   const admin = getSupabaseAdmin();
   const stopAt = Date.now() + 10_000;
-  for (let index = 0; index < 8 && Date.now() < stopAt; index++) {
-    const job = checked(await admin.rpc("telegram_shop_claim")) as Job | null;
+  let claimed = 0;
+  for (let index = 0; index < (priorityOnly ? 1 : 8) && Date.now() < stopAt; index++) {
+    const job = checked(await admin.rpc(priorityOnly ? "telegram_shop_claim_priority" : "telegram_shop_claim")) as Job | null;
     if (!job) break;
+    claimed++;
     const addressed = checked(await admin.rpc("telegram_shop_dispatch", { p_job: job.id, p_claim: job.claim_token })) as Dispatch | null;
     let state: "sent" | "skipped" | "queued" | "failed" | "uncertain" = "skipped";
     let due = Date.now();
@@ -386,8 +388,9 @@ export async function runShopTelegramTick() {
     checked(await admin.from("telegram_shop_jobs").update({
       state, claim_token: null, due_at: new Date(due).toISOString(),
     }).eq("id", job.id).eq("claim_token", job.claim_token));
-    if (addressed && job.kind !== "incoming") await new Promise(resolve => setTimeout(resolve, 1100));
+    if (!priorityOnly && addressed && job.kind !== "incoming") await new Promise(resolve => setTimeout(resolve, 1100));
   }
+  return claimed;
 }
 
 async function ownerBinding(req: Request, scope: { businessId: unknown; appId: unknown; botId: unknown }) {

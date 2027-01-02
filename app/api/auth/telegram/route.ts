@@ -199,8 +199,12 @@ async function attachTelegramToUser(
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+    const v2 = process.env.TIYIN_ID_TELEGRAM_LOGIN === "1" &&
+      ["enroll", "unlink", "confirm-mail"].includes(body?.action);
+    if (v2 && (req.headers.get("origin") !== req.nextUrl.origin || req.headers.get("sec-fetch-site") === "cross-site"))
+      return new Response(null, { status: 403 });
     if (
-      body?.action !== "link" ||
+      (!v2 && body?.action !== "link") || (v2 && body.mode !== "bot") ||
       !["widget", "webapp", "bot"].includes(body.mode) ||
       body.allowCreate ||
       (body.mode !== "bot" && body.code != null)
@@ -228,11 +232,14 @@ export async function POST(req: NextRequest) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
     let subject: string | null = null;
+    let actor: import("@supabase/supabase-js").User | undefined;
     const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
     if (token) {
       const { data, error } = await admin.auth.getUser(token);
-      if (!error && data.user && !data.user.is_anonymous)
-        subject = data.user.id;
+      if (!error && data.user && !data.user.is_anonymous) {
+        actor = data.user;
+        subject = actor.id;
+      }
     }
     if (!subject)
       return NextResponse.json({ error: "Войдите повторно." }, { status: 401 });
@@ -276,6 +283,34 @@ export async function POST(req: NextRequest) {
         { error: "Повторите подключение с новым подтверждением Telegram." },
         { status: 409 },
       );
+    if (v2) {
+      if (body.action === "confirm-mail") {
+        const reserved = `tg_${tgUser.id}@telegram.tiyin.kz`;
+        const pending = actor?.new_email;
+        const verified = await admin.rpc("tiyin_telegram_login_actor", {
+          p_telegram: tgUser.id, p_legacy: process.env.TIYIN_ID_TELEGRAM_LEGACY_LOGIN === "1",
+        });
+        if (verified.error || verified.data !== subject || actor?.email !== reserved ||
+            typeof pending !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(pending) ||
+            pending.toLowerCase().endsWith("@telegram.tiyin.kz") || pending !== body.email)
+          return NextResponse.json({ error: "Подтвердите Telegram и начните подключение почты заново." }, { status: 409 });
+        // Confirm only the old, reserved Telegram mailbox. GoTrue still requires
+        // its independent proof of the new personal address.
+        const issued = await admin.auth.admin.generateLink({ type: "email_change_current", email: reserved, newEmail: pending });
+        if (issued.error || issued.data.user?.id !== subject || !issued.data.properties?.hashed_token)
+          return new Response(null, { status: 409 });
+        const { exchangeTelegramOtp } = await import("@/lib/auth/telegram.server");
+        const confirmed = await exchangeTelegramOtp("email_change", issued.data.properties.hashed_token);
+        return confirmed.error ? new Response(null, { status: 409 })
+          : NextResponse.json({ ok: true }, { headers: { "cache-control": "private, no-store" } });
+      }
+      const result = await admin.rpc(body.action === "enroll" ? "tiyin_telegram_enroll" : "tiyin_telegram_unlink",
+        { p_actor: subject, p_telegram: tgUser.id });
+      return result.error || result.data !== true
+        ? NextResponse.json({ error: body.action === "unlink" ? "Для отключения Telegram нужна подтверждённая личная почта."
+          : "Telegram уже связан с другим аккаунтом или привязка не подтверждена." }, { status: 409 })
+        : NextResponse.json({ ok: true }, { headers: { "cache-control": "private, no-store" } });
+    }
     const result = await attachTelegramToUser(admin, subject, tgUser);
     return result.ok
       ? NextResponse.json({ ok: true, telegram_id: tgUser.id })

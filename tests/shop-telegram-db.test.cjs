@@ -33,6 +33,7 @@ test("Telegram v2 isolates bots, deduplicates updates, respects consent and prio
     `);
     await db.exec(readFileSync("supabase/managed_telegram_bots.sql", "utf8"));
     await db.exec(readFileSync("supabase/managed_telegram_v2.sql", "utf8"));
+    await db.exec(readFileSync("supabase/telegram_priority_outbox.sql", "utf8"));
     await execute("insert into businesses values($1,$2,true),($3,$4,true)", [business,owner,otherBusiness,otherOwner]);
     await execute("insert into tiyin_apps.apps values($1,$2,'Shop','{}',false),($3,$4,'Other','{}',false)",
       [app,business,otherApp,otherBusiness]);
@@ -73,7 +74,11 @@ test("Telegram v2 isolates bots, deduplicates updates, respects consent and prio
     assert.equal(await read("select telegram_shop_order_milestone($1,$2,$3,'ready')",[owner,business,order]),true);
     assert.equal(await read("select telegram_shop_order_milestone($1,$2,$3,'ready')",[owner,business,order]),true);
     assert.equal(Number((await execute("select count(*) n from telegram_shop_jobs where kind='notification'")).rows[0].n),4);
-    const job = await read("select telegram_shop_claim()");
+    const [job, competing] = await Promise.all([
+      read("select telegram_shop_claim_priority()"),
+      read("select telegram_shop_claim()"),
+    ]);
+    assert.equal(competing,null);
     assert.equal(job.kind,"notification");
     assert.equal(job.bot_id,101);
     assert.equal(await read("select telegram_shop_claim()"),null);
@@ -86,6 +91,7 @@ test("Telegram v2 isolates bots, deduplicates updates, respects consent and prio
     assert.equal(await read("select telegram_shop_claim()"),null);
     const marketing = (await execute("select * from telegram_shop_jobs where campaign_id=$1",[campaign])).rows[0];
     assert.ok(marketing);
+    assert.equal(await read("select telegram_shop_claim_priority()"),null);
     await ingest(hookA,3,"consent","unsubscribe");
     await execute("update telegram_shop_jobs set state='skipped' where kind='consent'");
     await execute("update telegram_shop_jobs set started_at=now()-interval '2 seconds'");
@@ -108,6 +114,7 @@ test("Telegram v2 isolates bots, deduplicates updates, respects consent and prio
     await db.exec("set role authenticated");
     await assert.rejects(execute("select * from telegram_shop_audience"),/permission denied/);
     await assert.rejects(read("select telegram_shop_claim()"),/permission denied/);
+    await assert.rejects(read("select telegram_shop_claim_priority()"),/permission denied/);
     await read("select set_config('request.jwt.claim.sub',$1,false)",[owner]);
     assert.equal(await read("select connect_topic_member($1)",["connect:"+business+":feed"]),true);
     assert.equal(await read("select connect_topic_member($1)",["connect:"+otherBusiness+":feed"]),false);

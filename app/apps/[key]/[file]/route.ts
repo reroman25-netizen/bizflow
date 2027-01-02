@@ -25,6 +25,10 @@ const authActions = [
   "rotate",
   "logout",
   "buyer",
+  "telegram-start",
+  "telegram",
+  "telegram-link-start",
+  "telegram-link",
 ];
 async function handle(req: Request, { params }: Context) {
   const { key, file } = await params;
@@ -198,7 +202,7 @@ async function handle(req: Request, { params }: Context) {
       products,
       ...(catalog ? { blocksStudio: projectBuyer(isolated?.document?.plan ?? initialBlocks(catalog), catalog, v.profile.brandColor) } : {}),
       checkout: enabled && v.shop,
-      account: account ? { key, endpoint: base, google } : undefined,
+      account: account ? { key, endpoint: base, google, telegram: process.env.TIYIN_ID_TELEGRAM_LOGIN === "1" } : undefined,
     });
     const etag = '"' + createHash("sha256").update(json).digest("base64url") + '"';
     const headers = { ETag: etag, "Content-Type": "application/json" };

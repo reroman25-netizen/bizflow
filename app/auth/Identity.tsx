@@ -44,7 +44,7 @@ const titles: Record<Step, string> = {
   recovery: "Восстановить доступ",
   telegram: "Telegram",
   google: "Google",
-  security: "TIYIN ID и безопасность",
+  security: "Аккаунт и безопасность",
   mail: "Личная почта",
   password: "Изменить пароль",
 };
@@ -52,6 +52,7 @@ const problem =
   "Не удалось подтвердить операцию. Повторите вход. Если способ уже связан с другим аккаунтом, используйте его для входа в тот аккаунт.";
 const notice =
   "Если отправка доступна, проверьте почту. Откройте последнюю ссылку в этом браузере.";
+const telegramEnabled = process.env.NEXT_PUBLIC_TIYIN_PROVIDERS?.split(",").includes("telegram");
 const otpEnabled = process.env.NEXT_PUBLIC_TIYIN_EMAIL_OTP === "1";
 const demo = "Интерактивное превью. Отправка данных отключена.";
 export default function Identity({ security=false, shop, businessLink }: {security?:boolean;shop?:{target:string;close:()=>void;save:()=>void};businessLink?:()=>void}) {
@@ -64,6 +65,10 @@ export default function Identity({ security=false, shop, businessLink }: {securi
   const [account, setAccount] = useState<User>();
   const [access, setAccess] = useState("");
   const [linked, setLinked] = useState(false);
+  const [enrolled, setEnrolled] = useState(false);
+  const [telegramIntent, setTelegramIntent] = useState<"login" | "register" | "enroll" | "unlink" | "confirm-mail">("login");
+  const [pendingTelegramMail, setPendingTelegramMail] = useState("");
+
   const [operation, setOp] = useState<{ id: string; url: string }>();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -124,6 +129,12 @@ export default function Identity({ security=false, shop, businessLink }: {securi
         setAccess(session.access_token);
         setLinked(!!data?.telegram_id);
         setAccount(user);
+        if (telegramEnabled && data?.telegram_id) {
+          const state = await fetch("/api/auth/telegram-login", {
+            cache: "no-store", headers: { Authorization: "Bearer " + session.access_token },
+          });
+          if (state.ok) setEnrolled((await state.json()).enrolled === true);
+        }
       })()
         .catch(() =>
           message("Не удалось проверить способы входа. Обновите страницу."),
@@ -172,7 +183,7 @@ export default function Identity({ security=false, shop, businessLink }: {securi
     return { Authorization: "Bearer " + session.access_token };
   }
   async function startBot() {
-    if (!security || !access || linked) return;
+    if (!security || !access || (businessLink && linked)) return;
     const response = await fetch("/api/auth/telegram-link-code", {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(await authHeader()) },
@@ -185,6 +196,41 @@ export default function Identity({ security=false, shop, businessLink }: {securi
       return;
     }
     setOp(await response.json());
+  }
+  async function startTelegramLogin(intent: "login" | "register") {
+    if (intent === "register" && !consent) return;
+    const response = await fetch("/api/auth/telegram-login", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: intent, stage: "start", consent }),
+    });
+    if (!response.ok) {
+      message("Вход через Telegram временно недоступен.");
+      return;
+    }
+    setTelegramIntent(intent);
+    setOp(await response.json());
+  }
+  function securityTelegram(intent: "enroll" | "unlink" | "confirm-mail") {
+    go("telegram");
+    setTelegramIntent(intent);
+  }
+  async function unlinkGoogle() {
+    await authHeader();
+    const { data, error } = await getSupabaseClient().auth.getUser();
+    const user = data.user;
+    if (error || !user || user.id !== account?.id) throw Error();
+    const identity = user.identities?.find(item => item.provider === "google");
+    if (!identity || !personal(user.email) || !user.email_confirmed_at || user.new_email) {
+      message("Для отключения Google нужна подтверждённая личная почта.");
+      return;
+    }
+    if (!confirm("Отключить вход через Google?")) return;
+    const removed = await getSupabaseClient().auth.unlinkIdentity(identity);
+    if (removed.error) throw removed.error;
+    const current = await getSupabaseClient().auth.getUser();
+    if (current.error || current.data.user?.id !== user.id) throw Error();
+    setAccount(current.data.user);
+    message("Google отключён.");
   }
   async function googleLogin() {
     if (
@@ -264,6 +310,18 @@ export default function Identity({ security=false, shop, businessLink }: {securi
     void run(async () => {
       const db = getSupabaseClient(),
         auth = db.auth;
+      if (!security && step === "telegram" && operation && telegramEnabled) {
+        const response = await fetch("/api/auth/telegram-login", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stage: "finish", action: telegramIntent, id: operation.id, code: fields.get("code"), consent }),
+        });
+        const result = await response.json();
+        if (!response.ok) { message(result.error || problem); return; }
+        const session = await auth.setSession({ access_token: result.access_token, refresh_token: result.refresh_token });
+        if (session.error || session.data.user?.id !== result.user_id) throw Error();
+        if (shop) shop.close(); else location.replace(target);
+        return;
+      }
       if (security && step === "telegram" && operation) {
         const response = await fetch("/api/auth/telegram", {
           method: "POST",
@@ -274,7 +332,8 @@ export default function Identity({ security=false, shop, businessLink }: {securi
           body: JSON.stringify({
             mode: "bot",
             id: operation.id,
-            action: "link",
+            action: businessLink || !telegramEnabled ? "link" : telegramIntent,
+            email: pendingTelegramMail || undefined,
             code: fields.get("code"),
           }),
         });
@@ -283,7 +342,11 @@ export default function Identity({ security=false, shop, businessLink }: {securi
           message(result.error || problem);
           return;
         }
-        if(businessLink)businessLink();else location.reload();
+        if (telegramIntent === "confirm-mail" && !businessLink) {
+          setPendingTelegramMail("");
+          go("security");
+          message("Telegram подтверждён. Теперь откройте ссылку в письме на личной почте.");
+        } else if(businessLink)businessLink();else location.reload();
         return;
       }
       if (step === "password") {
@@ -332,6 +395,12 @@ export default function Identity({ security=false, shop, businessLink }: {securi
           { emailRedirectTo: redirect },
         );
         if (error) throw error;
+        if (telegramEnabled && enrolled && !hasMail) {
+          setPendingTelegramMail(address);
+          securityTelegram("confirm-mail");
+          message("Сначала подтвердите Telegram, затем откройте ссылку из письма на новой почте.");
+          return;
+        }
         message(
           notice +
             " Подтвердите оба адреса, если это требуется. Затем установите пароль через восстановление доступа.",
@@ -519,6 +588,7 @@ export default function Identity({ security=false, shop, businessLink }: {securi
                 )}
                 <div className="id-list">
                   {row(<b>G</b>, "Продолжить через Google", () => go("google"))}
+                  {telegramEnabled && row(<Send />, "Продолжить через Telegram", () => go("telegram"))}
                   {row(<Mail />, shop?"Электронная почта":"Продолжить по электронной почте", () =>
                     go(otpEnabled ? "email" : "login"),
                   )}
@@ -537,7 +607,7 @@ export default function Identity({ security=false, shop, businessLink }: {securi
                     <Mail />,
                     "Электронная почта",
                     () =>
-                      account?.email
+                      (!telegramEnabled || !enrolled) && account?.email
                         ?.toLowerCase()
                         .endsWith("@telegram.tiyin.kz")
                         ? message(
@@ -556,10 +626,12 @@ export default function Identity({ security=false, shop, businessLink }: {securi
                   {row(
                     <b>G</b>,
                     "Google",
-                    () => go("google"),
-                    google ? "Подключён" : "Подключить",
-                    !!google,
+                    () => google && telegramEnabled ? void run(unlinkGoogle) : go("google"),
+                    google ? (telegramEnabled ? "Подключён · Отключить" : "Подключён") : "Привязать",
+                    !!google && !telegramEnabled,
                   )}
+                  {telegramEnabled && row(<Send />, "Telegram", () => securityTelegram(enrolled ? "unlink" : "enroll"),
+                    enrolled ? "Подключён · Отключить" : linked ? "Уведомления подключены · Подтвердить вход" : "Привязать")}
                   {hasMail &&
                     row(<KeyRound />, "Изменить пароль", () => go("password"))}
                   {hasMail &&
@@ -617,6 +689,27 @@ export default function Identity({ security=false, shop, businessLink }: {securi
                 >
                   {security ? "Подключить Google" : "Продолжить через Google"}
                 </button>
+              </div>
+            )}
+            {telegramEnabled && !businessLink && telegram && (
+              <div className="id-form">
+                {security ? <p>{telegramIntent === "unlink" ? "Отключение Telegram требует нового подтверждения и личной почты."
+                  : "Подтвердите текущую операцию кодом из бота TIYIN ID."}</p> :
+                  <p>Войдите в существующий аккаунт. Регистрация нужна только если у вас ещё нет TIYIN ID.</p>}
+                {!security && terms}
+                {!operation ? <>
+                  <button className="ui-primary" disabled={busy || (security && !access)} onClick={() =>
+                    run(security ? startBot : () => startTelegramLogin("login"))}>{security ? "Получить код подтверждения" : "Получить код входа"}</button>
+                  {!security && process.env.NEXT_PUBLIC_TIYIN_TELEGRAM_REGISTRATION === "1" && <button type="button"
+                    className="id-action" disabled={busy || !consent} onClick={() => run(() => startTelegramLogin("register"))}>Создать TIYIN ID через Telegram</button>}
+                </> : <>
+                  <a className="ui-primary" href={operation.url} target="_blank" rel="noreferrer">Открыть бота</a>
+                  <form onSubmit={submit}>
+                    <input name="code" aria-label="Код Telegram" pattern="[0-9]{6}" inputMode="numeric"
+                      autoComplete="one-time-code" placeholder="6 цифр из Telegram" required />
+                    <button className="ui-primary" disabled={busy}>Подтвердить</button>
+                  </form>
+                </>}
               </div>
             )}
             {businessLink && security && telegram && (

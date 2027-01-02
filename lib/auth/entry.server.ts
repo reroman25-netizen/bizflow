@@ -88,6 +88,46 @@ export function entries(
     }
     const reply = (data: object, headers?: Headers) =>
       Response.json(data, { headers });
+    if (host && ["telegram-start", "telegram", "telegram-link-start", "telegram-link"].includes(action)) {
+      const { beginTelegramLogin, telegramCookie, telegramCodeActor, storefrontTelegramActor,
+        telegramSession, enrollTelegram, telegramLoginEnabled } = await import("./telegram.server");
+      if (!telegramLoginEnabled()) return fail();
+      const admin = db as SupabaseClient;
+      const space = routes.get(key);
+      if (space?.scope !== "storefront") return fail();
+      const prefix = telegramCookie(key) + "=";
+      const cookies = (req.headers.get("cookie") ?? "").split(/;\s*/).filter(value => value.startsWith(prefix));
+      const cookie = cookies.length === 1 ? cookies[0].slice(prefix.length) : "";
+      const clear = prefix + "; Secure; Path=/; HttpOnly; SameSite=Strict; Max-Age=0";
+      if (action === "telegram-start") {
+        const open = await beginTelegramLogin(admin, "login", key);
+        return reply({ id: open.id, url: open.url },
+          new Headers({ "Set-Cookie": open.cookie, "Cache-Control": "private, no-store" }));
+      }
+      if (action === "telegram") {
+        const owner = args.initData
+          ? await storefrontTelegramActor(admin, space.businessId, key, args.initData)
+          : await telegramCodeActor(admin, { ...args, action: "login" }, cookie, key);
+        const result = await svc.issue(req, () => telegramSession(admin, owner, false));
+        result.headers.append("Set-Cookie", clear);
+        return reply({ ok: true }, result.headers);
+      }
+
+      const { context } = await svc.authorize(req);
+      const { start, consume } = await import("@/lib/telegramLinkStore");
+      if (action === "telegram-link-start") {
+        const name = process.env.NEXT_PUBLIC_TELEGRAM_BOT_USERNAME?.replace(/^@/, "");
+        if (!name || !/^\w{5,32}$/.test(name)) return fail();
+        const open = await start(admin, "link", context.actor, key);
+        if (!open) return fail();
+        return reply({ id: open.id, url: "https://t.me/" + name + "?start=id_" + open.id },
+          new Headers({ "Set-Cookie": prefix + open.secret + "; Secure; Path=/; HttpOnly; SameSite=Strict; Max-Age=180",
+            "Cache-Control": "private, no-store" }));
+      }
+      const telegram = await consume(admin, "link", context.actor, args.id, cookie, args.code, key);
+      if (!telegram || !(await enrollTelegram(admin, context.actor, telegram))) return fail();
+      return reply({ ok: true }, new Headers({ "Set-Cookie": clear, "Cache-Control": "private, no-store" }));
+    }
     if (action === "start" || action === "google") {
       const state = random(),
         cookie = "__Host-entry-" + key + "=" + random();

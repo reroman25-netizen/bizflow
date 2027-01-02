@@ -32,7 +32,17 @@ function Profile({ config, app, callback }) {
     [message, note] = useState(""),
     [busy, wait] = useState(false),
     [expired, expire] = useState(false);
+  const [telegram, setTelegram] = useState(null);
+  const [telegramPin, setTelegramPin] = useState("");
+  const [miniAppData, setMiniAppData] = useState("");
   const channel = useRef(null);
+  useEffect(() => {
+    if (!config.telegram) return;
+    const ready = () => setMiniAppData(window.Telegram?.WebApp?.initData || "");
+    ready();
+    window.addEventListener("tiyin-telegram-ready", ready);
+    return () => window.removeEventListener("tiyin-telegram-ready", ready);
+  }, [config.telegram]);
   const api = async (action, data = {}) => {
     const r = await fetch(
       config.endpoint
@@ -59,6 +69,8 @@ function Profile({ config, app, callback }) {
     set("guest");
     ticket(null);
     pin("");
+    setTelegram(null);
+    setTelegramPin("");
     note(text);
   }
   async function check() {
@@ -154,6 +166,25 @@ function Profile({ config, app, callback }) {
       pin("");
       expire(false);
     }, "Не удалось отправить код. Проверьте почту и повторите через несколько секунд.");
+  function startTelegram() {
+    run(async () => {
+      const next = await api(signed ? "telegram-link-start" : "telegram-start");
+      const url = new URL(next.url);
+      if (url.origin !== "https://t.me") throw Error();
+      setTelegram({ ...next, link: signed });
+      setTelegramPin("");
+    }, "Не удалось запросить код Telegram.");
+  }
+
+  async function finishTelegram(data, link) {
+    await api(link ? "telegram-link" : "telegram", data);
+    setTelegram(null);
+    setTelegramPin("");
+    await check();
+    channel.current?.postMessage("changed");
+    if (link) note("Telegram подключён.");
+  }
+
   function reset(text) {
     sessionStorage.removeItem("pwa-seen:" + app);
     guest(text);
@@ -273,6 +304,35 @@ function Profile({ config, app, callback }) {
             </>
           )}
         </form>
+      )}
+      {config.telegram && status !== "loading" && (
+        telegram?.link === signed ? (
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            run(() => finishTelegram({ id: telegram.id, code: telegramPin }, signed),
+              "Не удалось подтвердить код Telegram. Запросите новый код.");
+          }}>
+            <a href={telegram.url} target="_blank" rel="noopener noreferrer">Открыть бота и получить код</a>
+            <input aria-label="Код из Telegram" required inputMode="numeric"
+              autoComplete="one-time-code" pattern="[0-9]{6}" value={telegramPin}
+              onChange={(event) => setTelegramPin(event.target.value.replace(/\D/g, "").slice(0, 6))} />
+            <Button className="ui-primary" loading={busy}>Подтвердить</Button>
+            <Button type="button" disabled={busy} onClick={startTelegram}>Запросить новый код</Button>
+          </form>
+        ) : (
+          <>
+            {miniAppData && !signed && (
+              <Button type="button" disabled={busy}
+                onClick={() => run(() => finishTelegram({ initData: miniAppData }, false),
+                  "Не удалось подтвердить вход в Mini App. Войдите по коду из Telegram.")}>
+                Войти в Mini App через Telegram
+              </Button>
+            )}
+            <Button type="button" disabled={busy} onClick={startTelegram}>
+              {signed ? "Привязать Telegram для входа" : "Войти по коду из Telegram"}
+            </Button>
+          </>
+        )
       )}
       {message && <p role="status">{message}</p>}
       {!config.endpoint && (

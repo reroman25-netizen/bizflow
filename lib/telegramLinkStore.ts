@@ -1,7 +1,9 @@
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export type Intent = "link";
+export type Intent = "link" | "login" | "register";
+const validIntent = (intent: Intent, subject: string | null) => intent === "link" ? Boolean(subject) :
+  (intent === "login" || intent === "register") && subject === null && process.env.TIYIN_ID_TELEGRAM_LOGIN === "1";
 function mac(...parts: string[]) {
   const key = process.env.TIYIN_ID_OTP_SECRET;
   if (!key || Buffer.byteLength(key) < 32) throw Error("Identity unavailable");
@@ -29,16 +31,17 @@ async function perform(
 export async function start(
   db: SupabaseClient,
   intent: Intent,
-  subject: string,
+  subject: string | null,
+  scope = "",
 ) {
-  if (intent !== "link" || !subject) return null;
+  if (!validIntent(intent, subject)) return null;
   const id = randomBytes(24).toString("hex"),
     secret = randomBytes(32).toString("hex");
   if (
     (await perform(db, "start", id, {
       intent,
       subject,
-      binding: mac("browser", id, secret),
+      binding: mac("browser", id, secret + scope),
     })) !== "ok"
   )
     return null;
@@ -50,18 +53,20 @@ export async function issue(db: SupabaseClient, id: string, tg: string) {
     tg,
     digest: mac("code", id, code),
   });
-  return purpose === "link" ? { code, purpose } : null;
+  return purpose === "link" || (process.env.TIYIN_ID_TELEGRAM_LOGIN === "1" &&
+    (purpose === "login" || purpose === "register")) ? { code, purpose } : null;
 }
 export function consume(
   db: SupabaseClient,
   intent: Intent,
-  subject: string,
+  subject: string | null,
   id: string,
   secret: string,
   code: string,
+  scope = "",
 ) {
   if (
-    intent !== "link" || !subject ||
+    !validIntent(intent, subject) ||
     !/^[0-9a-f]{48}$/.test(id) ||
     !/^[0-9a-f]{64}$/.test(secret) ||
     !/^\d{6}$/.test(code)
@@ -70,7 +75,7 @@ export function consume(
   return perform(db, "consume", id, {
     intent,
     subject,
-    binding: mac("browser", id, secret),
+    binding: mac("browser", id, secret + scope),
     digest: mac("code", id, code),
   });
 }
