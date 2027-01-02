@@ -57,7 +57,9 @@ export function useTelegramBack(action?: () => void) {
     }
     connect();
     sdk?.addEventListener("load", connect);
+    window.addEventListener("tiyin-telegram-ready", connect);
     return () => {
+      window.removeEventListener("tiyin-telegram-ready", connect);
       sdk?.removeEventListener("load", connect);
       const index = backActions.indexOf(run);
       if (index >= 0) backActions.splice(index, 1);

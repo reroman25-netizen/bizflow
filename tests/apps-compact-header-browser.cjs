@@ -150,6 +150,29 @@ async function check(browser, width) {
       return route.continue();
     });
 
+    if (width >= 1024) {
+      await page.goto(base + "/business/telegram");
+      await page.getByRole("heading", { name: "Выберите приложение" }).waitFor();
+      await page.getByRole("button", { name: /Titan/ }).click();
+      await page.getByRole("button", { name: /^Бот/ }).click();
+      const management = page.getByRole("group", { name: "Управление ботом" });
+      await management.waitFor();
+      assert.equal(await management.locator("button, a").count(), 6);
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await page.evaluate(() => {
+        let onBack;
+        window.Telegram = { WebApp: { initData: "auth_date=1798890000&hash=desktop-fixture",
+          BackButton: { show() {}, hide() {}, onClick(callback) { onBack = callback; }, offClick() {} } } };
+        window.dispatchEvent(new Event("tiyin-telegram-ready"));
+        onBack();
+      });
+      await page.getByRole("button", { name: "Новая публикация" }).waitFor();
+      await page.getByRole("button", { name: "Назад", exact: true }).click();
+      await page.getByRole("heading", { name: "Выберите приложение" }).waitFor();
+      console.log("PASS Telegram workspace and bot settings", width);
+      return;
+    }
+
     await page.goto(base + "/business");
     const dock = page.getByRole("navigation", { name: "Разделы кабинета" });
     const navigation = name => dock.getByRole("button", { name: name === "Входящие" ? /^Входящие/ : name, exact: name !== "Входящие" });
