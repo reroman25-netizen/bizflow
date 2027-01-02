@@ -35,7 +35,7 @@ function Field({ title, children }: { title: string; children: ReactNode }) {
   return <label className="block space-y-1"><span className="block text-sm font-semibold">{title}</span>{children}</label>;
 }
 
-function Preview({ post, buttons, item, media }: { post: TelegramPost; buttons: string[]; item?: Product; media?: string }) {
+export function TelegramPostPreview({ post, buttons, item, media }: { post: TelegramPost; buttons: string[]; item?: Product; media?: string }) {
   return <div className="rounded-2xl bg-tiyin-bg p-3 space-y-2" aria-label="Предварительный просмотр Telegram">
     <div className="rounded-2xl rounded-tl-sm bg-white p-3 text-sm">
       {media && (post.media?.kind === "video" ? <video src={media} controls className="max-h-44 rounded-xl" /> :
@@ -87,12 +87,12 @@ function PostForm({ post, onChange, busy, upload, links = false }: {
   </>;
 }
 
-export function TelegramBotManagement(access: Access) {
+export function TelegramBotManagement(access: Access & { initialTab?: "notifications" | "campaigns"; workspace?: boolean }) {
   const { businessId, appId, botId } = access;
   const [overview, setOverview] = useState<Overview | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [avatar, setAvatar] = useState("");
-  const [tab, setTab] = useState<Tab | null>(null);
+  const [tab, setTab] = useState<Tab | null>(access.initialTab ?? null);
   const [welcome, setWelcome] = useState<TelegramPost>({ text: "" });
   const [templates, setTemplates] = useState<TelegramTemplates>({});
   const [event, setEvent] = useState<TelegramEvent>("placed");
@@ -202,7 +202,7 @@ export function TelegramBotManagement(access: Access) {
   return <TelegramInsets workspace>
     <main className="tiyin-business min-h-dvh bg-tiyin-bg px-4 pb-10 pt-4">
       <div className="mx-auto max-w-xl tb-stack">
-        <Link href="/business?service=apps" className="inline-flex items-center gap-2 text-tiyin-blue"><ChevronLeft size={20} />TIYIN APPS</Link>
+        <Link href={access.workspace ? "/business/telegram?app=" + appId : "/business?service=apps"} className="inline-flex items-center gap-2 text-tiyin-blue"><ChevronLeft size={20} />{access.workspace ? "TIYIN TELEGRAM" : "TIYIN APPS"}</Link>
         <h1 className="text-2xl font-bold">Telegram-бот</h1>
         {overview && <Card>
           <div className="flex items-center gap-3 p-4">
@@ -253,7 +253,7 @@ export function TelegramBotManagement(access: Access) {
               <PostForm post={welcome} onChange={setWelcome} busy={busy} upload={file => upload(file, true)} />
               <label><input type="checkbox" checked={welcome.contact ?? false} onChange={e => setWelcome({ ...welcome, contact: e.target.checked })} /> Кнопка «Связаться с нами»</label>
               <label><input type="checkbox" checked={welcome.bonus ?? false} onChange={e => setWelcome({ ...welcome, bonus: e.target.checked })} /> Кнопка «Мои бонусы»</label>
-              <Preview post={welcome} media={mediaPreview} buttons={[profile?.menuLabel || "Открыть магазин",
+              <TelegramPostPreview post={welcome} media={mediaPreview} buttons={[profile?.menuLabel || "Открыть магазин",
                 ...(welcome.contact ? ["Связаться с нами"] : []), ...(welcome.bonus ? ["Мои бонусы"] : [])]} />
               <Button loading={busy} onClick={() => void run(saveWelcome, "Приветствие сохранено.")}>Сохранить</Button>
               <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
@@ -270,7 +270,7 @@ export function TelegramBotManagement(access: Access) {
                 value={template.text} onChange={e => setTemplates({ ...templates, [event]: { ...template, text: e.target.value } })} /></Field>
               <p className="tb-muted text-sm">Поля: {"{номер}, {имя}, {сумма}, {статус}, {бонусы}"}</p>
               <Button size="sm" variant="ghost" onClick={() => setTemplates({ ...templates, [event]: { ...template, text: telegramEvents[event][1] } })}>Восстановить шаблон</Button>
-              <Preview post={{ text: renderTelegramTemplate(template.text, sample) }} buttons={[]} />
+              <TelegramPostPreview post={{ text: renderTelegramTemplate(template.text, sample) }} buttons={[]} />
               <Button loading={busy} onClick={() => void run(saveTemplates, "Шаблоны сохранены.")}>Сохранить</Button>
               <Button variant="secondary" disabled={busy} onClick={() => void run(async () => {
                 await request("test", { mode: "notification", event, text: template.text });
@@ -289,7 +289,7 @@ export function TelegramBotManagement(access: Access) {
                 <Field title="Рекламный текст"><textarea className={inputClass} value={post.text} maxLength={360}
                   onChange={e => setPost({ text: e.target.value })} /></Field>
               </> : <PostForm post={post} onChange={setPost} upload={file => upload(file, false)} busy={busy} links />}
-              <Preview post={post} item={kind === "product" ? current : undefined} media={kind === "publication" ? mediaPreview : undefined}
+              <TelegramPostPreview post={post} item={kind === "product" ? current : undefined} media={kind === "publication" ? mediaPreview : undefined}
                 buttons={kind === "product" ? ["Посмотреть товар"] : (post.buttons ?? []).map(button => button.text)} />
               <Field title="Запланировать отправку"><input className={inputClass} type="datetime-local" value={scheduled}
                 onChange={e => { setScheduled(e.target.value); setConfirmed(false); }} /></Field>

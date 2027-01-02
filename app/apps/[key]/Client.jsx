@@ -13,6 +13,20 @@ export default function Client({ appKey, initialProduct, initialAccount }) {
   const root = "/apps/" + (appKey || params.key);
   const [data, set] = useState(null),
     [page, select] = useState(0);
+  const [linkedProduct, setLinkedProduct] = useState(initialProduct);
+  useEffect(() => {
+    if (initialProduct) return;
+    const launch = () => {
+      const bridge = window.Telegram?.WebApp;
+      const value = bridge?.initDataUnsafe?.start_param ||
+        new URLSearchParams(window.location.search).get("tgWebAppStartParam") || "";
+      const match = /^product_([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.exec(value);
+      if (match) setLinkedProduct(match[1]);
+    };
+    launch();
+    window.addEventListener("tiyin-telegram-ready", launch);
+    return () => window.removeEventListener("tiyin-telegram-ready", launch);
+  }, [initialProduct]);
   const anchor = useRef(undefined);
   useLayoutEffect(() => {
     if (data?.blocksStudio) restoreStorefrontAnchor(document, anchor.current);
@@ -101,18 +115,18 @@ export default function Client({ appKey, initialProduct, initialAccount }) {
   }, [appId]);
   return data?.blocksStudio ? (
     <BlocksBuyer
-      key={data.scope.app}
+      key={data.scope.app + ":" + (linkedProduct ?? "")}
       view={data}
-      initialProduct={initialProduct}
+      initialProduct={linkedProduct}
       initialAccount={initialAccount}
       apiBase={root}
       account={data.account && <Account blocksTrigger initialOpen={initialAccount} config={data.account} app={data.scope.app} />}
     />
   ) : data ? (
     <Renderer
-      key={data.scope.app}
+      key={data.scope.app + ":" + (linkedProduct ?? "")}
       mode="public"
-      initialProduct={initialProduct}
+      initialProduct={linkedProduct}
       apiBase={root}
       account={
         data.account && <Account initialOpen={initialAccount} config={data.account} app={data.scope.app} />

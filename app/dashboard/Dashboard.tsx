@@ -2195,6 +2195,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   }
   function openHomeService(service: BusinessDestination) {
     if (service === "apps") return openHomeApps();
+    if (service === "telegram") return router.push(businessHref(service));
     if (service === "pay") return openSettings("payments");
     if (service === "delivery") return openSettings("delivery");
     if (service === "profile") return handleSelectMainTab("services");

@@ -111,7 +111,35 @@ test("Telegram v2 isolates bots, deduplicates updates, respects consent and prio
     assert.equal(await ingest(hookA,4,"start"),false);
     await execute("update tiyin_telegram.managed_bots set active=false where bot_id=102");
     await assert.rejects(ingest(hookB,4,"start"),/Telegram bot provisioning/);
+    await db.exec(readFileSync("supabase/managed_telegram_v3.sql", "utf8"));
+    assert.deepEqual((await read("select telegram_shop_workspace($1)",[owner])).map(shop => shop.id),[app]);
+    assert.deepEqual((await read("select telegram_shop_workspace($1)",[otherOwner])).map(shop => shop.id),[otherApp]);
+    await execute("update telegram_shop_settings set enabled=true where bot_id=101");
+    const dest = (await execute(`insert into telegram_shop_destinations(business_id,app_id,bot_id,kind,chat_id,title)
+      values($1,$2,101,'channel',-1005678901,'News'),($3,$4,102,'group',-1005678902,'Other') returning id`,
+      [business,app,otherBusiness,otherApp])).rows.map(row => row.id);
+    const publication = ids[9];
+    const publish = (actor, targets, audience = false) => read(
+      "select telegram_shop_publish($1,$2,$3,101,$4,'publication',$5,$6,$7)",
+      [actor,business,app,publication,{version:3,actor:owner, post:{text:"New products"}},audience,targets]);
+    assert.equal(await publish(otherOwner,[dest[0]]),false);
+    assert.equal(await publish(owner,[dest[1]]),false);
+    assert.equal(await publish(owner,[dest[0]],true),false); // unsubscribe above
+    assert.equal(await publish(owner,[dest[0]]),true);
+    assert.equal(await publish(owner,[dest[0]]),true);
+    const directJobs = (await execute("select id from telegram_shop_jobs where campaign_id=$1",[publication])).rows;
+    assert.equal(directJobs.length,1);
+    await execute("update telegram_shop_jobs set started_at=now()-interval '2 seconds'");
+    const channelJob = await read("select telegram_shop_claim()");
+    assert.equal(channelJob.id,directJobs[0].id);
+    const delivery = await read("select telegram_shop_dispatch($1,$2)",[channelJob.id,channelJob.claim_token]);
+    assert.equal(delivery.recipient,-1005678901);
+    assert.equal(delivery.destinationKind,"channel");
+    await execute("delete from telegram_shop_destinations where id=$1",[dest[0]]);
+    assert.equal(await read("select telegram_shop_dispatch($1,$2)",[channelJob.id,channelJob.claim_token]),null);
     await db.exec("set role authenticated");
+    await assert.rejects(execute("select * from telegram_shop_destinations"),/permission denied/);
+    await assert.rejects(read("select telegram_shop_workspace($1)",[owner]),/permission denied/);
     await assert.rejects(execute("select * from telegram_shop_audience"),/permission denied/);
     await assert.rejects(read("select telegram_shop_claim()"),/permission denied/);
     await assert.rejects(read("select telegram_shop_claim_priority()"),/permission denied/);

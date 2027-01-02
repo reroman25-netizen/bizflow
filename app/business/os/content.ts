@@ -1,8 +1,10 @@
+import { Send } from "lucide-react";
 import { BookOpen, CircleHelp, CreditCard, Headphones, Megaphone, Package, Smartphone, Truck } from "lucide-react";
 import type { BusinessDestination } from "@/lib/tiyinOsRoutes";
 
 export const services = [
   { id: "apps", title: "TIYIN APPS", description: "Создание и управление приложениями", icon: Smartphone, tone: "blue" },
+  { id: "telegram", title: "TIYIN TELEGRAM", description: "Боты, каналы и публикации", icon: Send, tone: "blue" },
   { id: "catalog", title: "TIYIN CATALOG", description: "Товары и услуги", icon: Package, tone: "violet" },
   { id: "pay", title: "TIYIN PAY", description: "Приём платежей и счета", icon: CreditCard, tone: "green" },
   { id: "delivery", title: "TIYIN DELIVERY", description: "Организация доставки", icon: Truck, tone: "orange" },

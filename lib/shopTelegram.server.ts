@@ -13,7 +13,7 @@ import {
 type Admin = ReturnType<typeof getSupabaseAdmin>;
 type Binding = { botId: number; businessId: string; appId: string; name: string; username: string; ciphertext: string };
 type Settings = { enabled: boolean; welcome: TelegramPost; notifications: TelegramTemplates; menu_label?: string };
-type Dispatch = Binding & { recipient: number; threadId: string | null; settings: Settings | null; beforeSend?: () => Promise<void> };
+type Dispatch = Binding & { destinationKind?: "channel" | "group"; recipient: number; threadId: string | null; settings: Settings | null; beforeSend?: () => Promise<void> };
 type Job = {
   id: string; bot_id: number; recipient: number; claim_token: string; attempts: number;
   kind: "incoming" | "start" | "consent" | "notification" | "reply" | "test" | "campaign";
@@ -38,7 +38,7 @@ class DeliverySkipped extends Error {}
 
 async function deliver(bot: Dispatch, method: string, params: Record<string, unknown> | FormData) {
   await bot.beforeSend?.();
-  return telegram(token(bot), method, params);
+  return telegram<{ message_id: number }>(token(bot), method, params);
 }
 
 function checked<T>(result: { data: T; error: unknown }): T {
@@ -57,11 +57,11 @@ function mediaPath(bot: Binding, path: unknown): path is string {
     /^[a-f0-9-]{36}\.(jpg|png|webp|mp4)$/.test(path.split("/").at(-1) || "") && path.split("/").length === 3;
 }
 
-function postValue(bot: Binding, input: unknown): TelegramPost {
+function postValue(bot: Binding, input: unknown, allowEmptyCaption = false): TelegramPost {
   if (!input || typeof input !== "object") throw new BadRequest("Заполните сообщение.");
   const raw = input as TelegramPost;
   const text = trim(raw.text, raw.media ? 800 : 3800);
-  if (!text) throw new BadRequest("Введите текст сообщения.");
+  if (!text && !(allowEmptyCaption && raw.media)) throw new BadRequest("Введите текст сообщения.");
   if (raw.media && (!mediaPath(bot, raw.media.path) || !["photo", "video"].includes(raw.media.kind) ||
       (raw.media.kind === "video") !== raw.media.path.endsWith(".mp4"))) throw new BadRequest("Выберите медиа этой витрины.");
   if (raw.buttons && (!Array.isArray(raw.buttons) || raw.buttons.length > 3)) throw new BadRequest("Доступно до трёх ссылок.");
@@ -137,17 +137,13 @@ async function sendPost(admin: Admin, bot: Dispatch, post: TelegramPost, buttons
     const blob = checked(await admin.storage.from(bucket).download(post.media.path));
     if (!blob || blob.size > mediaLimit) throw new BadRequest("Медиа недоступно.");
     const mediaKey = post.media.kind;
-    await deliver(bot, mediaKey === "video" ? "sendVideo" : "sendPhoto",
+    return deliver(bot, mediaKey === "video" ? "sendVideo" : "sendPhoto",
       mediaForm(mediaKey, new Uint8Array(await blob.arrayBuffer()), blob.type, post.media.path.split("/").at(-1)!, {
         ...base, caption: text,
       }));
-    return;
   }
-  if (photo) {
-    await deliver(bot, "sendPhoto", { ...base, photo, caption: text });
-    return;
-  }
-  await deliver(bot, "sendMessage", { ...base, text });
+  if (photo) return deliver(bot, "sendPhoto", { ...base, photo, caption: text });
+  return deliver(bot, "sendMessage", { ...base, text });
 }
 
 function welcomeButtons(bot: Dispatch, post: TelegramPost) {
@@ -336,6 +332,29 @@ async function dispatchJob(admin: Admin, job: Job, bot: Dispatch) {
   const post = job.payload.post as TelegramPost;
   const item = job.payload.item as CatalogItem | undefined;
   if (item && !(await readCatalog(bot)).some(product => product.id === item.id)) return "skipped";
+  if (job.payload.version === 3) {
+    if (process.env.TIYIN_TELEGRAM_V3 !== "1") return "skipped";
+    const suffix = item && job.payload.cta !== "Открыть магазин" ? "?product=" + item.id : "";
+    const cta = typeof job.payload.cta === "string" ? job.payload.cta : "";
+    const button = !cta ? null : bot.destinationKind
+      ? { text: cta, url: mainAppLink(bot, suffix ? item?.id : undefined) }
+      : shopButton(bot, cta, suffix);
+    if (bot.destinationKind) {
+      if (typeof job.payload.actor !== "string") return "skipped";
+      await checkChat(admin, bot, job.payload.actor, bot.destinationKind, bot.recipient, job.payload.pin ? "pin" : undefined);
+      if (button) await ensureMainApp(bot);
+    }
+    const message = await sendPost(admin, bot, post, button ? [button] : [], item);
+    if (job.payload.pin === true && bot.destinationKind) {
+      try {
+        await bot.beforeSend?.();
+        if (await telegram<boolean>(token(bot), "pinChatMessage", {
+          chat_id: bot.recipient, message_id: message.message_id, disable_notification: true,
+        }) !== true) throw Error();
+      } catch { throw new Error("Telegram message sent, pin unconfirmed"); }
+    }
+    return "sent";
+  }
   const buttons = [...(item ? [shopButton(bot, "Посмотреть товар", "?product=" + encodeURIComponent(item.id))] : []),
     ...(post.buttons ?? [])];
   await sendPost(admin, bot, post, buttons, item);
@@ -378,7 +397,7 @@ export async function runShopTelegramTick(priorityOnly = false) {
             await saveSettings(admin, addressed, { enabled: false });
             checked(await admin.rpc("telegram_shop_disable", { p_bot: job.bot_id }));
           }
-          if (error instanceof ManagedTelegramApiError && error.code === 403 && job.kind !== "incoming") {
+          if (error instanceof ManagedTelegramApiError && error.code === 403 && job.kind !== "incoming" && !addressed.destinationKind) {
             checked(await admin.from("telegram_shop_audience").update({ available: false })
               .eq("bot_id", job.bot_id).eq("user_id", job.recipient));
           }
@@ -393,20 +412,25 @@ export async function runShopTelegramTick(priorityOnly = false) {
   return claimed;
 }
 
-async function ownerBinding(req: Request, scope: { businessId: unknown; appId: unknown; botId: unknown }) {
-  const { businessId, appId, botId } = scope;
-  if (typeof businessId !== "string" || !uuid.test(businessId) || typeof appId !== "string" || !uuid.test(appId) ||
-      !Number.isSafeInteger(botId) || Number(botId) <= 0) throw new BadRequest("Выберите витрину и бота.");
+async function ownerSession(req: Request) {
   const auth = req.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) throw new BadRequest(ownerError, 401);
   const admin = getSupabaseAdmin();
   const { data, error } = await admin.auth.getUser(auth.slice(7).trim());
   if (error || !data.user || data.user.is_anonymous) throw new BadRequest(ownerError, 401);
+  return { admin, ownerId: data.user.id };
+}
+
+async function ownerBinding(req: Request, scope: { businessId: unknown; appId: unknown; botId: unknown }) {
+  const { businessId, appId, botId } = scope;
+  if (typeof businessId !== "string" || !uuid.test(businessId) || typeof appId !== "string" || !uuid.test(appId) ||
+      !Number.isSafeInteger(botId) || Number(botId) <= 0) throw new BadRequest("Выберите витрину и бота.");
+  const { admin, ownerId } = await ownerSession(req);
   const bot = checked(await admin.rpc("telegram_shop_binding", {
-    p_actor: data.user.id, p_business: businessId, p_app: appId, p_bot: botId,
+    p_actor: ownerId, p_business: businessId, p_app: appId, p_bot: botId,
   })) as Binding | null;
   if (!bot) throw new BadRequest(ownerError, 404);
-  return { bot, admin, ownerId: data.user.id };
+  return { bot, admin, ownerId };
 }
 
 async function currentSettings(admin: Admin, bot: Binding) {
@@ -484,12 +508,13 @@ async function queueTest(admin: Admin, bot: Binding, ownerId: string, payload: R
   }, { onConflict: "bot_id,event_key,recipient", ignoreDuplicates: true }));
 }
 
-async function contentForCampaign(bot: Binding, body: Record<string, unknown>) {
+async function contentForCampaign(bot: Binding, body: Record<string, unknown>, v3 = false) {
   if (body.kind !== "product" && body.kind !== "publication") throw new BadRequest("Выберите тип публикации.");
-  if (body.kind === "publication") return { post: postValue(bot, body.post) };
+  if (body.kind === "publication") return { post: postValue(bot, body.post, v3) };
   const item = (await readCatalog(bot)).find(product => product.id === body.productId);
   if (!item) throw new BadRequest("Товар должен быть опубликован в этой витрине.");
   const raw = body.post as TelegramPost | undefined;
+  if (v3) return { item, post: { text: trim(raw?.text, 360) } };
   return { item, post: postValue(bot, { text: trim(raw?.text, 360) || "Подробнее о товаре", format: raw?.format }) };
 }
 
@@ -535,9 +560,16 @@ export async function manageShopTelegram(req: Request) {
     const form = value instanceof FormData ? value : null;
     const body: Record<string, unknown> = value instanceof FormData ? Object.fromEntries(value) : value;
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new BadRequest("Неверный формат запроса.");
+    if (process.env.TIYIN_TELEGRAM_V3 === "1" && req.method === "GET" && body.action === "workspace") {
+      const { admin, ownerId } = await ownerSession(req);
+      return safeResult({ shops: checked(await admin.rpc("telegram_shop_workspace", { p_owner: ownerId })) });
+    }
     const { bot, admin, ownerId } = await ownerBinding(req, {
       businessId: body.businessId, appId: body.appId, botId: Number(body.botId),
     });
+    if (process.env.TIYIN_TELEGRAM_V3 === "1" && String(body.action).startsWith("workspace-")) {
+      return await manageWorkspace({ req, bot, admin, ownerId, body });
+    }
     if (req.method === "GET") {
       if (body.action === "avatar") {
         const result = await telegram<{ photos: { file_id: string }[][] }>(token(bot), "getUserProfilePhotos", { user_id: bot.botId, limit: 1 });
@@ -546,6 +578,9 @@ export async function manageShopTelegram(req: Request) {
         const photo = await telegramFile(bot, id, 4 * 1024 * 1024);
         return new Response(new Uint8Array(photo), { headers: { "content-type": "image/jpeg",
           "cache-control": "private, no-store", "x-content-type-options": "nosniff" } });
+      }
+      if (body.action === "commands" && process.env.TIYIN_TELEGRAM_V3 === "1") {
+        return safeResult({ commands: await telegram(token(bot), "getMyCommands") });
       }
       if (body.action === "products") return safeResult({ products: await readCatalog(bot) });
       const settings = await currentSettings(admin, bot);
@@ -556,11 +591,16 @@ export async function manageShopTelegram(req: Request) {
       return safeResult({ username: bot.username, shop: bot.name, settings, audience, reachable, campaigns });
     }
 
-    if (["profile", "avatar", "upload", "test", "campaign"].includes(String(body.action))) {
-      const allowed = checked(await admin.rpc("telegram_shop_rate_limit", { p_bot: bot.botId, p_action: body.action }));
+    if (["profile", "avatar", "upload", "test", "campaign", "commands"].includes(String(body.action))) {
+      const allowed = checked(await admin.rpc("telegram_shop_rate_limit", { p_bot: bot.botId, p_action: body.action === "commands" ? "profile" : body.action }));
       if (!allowed) throw new BadRequest("Слишком частые запросы. Повторите через несколько секунд.", 429);
     }
-    if (body.action === "profile") await profileMutation(admin, bot, body);
+    if (body.action === "commands" && process.env.TIYIN_TELEGRAM_V3 === "1") {
+      const labels = body.labels as Record<string, unknown> | undefined;
+      const commands = ["start", "subscribe", "unsubscribe"].map(command => ({ command, description: trim(labels?.[command], 128) }));
+      if (commands.some(item => !item.description)) throw new BadRequest("Заполните описания команд.");
+      if (await telegram<boolean>(token(bot), "setMyCommands", { commands }) !== true) throw Error();
+    } else if (body.action === "profile") await profileMutation(admin, bot, body);
     else if (body.action === "avatar" || body.action === "upload") {
       const file = form?.get("file");
       if (!(file instanceof File) || file.size < 1 || file.size > (body.action === "avatar" ? 4 * 1024 * 1024 : mediaLimit)) {
@@ -643,4 +683,148 @@ export async function manageShopTelegram(req: Request) {
     if (error instanceof BadRequest) return safeResult({ error: error.message }, error.status);
     return safeResult({ error: "Операция не подтверждена. Обновите данные перед повтором." }, 503);
   }
+}
+
+function mainAppLink(bot: Binding, product?: string) {
+  if (!/^\w{5,32}$/.test(bot.username)) throw new BadRequest("Проверьте username бота.");
+  return "https://t.me/" + bot.username + "?startapp=" + (product ? "product_" + product : "shop");
+}
+
+async function ensureMainApp(bot: Binding) {
+  const me = await telegram<{ id: number; has_main_web_app?: boolean }>(token(bot), "getMe");
+  if (me.id !== bot.botId || !me.has_main_web_app) {
+    throw new BadRequest("Настройте Main Mini App для этого бота в BotFather.", 409);
+  }
+}
+
+type ChatKind = "channel" | "group";
+type Chat = { id: number; type: string; title: string };
+type Member = { status: string; can_post_messages?: boolean; can_edit_messages?: boolean; can_pin_messages?: boolean; can_invite_users?: boolean };
+const isAdmin = (member: Member) => ["creator", "administrator"].includes(member.status);
+
+async function checkChat(admin: Admin, bot: Binding, ownerId: string, kind: ChatKind, chatId: string | number,
+  capability?: "pin" | "invite") {
+  const profile = checked(await admin.from("profiles").select("telegram_id").eq("id", ownerId).maybeSingle());
+  const actor = Number(profile?.telegram_id);
+  if (!Number.isSafeInteger(actor) || actor <= 0 || checked(await admin.rpc("tiyin_telegram_login_actor", {
+    p_telegram: String(actor), p_legacy: false,
+  })) !== ownerId) throw new BadRequest("Подтвердите Telegram в разделе «Аккаунт и безопасность».", 409);
+
+  try {
+    const chat = await telegram<Chat>(token(bot), "getChat", { chat_id: chatId });
+    if ((kind === "channel" ? chat.type !== "channel" : !["group", "supergroup"].includes(chat.type)) ||
+        !Number.isSafeInteger(chat.id) || chat.id >= 0) throw new BadRequest("Тип чата не совпадает.");
+    const [owner, member] = await Promise.all([actor, bot.botId].map(user_id =>
+      telegram<Member>(token(bot), "getChatMember", { chat_id: chat.id, user_id })));
+    if (!isAdmin(owner) || !isAdmin(member) || (kind === "channel" &&
+        (!(member.can_post_messages || member.status === "creator") || !(owner.can_post_messages || owner.status === "creator")))) {
+      throw new BadRequest("Проверьте права владельца и бота в чате.", 403);
+    }
+    if (capability) {
+      const right = capability === "invite" ? "can_invite_users" : kind === "channel" ? "can_edit_messages" : "can_pin_messages";
+      if (![owner, member].every(value => value.status === "creator" || value[right])) {
+        throw new BadRequest("У владельца и бота должны быть права на это действие.", 403);
+      }
+    }
+    return chat;
+  } catch (error) {
+    if (error instanceof ManagedTelegramApiError && error.code < 500 && error.code !== 429) throw new BadRequest("Telegram не подтвердил чат или права администратора.", 409);
+    throw error;
+  }
+}
+
+async function manageWorkspace({ req, bot, admin, ownerId, body }: {
+  req: Request; bot: Binding; admin: Admin; ownerId: string; body: Record<string, unknown>;
+}) {
+  const scope = () => admin.from("telegram_shop_destinations").select("id,kind,chat_id,title").eq("bot_id", bot.botId)
+    .eq("business_id", bot.businessId).eq("app_id", bot.appId);
+  if (req.method === "GET" && body.action === "workspace-overview") {
+    const [destinations, audience, reachable, campaigns, settings, me] = await Promise.all([
+      scope(), targetCount(admin, bot), targetCount(admin, bot, false), campaignOverview(admin, bot), currentSettings(admin, bot),
+      telegram<{ has_main_web_app?: boolean }>(token(bot), "getMe").catch(() => null),
+    ]);
+    const destinationJobs = campaigns.length ? checked(await admin.from("telegram_shop_jobs")
+      .select("destination_id,state,campaign_id").eq("bot_id", bot.botId)
+      .in("campaign_id", campaigns.map(campaign => campaign.id)).not("destination_id", "is", null)) ?? [] : [];
+    const history = campaigns.map(campaign => {
+      const rows = destinationJobs.filter(job => job.campaign_id === campaign.id);
+      const counts: Record<string, number> = { ...campaign.counts };
+      for (const row of rows ?? []) counts[row.state] = Math.max(0, (counts[row.state] ?? 1) - 1);
+      const payload = campaign.payload;
+      return { id: campaign.id, date: campaign.scheduled_at, expanded: campaign.expanded, cancelled: campaign.cancelled,
+        title: payload?.item?.name || payload?.post?.text?.slice(0, 120) || "Публикация",
+        audience: payload?.version === 3 ? payload.audience === true : true, counts,
+        destinations: (payload?.targets ?? []).map((target: { id: string; title: string; kind: ChatKind }) => ({
+          ...target, state: rows?.find(row => row.destination_id === target.id)?.state ?? "skipped",
+        })) };
+    });
+    return safeResult({ destinations: checked(destinations)?.map(({ id, kind, title }) => ({ id, kind, title })),
+      audience, reachable, history, enabled: settings?.enabled !== false, miniApp: me ? !!me.has_main_web_app : null,
+      invite: me?.has_main_web_app ? mainAppLink(bot) : "https://t.me/" + bot.username });
+  }
+  if (req.method !== "POST") throw new BadRequest("Действие недоступно.", 405);
+  const allowed = checked(await admin.rpc("telegram_shop_rate_limit", { p_bot: bot.botId, p_action: "campaign" }));
+  if (!allowed) throw new BadRequest("Повторите через несколько секунд.", 429);
+
+  if (body.action === "workspace-publish") {
+    if (body.confirmed !== true || typeof body.operationId !== "string" || !uuid.test(body.operationId)) {
+      throw new BadRequest("Подтвердите публикацию.");
+    }
+    const destinations = checked(await scope()) ?? [];
+    const targets = Array.isArray(body.targets) ? destinations.filter(row => body.targets instanceof Array && body.targets.includes(row.kind)) : [];
+    if (!Array.isArray(body.targets) || targets.length !== body.targets.length) throw new BadRequest("Выберите подключённые чаты.");
+    const audience = body.audience === true;
+    const pin = body.pin === true;
+    if (pin && (targets.length !== 1 || audience || body.kind !== "publication")) throw new BadRequest("Выберите один чат для закрепления.");
+    const cta = pin ? "Открыть магазин" : body.cta;
+    if (typeof cta !== "string" || !["", "Купить", "Открыть магазин", "Подробнее"].includes(cta)) throw new BadRequest("Выберите кнопку.");
+    if (targets.length && cta) await ensureMainApp(bot);
+    await Promise.all(targets.map(row => checkChat(admin, bot, ownerId, row.kind, row.chat_id, pin ? "pin" : undefined)));
+    const content = await contentForCampaign(bot, body, true);
+    const payload = { ...content, version: 3, cta, pin, audience, actor: ownerId, targets: targets.map(({ id, kind, title }) => ({ id, kind, title })) };
+    if (!checked(await admin.rpc("telegram_shop_publish", {
+      p_owner: ownerId, p_business: bot.businessId, p_app: bot.appId, p_bot: bot.botId, p_id: body.operationId,
+      p_kind: body.kind, p_payload: payload, p_audience: audience, p_destinations: targets.map(row => row.id),
+    }))) throw new BadRequest("Проверьте подключения и согласие подписчиков на рассылку.", 409);
+    return safeResult({ queued: true }, 202);
+  }
+
+  const kind = body.kind;
+  if (kind !== "group" && kind !== "channel") throw new BadRequest("Выберите канал или группу.");
+  const row = checked(await scope().eq("kind", kind).maybeSingle());
+  if (body.action === "workspace-disconnect") {
+    if (row) checked(await admin.from("telegram_shop_destinations").delete().eq("id", row.id)
+      .eq("business_id", bot.businessId).eq("app_id", bot.appId).eq("bot_id", bot.botId));
+    return safeResult({ ok: true });
+  }
+  if (body.action === "workspace-connect") {
+    const value = trim(body.chat, 100);
+    const privateId = value.match(/^https:\/\/t\.me\/c\/([0-9]{5,14})\/\d+\/?$/)?.[1];
+    const chatId = privateId ? "-100" + privateId : value;
+    if (!/^(@[a-z\d_]{5,32}|-[1-9]\d{5,15})$/i.test(chatId)) throw new BadRequest("Укажите @username, ID чата или ссылку на сообщение в закрытом чате.");
+    const chat = await checkChat(admin, bot, ownerId, kind, chatId);
+    if (row && row.chat_id !== chat.id) throw new BadRequest("Сначала отключите прежний чат.", 409);
+    if (!row) {
+      const result = await admin.from("telegram_shop_destinations").insert({
+        bot_id: bot.botId, business_id: bot.businessId, app_id: bot.appId, kind,
+        chat_id: chat.id, title: trim(chat.title, 160),
+      });
+      if (result.error?.code === "23505") throw new BadRequest("Этот чат или тип подключения уже используется.", 409);
+      checked(result);
+    }
+    return safeResult({ ok: true });
+  }
+  if (!row) throw new BadRequest("Подключите чат.", 409);
+  if (body.action === "workspace-check") {
+    await checkChat(admin, bot, ownerId, kind, row.chat_id);
+    return safeResult({ ok: true });
+  }
+  if (body.action === "workspace-invite") {
+    await checkChat(admin, bot, ownerId, kind, row.chat_id, "invite");
+    const result = await telegram<{ invite_link: string }>(token(bot), "createChatInviteLink", {
+      chat_id: row.chat_id, expire_date: Math.floor(Date.now() / 1000) + 7 * 86400,
+    });
+    return safeResult({ url: result.invite_link });
+  }
+  throw new BadRequest("Действие недоступно.");
 }

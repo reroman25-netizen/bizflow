@@ -20,6 +20,16 @@ const services = [
 ];
 export function safeTarget(value: string | null) {
   if (value && services.includes(value)) return value;
+  if (value === "/business/telegram") return value;
+  if (value?.startsWith("/business/telegram?") && value.length < 180) {
+    const query = new URLSearchParams(value.slice("/business/telegram?".length));
+    const keys = [...query.keys()];
+    const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+    if (new Set(keys).size === keys.length && keys.every(key =>
+      key === "compose" ? query.get(key) === "1" :
+        (key === "app" || key === "product") && id.test(query.get(key) || "")
+    )) return "/business/telegram?" + query.toString();
+  }
   const entry = /^\/business\?service=([a-z]+)$/.exec(value ?? "")?.[1];
   const service = businessDestination(entry);
   if (service) return businessHref(service);
@@ -33,7 +43,7 @@ export function destination(host: string, params: URLSearchParams) {
     return host === "id.tiyin.kz" ? shop : "/";
   if (shop === "/auth/security") return shop;
   if (shop?.endsWith("?tiyin=orders")) return shop;
-  if (shop === "/business" || shop === "/business/launch" || shop === tiyinOsHome || shop?.startsWith("/business?service=")) return shop;
+  if (shop === "/business" || shop === "/business/launch" || shop === tiyinOsHome || shop?.startsWith("/business?service=") || shop === "/business/telegram" || shop?.startsWith("/business/telegram?")) return shop;
   if (isConsumerLogin(host, params.get("from"))) {
     return host === "app.tiyin.kz" ? "/consumer/home" : "/";
   }

@@ -1128,7 +1128,12 @@ export function CatalogV2({
               Сохранить
             </button>
           </div>
-          {draft.id && (
+          {draft.id && (<>
+            {!preview && rowProducts.some(item => item.id === draft.id) && (
+              <a className="cv-wide" href={"/business/telegram?compose=1&product=" + encodeURIComponent(draft.id)}>
+                Опубликовать
+              </a>
+            )}
             <button
               className="cv-wide"
               disabled={busy || preview}
@@ -1136,7 +1141,7 @@ export function CatalogV2({
             >
               Удалить карточку
             </button>
-          )}
+          </>)}
         </>
       )}
       {screen === "editor" && material && (
