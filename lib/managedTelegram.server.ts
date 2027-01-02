@@ -93,6 +93,26 @@ async function telegram<T>(token: string, method: string, params: Record<string,
   });
 }
 
+const businessMiniAppMaxAge = 60 * 60;
+
+function configuredBusinessTokens() {
+  return [...new Set([
+    process.env.TELEGRAM_MANAGED_MANAGER_TOKEN?.trim(),
+    (process.env.TELEGRAM_NOTIFY_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN)?.trim(),
+    process.env.TELEGRAM_AUTH_BOT_TOKEN?.trim(),
+  ].filter((token): token is string => !!token && botToken.test(token)))];
+}
+
+function businessTelegramActor(initData: string): string | null {
+  // The bot that launched the cabinet signs initData. The verified manager is
+  // selected separately and is the only credential allowed to manage children.
+  for (const token of configuredBusinessTokens()) {
+    const actor = verifiedTelegramMiniAppActor(initData, token, businessMiniAppMaxAge);
+    if (actor) return actor;
+  }
+  return null;
+}
+
 async function manager(receivingToken?: string) {
   const dedicated = process.env.TELEGRAM_MANAGED_MANAGER_TOKEN?.trim();
   const notify = (process.env.TELEGRAM_NOTIFY_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN)?.trim();
@@ -166,8 +186,9 @@ export async function managedBotConnection(req: Request): Promise<Response> {
     const args = { p_actor: data.user.id, p_business: input.businessId, p_app: input.appId };
     const options = await rpc<BotConnection | null>(admin, "options", { ...args, p_manager: null, p_creator: null });
     if (!options) return Response.json({ error: "managed_bot_or_storefront_unavailable" }, { status: 404 });
-    const owner = input.initData ? await manager() : null;
-    const creator = owner && verifiedTelegramMiniAppActor(input.initData, owner.token);
+    const creator = businessTelegramActor(input.initData);
+    const owner = creator ? await manager() : null;
+    if (creator && !owner) return Response.json({ error: "manager_unavailable" }, { status: 503 });
     if (input.action === "recover") {
       if (!options.canRecover || !creator) {
         return Response.json({ error: "telegram_identity_required" }, { status: 403 });
@@ -351,10 +372,10 @@ export async function claimManagedBot(req: Request): Promise<Response> {
     if (error || !data.user || data.user.is_anonymous) {
       return Response.json({ error: "authorization_required" }, { status: 401 });
     }
+    const creator = businessTelegramActor(input.initData);
+    if (!creator) return Response.json({ error: "telegram_identity_required" }, { status: 403 });
     const owner = await manager();
     if (!owner) return Response.json({ error: "manager_unavailable" }, { status: 503 });
-    const creator = verifiedTelegramMiniAppActor(input.initData, owner.token);
-    if (!creator) return Response.json({ error: "telegram_identity_required" }, { status: 403 });
     const provisionId = randomUUID();
     const claim = await rpc<Claim | null>(admin, "claim", {
       p_actor: data.user.id, p_business: input.businessId, p_app: input.appId,

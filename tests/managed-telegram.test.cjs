@@ -119,9 +119,9 @@ const event = { managed_bot: { user: { id: 300, is_bot: false }, bot: {
   id: 100, username: "TitanTiyinShopBot", is_bot: true,
 } } };
 const start = { message: { text: "/start", from: { id: 400, is_bot: false }, chat: { id: 400, type: "private" } } };
-function initData(token = managerToken) {
+function initData(token = managerToken, age = 0) {
   const params = new URLSearchParams({
-    auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify({ id: 300, is_bot: false }),
+    auth_date: String(Math.floor(Date.now() / 1000) - age), user: JSON.stringify({ id: 300, is_bot: false }),
   });
   const signed = Array.from(params.entries()).map(([k, v]) => k + "=" + v).sort().join("\n");
   const secret = createHmac("sha256", "WebAppData").update(token).digest();
@@ -254,4 +254,19 @@ test("Titan recovery verifies owner, ticket, private chat, Telegram selection an
   assert.equal(await handleManagedBotEvent({
     message: { ...startRecovery(300).message, text: "/start id_" + "a".repeat(48) },
   }, managerToken), null);
+});
+
+test("a launch signed by the configured business bot uses the separate manager for provisioning", async () => {
+  const businessToken = "205:test-business-bot-token";
+  process.env.TELEGRAM_NOTIFY_BOT_TOKEN = businessToken;
+  process.env.TELEGRAM_MANAGED_MANAGER_TOKEN = managerToken;
+  const status = await connection("status", initData(businessToken, 20 * 60));
+  assert.equal((await status.json()).telegramVerified, true);
+  const response = await bind(initData(businessToken, 20 * 60));
+  assert.equal(response.status, 200);
+  const tokenCall = calls.find(([method]) => method === "getManagedBotToken");
+  assert.equal(tokenCall[1], managerToken);
+  assert.equal((await bind(initData(businessToken, 3601))).status, 403);
+  assert.equal((await bind(initData("209:test-unconfigured-bot-token"))).status, 403);
+  assert.equal((await bind(initData(businessToken, -60))).status, 403);
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Bot, ExternalLink, RefreshCw } from "lucide-react";
 import { Card, MenuRow } from "@/components/business-ui";
 import { Button } from "@/components/ui/Button";
@@ -14,6 +14,7 @@ const messages: Record<string, string> = {
   managed_bot_or_storefront_unavailable: "Подключение доступно владельцу опубликованной витрины.",
   telegram_identity_required: "Откройте кабинет из @tiyinapp заново и повторите подключение.",
   provisioning_in_progress: "Бот уже настраивается. Обновите список чуть позже.",
+  manager_unavailable: "Сервис @tiyinapp временно недоступен. Повторите позднее.",
   managed_bot_has_other_webhook: "У бота уже настроен другой обработчик. Обратитесь в поддержку TIYIN.",
 };
 
@@ -21,6 +22,11 @@ function telegramWebApp() {
   return (window as Window & {
     Telegram?: { WebApp?: { initData?: string; openTelegramLink?: (url: string) => void } };
   }).Telegram?.WebApp;
+}
+
+function launchData() {
+  return telegramWebApp()?.initData ||
+    new URLSearchParams(window.location.hash.slice(1)).get("tgWebAppData") || "";
 }
 
 function openTelegram(url: string) {
@@ -34,8 +40,14 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
   const [action, setAction] = useState<Action | null>("status");
   const [error, setError] = useState("");
   const [recoveryUrl, setRecoveryUrl] = useState("");
+  const requestedLaunchData = useRef<string | null>(null);
+  const inFlight = useRef<Action | null>(null);
 
   async function request(next: Action, botId?: number) {
+    if (inFlight.current) return;
+    const initData = launchData();
+    if (next === "status") requestedLaunchData.current = initData;
+    inFlight.current = next;
     setAction(next);
     setError("");
     try {
@@ -45,7 +57,7 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
       const response = await fetch("/api/telegram/managed/" + endpoint, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: "Bearer " + session.access_token },
-        body: JSON.stringify({ action: next, businessId: business, appId, botId, initData: telegramWebApp()?.initData ?? "" }),
+        body: JSON.stringify({ action: next, businessId: business, appId, botId, initData }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
@@ -61,12 +73,25 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
     } catch (error) {
       setError(messages[error instanceof Error ? error.message : ""] || "Не удалось завершить настройку. Повторите попытку.");
     } finally {
+      inFlight.current = null;
       setAction(null);
+      if (next === "status" && launchData() !== requestedLaunchData.current) void request("status");
     }
   }
 
-  const loadOnMount = useEffectEvent(() => { void request("status"); });
-  useEffect(() => { loadOnMount(); }, []);
+  const refreshLaunch = useEffectEvent(() => {
+    if (launchData() !== requestedLaunchData.current) void request("status");
+  });
+  useEffect(() => {
+    const refresh = () => refreshLaunch();
+    refresh();
+    window.addEventListener("tiyin-telegram-ready", refresh);
+    window.addEventListener("hashchange", refresh);
+    return () => {
+      window.removeEventListener("tiyin-telegram-ready", refresh);
+      window.removeEventListener("hashchange", refresh);
+    };
+  }, []);
 
   const connected = options?.bots.some(bot => bot.active);
   const createUrl = "https://t.me/newbot/tiyinapp?name=" + encodeURIComponent(name);
@@ -91,9 +116,9 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
       ))}
       {options && !options.telegramVerified && (
         <>
-          <p>Для подключения откройте управление этой витриной заново через @tiyinapp в Telegram.</p>
+          <p>Не удалось подтвердить данные запуска Telegram. Откройте TIYIN OS заново и вернитесь в эту витрину.</p>
           <Button variant="secondary" rightIcon={<ExternalLink size={16} />}
-            onClick={() => openTelegram("https://t.me/tiyinapp")}>Открыть @tiyinapp</Button>
+            onClick={() => openTelegram("https://t.me/tiyinapp?startapp")}>Открыть TIYIN OS</Button>
         </>
       )}
       {options?.telegramVerified && !connected && (

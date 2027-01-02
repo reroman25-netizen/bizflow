@@ -50,7 +50,7 @@ async function verify() {
     await page.getByRole("button", { name: /База клиентов/ }).waitFor();
     await page.getByRole("button", { name: /Аналитика/ }).waitFor();
     await nav.getByRole("button", { name: /^Входящие/ }).click();
-    await page.getByRole("heading", { name: "Заказы", exact: true }).waitFor();
+    await page.getByRole("group", { name: "Входящие", exact: true }).getByRole("button", { name: "Заказы", exact: true }).waitFor();
     await nav.getByRole("button", { name: "Финансы", exact: true }).click();
     await page.getByRole("heading", { name: "Финансы", exact: true }).waitFor();
     await home();
