@@ -1,5 +1,7 @@
 "use client";
+import { Button } from "@/components/ui/Button";
 import { businessHref, businessTab, tiyinOsHome, type BusinessDestination } from "@/lib/tiyinOsRoutes";
+import { appWorkspaceHref, type AppView } from "@/lib/tiyinAppsNavigation";
 import { AppsWorkspace, useAppsWorkspace } from "./AppsWorkspace";
 import { Home as EcosystemHome } from "@/app/business/os/Home";
 import { TelegramInsets } from "@/app/business/os/TelegramInsets";
@@ -192,9 +194,9 @@ function ordersInPeriod(orders: Order[], period: RevenuePeriod) {
   });
 }
 
-export default function Dashboard({ preview, unified = false, blocksOnly = false, initialService, ecosystemHref = tiyinOsHome, publicHome = false }: { preview?: BusinessPreviewData; unified?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; ecosystemHref?: string; publicHome?: boolean }) {
+export default function Dashboard({ preview, unified = false, blocksOnly = false, initialService, initialApp, ecosystemHref = tiyinOsHome, publicHome = false }: { preview?: BusinessPreviewData; unified?: boolean; blocksOnly?: boolean; initialService?: BusinessDestination; initialApp?: { app: string; view: AppView }; ecosystemHref?: string; publicHome?: boolean }) {
   const dashboardPath = unified ? "/business" : "/dashboard";
-  const authEntry = "/auth?returnTo=" + encodeURIComponent(initialService ? businessHref(initialService) : dashboardPath);
+  const authEntry = "/auth?returnTo=" + encodeURIComponent(initialApp ? appWorkspaceHref(initialApp.app, initialApp.view) : initialService ? businessHref(initialService) : dashboardPath);
   const router = useRouter();
   const [loading, setLoading] = useState(!preview);
   const [userId, setUserId] = useState<string | null>(null);
@@ -235,11 +237,28 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const offsets = useRef(new Map<MainTab,number>());
   const apps = useAppsWorkspace(business?.id ?? "", preview?.orders, orders);
   const openedApps = useRef(false);
+  const appsReturnUrl = useRef("");
+  const resolvingApp = useRef(false);
+  const [restoringApp, setRestoringApp] = useState(!!initialApp);
   useEffect(() => {
     if (initialService !== "apps" || !business || loading || openedApps.current) return;
     openedApps.current = true;
-    apps.openList();
-  }, [initialService, business, loading, apps.openList]);
+    if (!initialApp) {
+      apps.openList();
+      return;
+    }
+    resolvingApp.current = true;
+    void (async () => {
+      try {
+        const found = await apps.request("list", { logos: "1" });
+        if (found) await apps.choose(initialApp.app, initialApp.view);
+        else apps.go("list");
+      } finally {
+        resolvingApp.current = false;
+        setRestoringApp(false);
+      }
+    })();
+  }, [initialService, initialApp, business, loading, apps.openList]);
   const [startCreateApp, setStartCreateApp] = useState(false);
   const listApps = useRef(apps.request);
   listApps.current = apps.request;
@@ -251,6 +270,18 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const inApps = activeTab === "services" && apps.route !== "os";
   const inApp = inApps && apps.route !== "list";
   const appOrders = inApp && apps.route === "orders";
+  const showOsNavigation = !inApp || apps.route === "home";
+  useEffect(() => {
+    if (preview || restoringApp || resolvingApp.current || (initialApp && !openedApps.current)) return;
+    if (inApps) {
+      appsReturnUrl.current ||= initialService === "apps" ? "/business" : location.pathname + location.search;
+      const next = appWorkspaceHref(inApp ? apps.scope.app_id : undefined, inApp ? apps.route as AppView : undefined);
+      if (location.pathname + location.search !== next) history.replaceState(history.state, "", next);
+    } else if (appsReturnUrl.current) {
+      history.replaceState(history.state, "", appsReturnUrl.current);
+      appsReturnUrl.current = "";
+    }
+  }, [preview, initialApp, initialService, restoringApp, inApps, inApp, apps.scope.app_id, apps.route]);
   const scrollTarget = useScreenPosition(activeTab + (inApps ? apps.scope.app_id + apps.route : "") + (activeTab === "settings" ? settingsSection + paymentPanel + deliveryPanel : activeTab === "catalog" ? catalogPanel : ""));
   const [homeServices, setHomeServices] = useState<{ own: boolean; ai: boolean }>({ own: Boolean(preview), ai: false });
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
@@ -1689,7 +1720,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     router.push("/");
   };
 
-  if (loading || (initialService === "apps" && business && !openedApps.current)) {
+  if (loading || (restoringApp && business) || (initialService === "apps" && business && !openedApps.current)) {
     return <Loading label="Загрузка кабинета…" />;
   }
 
@@ -2124,6 +2155,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
   const sourceFilter = appOrders ? apps.source : orderSourceFilter;
   const filteredOrders = (appOrders ? apps.orders : orders).filter(order =>
     (!appOrders || [order.order_code,order.client_name,order.client_phone].join(" ").toLowerCase().includes(apps.query.trim().toLowerCase())) &&
+    (!appOrders || apps.orderStatus === "all" || order.status === apps.orderStatus) &&
     (sourceFilter === "all" || (order.source || "web") === sourceFilter) &&
     (appOrders || orderFocus === null || (orderFocus === "new" ? order.status === "new" : order.payment_status === (orderFocus === "paid" ? "paid" : "pending_review")))
   );
@@ -2226,7 +2258,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
     } : undefined}>
       {!preview && <TelegramMiniAppInit />}
       {/* DESKTOP COLLAPSIBLE ICON-RAIL SIDEBAR (APPLE CLASSIC) */}
-      {!inApp && <aside
+      {showOsNavigation && <aside
         className={`hidden md:flex md:flex-col bg-[#FBFBFD] border-r border-[#E5E5EA] sticky top-0 h-screen justify-between shrink-0 transition-all duration-200 ${
           sidebarExpanded ? "w-64" : "w-20"
         }`}
@@ -2494,9 +2526,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
           <AppsWorkspace library={{business,products,onProductsChange:setProducts}}
             key={"apps:"+business.id+(apps.integration ? "" : ":"+apps.scope.app_id)}
             model={apps} back={backAction} visible={inApps}
-            startCreate={startCreateApp} onCreateShown={() => setStartCreateApp(false)}
-            finance={()=>{remember();setActiveTab("finance");}}
-            clients={()=>{remember();setOrdersSubTab("clients");setActiveTab("orders");}}/>
+            startCreate={startCreateApp} onCreateShown={() => setStartCreateApp(false)} />
         </div>}
         {!inApps && nested && <button type="button" className="service-back" onClick={goBack}><ChevronLeft size={18}/>Назад</button>}
         {!inApps && activeTab === "services" && <div className="tb-stack">
@@ -2582,7 +2612,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
 
         {/* TAB 2: ORDERS + CLIENTS + TELEGRAM RECIPIENTS */}
         {((activeTab === "orders" && ordersSubTab === "clients") || (appOrders && !apps.feed.failed && !apps.feed.loading)) && (
-          <div className="space-y-5">
+          <div className={appOrders ? "ta-space space-y-4" : "space-y-5"}>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h1 className="text-[24px] font-bold tracking-[-0.025em] text-tiyin-ink">
@@ -2590,14 +2620,26 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
                 </h1>
                 <p className="text-xs sm:text-sm text-tiyin-muted mt-0.5">
                   {appOrders || ordersSubTab === "orders"
-                    ? "Заявки и оплата"
+                    ? appOrders ? apps.current.name : "Заявки и оплата"
                     : "История заказов и записей"}
                 </p>
               </div>
 
             </div>
 
-            {appOrders && <input type="search" className="ta-input" aria-label="Поиск заказов" placeholder="Номер, имя или телефон" value={apps.query} onChange={e=>{apps.search(e.target.value);apps.setArchive(false)}}/>}
+            {appOrders && <>
+              <input type="search" className="ta-input" aria-label="Поиск заказов" placeholder="Номер, имя или телефон"
+                value={apps.query} onChange={e => { apps.search(e.target.value); apps.setArchive(false); }} />
+              <div className="ui-filter-row" aria-label="Статус заказа">
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {([["all", "Все"], ["new", "Новые"], ["in_progress", "В работе"], ["done", "Выполненные"], ["cancelled", "Отменённые"]] as const)
+                    .map(([value, title]) => <Button key={value} variant={apps.orderStatus === value ? "soft" : "secondary"}
+                      size="sm" aria-pressed={apps.orderStatus === value} onClick={() => {
+                        apps.setOrderStatus(value); apps.setArchive(false);
+                      }}>{title}</Button>)}
+                </div>
+              </div>
+            </>}
             {!appOrders && ordersSubTab === "orders" && dataErrors.orders && <p role="alert">Не удалось загрузить заказы.</p>}
             {!appOrders && ordersSubTab === "orders" && orderFocus && <div className="tb-card tb-row">
               <strong className="tb-grow">{orderFocus === "new" ? "Новые заказы" : orderFocus === "paid" ? "История оплат" : "Чеки на проверку"}</strong>
@@ -4971,7 +5013,7 @@ export default function Dashboard({ preview, unified = false, blocksOnly = false
         </Sheet>
       )}
 
-      {!inApp && <Navigation items={navItems} current={selectedTab} label="Разделы кабинета"
+      {showOsNavigation && <Navigation items={navItems} current={selectedTab} label="Разделы кабинета"
         className="tb-nav md:hidden" onSelect={handleSelectMainTab} />}
     </div>
     </TelegramInsets>

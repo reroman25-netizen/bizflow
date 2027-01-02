@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { appWorkspaceHref } from "@/lib/tiyinAppsNavigation";
 import { Bot, ChevronLeft, ExternalLink, ImagePlus, Megaphone, Send, Settings2 } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Card, MenuRow } from "@/components/business-ui";
@@ -87,7 +88,7 @@ function PostForm({ post, onChange, busy, upload, links = false }: {
   </>;
 }
 
-export function TelegramBotManagement(access: Access & { initialTab?: "notifications" | "campaigns"; workspace?: boolean }) {
+export function TelegramBotManagement(access: Access & { initialTab?: "notifications" | "campaigns"; workspace?: boolean; fromApps?: boolean }) {
   const { businessId, appId, botId } = access;
   const [overview, setOverview] = useState<Overview | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
@@ -202,7 +203,7 @@ export function TelegramBotManagement(access: Access & { initialTab?: "notificat
   return <TelegramInsets workspace>
     <main className="tiyin-business min-h-dvh bg-tiyin-bg px-4 pb-10 pt-4">
       <div className="mx-auto max-w-xl tb-stack">
-        <Link href={access.workspace ? "/business/telegram?app=" + appId : "/business?service=apps"} className="inline-flex items-center gap-2 text-tiyin-blue"><ChevronLeft size={20} />{access.workspace ? "TIYIN TELEGRAM" : "TIYIN APPS"}</Link>
+        <Link href={access.fromApps ? appWorkspaceHref(appId) : access.workspace ? "/business/telegram?app=" + appId : "/business?service=apps"} className="inline-flex items-center gap-2 text-tiyin-blue"><ChevronLeft size={20} />{access.workspace ? "TIYIN TELEGRAM" : "TIYIN APPS"}</Link>
         <h1 className="text-2xl font-bold">Telegram-бот</h1>
         {overview && <Card>
           <div className="flex items-center gap-3 p-4">

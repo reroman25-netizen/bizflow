@@ -35,7 +35,7 @@ function openTelegram(url: string) {
   else window.location.assign(url);
 }
 
-export function StorefrontTelegram({ business, appId, name }: { business: string; appId: string; name: string }) {
+export function StorefrontTelegram({ business, appId, name, returnToApp = false }: { business: string; appId: string; name: string; returnToApp?: boolean }) {
   const [options, setOptions] = useState<Options | null>(null);
   const [action, setAction] = useState<Action | null>("status");
   const [error, setError] = useState("");
@@ -105,7 +105,7 @@ export function StorefrontTelegram({ business, appId, name }: { business: string
         <Card key={bot.username.toLowerCase()}>
           {bot.active && options.managementEnabled && bot.botId ? (
             <MenuRow icon={<Bot />} title={"@" + bot.username} description="Управление ботом"
-              href={`/business/telegram/${appId}/${bot.botId}?business=${business}`} />
+              href={`/business/telegram/${appId}/${bot.botId}?business=${business}${returnToApp ? "&from=apps" : ""}`} />
           ) : bot.active ? (
             <MenuRow icon={<Bot />} title={"@" + bot.username} description="Подключён"
               onClick={() => openTelegram("https://t.me/" + bot.username)} />

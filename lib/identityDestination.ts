@@ -1,3 +1,4 @@
+import { appDestination, appWorkspaceHref } from "./tiyinAppsNavigation";
 import { businessDestination, businessHref, tiyinOsHome } from "./tiyinOsRoutes";
 
 // Navigation intent only. Business access is always checked against the Auth UUID.
@@ -26,9 +27,17 @@ export function safeTarget(value: string | null) {
     const keys = [...query.keys()];
     const id = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
     if (new Set(keys).size === keys.length && keys.every(key =>
-      key === "compose" ? query.get(key) === "1" :
+      key === "compose" ? query.get(key) === "1" : key === "from" ? query.get(key) === "apps" :
         (key === "app" || key === "product") && id.test(query.get(key) || "")
     )) return "/business/telegram?" + query.toString();
+  }
+  if (value?.startsWith("/business?service=apps&") && value.length < 160) {
+    const params = new URLSearchParams(value.slice("/business?".length));
+    const keys = [...params.keys()];
+    const app = appDestination(params.get("app"), params.get("view"));
+    if (app && new Set(keys).size === keys.length && keys.every(key => ["service", "app", "view"].includes(key))) {
+      return appWorkspaceHref(app.app, app.view);
+    }
   }
   const entry = /^\/business\?service=([a-z]+)$/.exec(value ?? "")?.[1];
   const service = businessDestination(entry);

@@ -11,8 +11,9 @@ const compile = (file, requireModule) => {
 };
 const routes = compile("lib/tiyinOsRoutes.ts");
 const out = compile("lib/identityDestination.ts", (id) => {
-  assert.equal(id, "./tiyinOsRoutes");
-  return routes;
+  if (id === "./tiyinOsRoutes") return routes;
+  assert.equal(id, "./tiyinAppsNavigation");
+  return compile("lib/tiyinAppsNavigation.ts");
 });
 test("Only registered local destinations and single storefront order paths survive", () => {
   for (const address of [
@@ -61,4 +62,13 @@ test("Unified business entries survive both login contexts", () => {
   assert.equal(out.safeTarget("/business?returnTo=//other.test"), null);
   assert.equal(out.safeTarget("/business?service=bad"), null);
   assert.equal(out.safeTarget("/business?service=apps&next=//other.test"), null);
+});
+
+test("An app deep link retains the selected app and view through login", () => {
+  const id = "aaaaaaaa-0000-4000-8000-000000000001";
+  const link = "/business?service=apps&app=" + id + "&view=orders";
+  assert.equal(out.destination("app.tiyin.kz", new URLSearchParams({ returnTo: link })), link);
+  assert.equal(out.safeTarget(link + "&app=" + id), null);
+  assert.equal(out.safeTarget(link + "&next=https://example.invalid"), null);
+  assert.equal(out.safeTarget("/business?service=apps&app=%2F%2Fexample.invalid"), null);
 });

@@ -13,5 +13,5 @@ export default async function Page({ params, searchParams }: {
   const { business, from, section } = await searchParams;
   if (process.env.TIYIN_TELEGRAM_V2 !== "1" || !uuid.test(appId) || !/^\d+$/.test(botId) ||
       !business || !uuid.test(business)) notFound();
-  return <TelegramBotManagement appId={appId} botId={botId} businessId={business} workspace={from === "telegram"} initialTab={section === "notifications" || section === "campaigns" ? section : undefined} />;
+  return <TelegramBotManagement appId={appId} botId={botId} businessId={business} workspace={from === "telegram"} fromApps={from === "apps"} initialTab={section === "notifications" || section === "campaigns" ? section : undefined} />;
 }

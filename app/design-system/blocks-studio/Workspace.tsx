@@ -22,11 +22,13 @@ export async function accessToken() {
   return data.session.access_token;
 }
 
-export function Workspace({ app, guest = false, embedded, activeScreen = true, onLogo, connectBack }: {
+export function Workspace({ app, guest = false, embedded, activeScreen = true, onLogo, connectBack, entryMode, onPublication }: {
   app: string;
   guest?: boolean;
   embedded?: boolean;
   activeScreen?: boolean;
+  entryMode?: "edit" | "buyer";
+  onPublication?: (app: string, published: boolean) => void;
   onLogo?: (app: string, logo: string | undefined) => void;
   connectBack?: (handler: (() => boolean) | null) => void;
 }) {
@@ -163,6 +165,9 @@ export function Workspace({ app, guest = false, embedded, activeScreen = true, o
   const [publicHref, setPublicHref] = useState<string>();
   const published = data?.published === true;
   useEffect(() => {
+    if (business) onPublication?.(app, published);
+  }, [app, business, onPublication, published]);
+  useEffect(() => {
     if (business) onLogo?.(app, logo);
   }, [app, business, logo, onLogo]);
 
@@ -208,6 +213,7 @@ export function Workspace({ app, guest = false, embedded, activeScreen = true, o
         save,
         readOnly: guest,
         embedded,
+        entryMode,
         connectBack,
         saveFeedback: saveError ? (
           <div className="studio-save" role="alert">

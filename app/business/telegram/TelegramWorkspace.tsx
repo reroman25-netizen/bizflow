@@ -13,6 +13,7 @@ import { Card, MenuRow } from "@/components/business-ui";
 import { Sheet } from "@/components/ui/Sheet";
 import { useTelegramBack } from "@/components/ui/interaction";
 import { getSupabaseClient } from "@/lib/supabaseClient";
+import { appDestination, appWorkspaceHref } from "@/lib/tiyinAppsNavigation";
 import type { TelegramPost } from "@/lib/shopTelegram";
 
 type Shop = { id: string; businessId: string; name: string; botId?: number; username?: string };
@@ -64,8 +65,8 @@ function Tile({ icon, title, detail, selected, onClick, disabled }: {
     {detail && <span className="tb-muted text-xs font-normal">{detail}</span>}</Button>;
 }
 
-export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, demo }: {
-  appId?: string; catalogProduct?: string; compose: boolean; enabled: boolean; demo?: TelegramDemo;
+export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, demo, fromApps }: {
+  appId?: string; catalogProduct?: string; compose: boolean; enabled: boolean; demo?: TelegramDemo; fromApps?: boolean;
 }) {
   const router = useRouter();
   const [shops, setShops] = useState<Shop[] | null>(demo?.shops ?? null);
@@ -80,19 +81,25 @@ export function TelegramWorkspace({ appId, catalogProduct, compose, enabled, dem
     return () => { active = false; };
   }, [enabled, demo]);
   const shop = shops?.find(item => item.id === (demo ? demoApp : appId));
+  const returnApp = fromApps && appDestination(appId, "home");
+  const returnHref = returnApp ? appWorkspaceHref(returnApp.app) : "/business";
   const go = (id?: string, edit = false) => {
     if (demo) { setDemoApp(id); setDemoCompose(edit); }
     else router.push(id ? appHref(id, edit, edit ? catalogProduct : undefined) :
       root + (catalogProduct ? "?compose=1&product=" + encodeURIComponent(catalogProduct) : ""));
   };
-  useTelegramBack(shop ? () => go((demo ? demoCompose : compose) ? shop.id : undefined)
-    : () => router.push("/business"));
+  const back = () => {
+    if (shop && (demo ? demoCompose : compose)) go(shop.id);
+    else if (returnApp || !shop) router.push(returnHref);
+    else go();
+  };
+  useTelegramBack(back);
   return <TelegramInsets workspace><main className="tiyin-business business-workspace min-h-dvh bg-tiyin-bg px-3 pb-8">
     <div className="mx-auto max-w-lg tb-stack py-3">
       <header className="flex items-center gap-3">
         {shop ? <Button size="icon" variant="secondary" aria-label="Назад"
-          onClick={() => go((demo ? demoCompose : compose) ? shop.id : undefined)}><ChevronLeft /></Button>
-          : <Link href="/business" className="tb-icon" aria-label="Кабинет TIYIN"><ChevronLeft /></Link>}
+          onClick={back}><ChevronLeft /></Button>
+          : <Link href={returnHref} className="tb-icon" aria-label="Кабинет TIYIN"><ChevronLeft /></Link>}
         <h1 className="text-xl font-bold">{shop && (demo ? demoCompose : compose) ? "Новая публикация" : "TIYIN TELEGRAM"}</h1>
         {demo && <small>Синтетические данные</small>}
       </header>

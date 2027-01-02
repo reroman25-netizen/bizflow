@@ -31,16 +31,20 @@ async function request(business: string, params: URLSearchParams, options?: Requ
   return data;
 }
 
-export function StorefrontTraffic({ business, app, name, url, mode = "stats", demo = false }: {
+export function StorefrontTraffic({ business, app, name, url, mode = "stats", demo = false, selectedPeriod }: {
   business: string;
   app?: string;
   name?: string;
   url?: string;
   mode?: "stats" | "links";
+  selectedPeriod?: (typeof periods)[number][0];
   demo?: boolean;
 }) {
-  const [period, setPeriod] = useState<(typeof periods)[number][0]>("7d");
-  const [data, setData] = useState<Data>();
+  const [localPeriod, setPeriod] = useState<(typeof periods)[number][0]>("7d");
+  const period = selectedPeriod ?? localPeriod;
+  const [reportData, setData] = useState<{ key: string; value: Data }>();
+  const reportKey = business + "/" + (app ?? "") + "/" + period;
+  const data = reportData?.key === reportKey ? reportData.value : undefined;
   const [periodError, setPeriodError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [operationError, setOperationError] = useState("");
@@ -53,12 +57,13 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
     setPeriodError("");
     setData(undefined);
     const params = new URLSearchParams(app ? { app, period } : { overview: "1", period });
+    if (selectedPeriod) params.set("calendar", "1");
     void request(business, params, { signal: controller.signal }).then(
-      (next) => { if (!controller.signal.aborted) setData(next); },
+      (next) => { if (!controller.signal.aborted) setData({ key: reportKey, value: next }); },
       (error) => { if (!controller.signal.aborted) setPeriodError(error.message); },
     );
     return () => controller.abort();
-  }, [app, business, period, version, demo]);
+  }, [app, business, period, version, demo, selectedPeriod, reportKey]);
 
   const [address, setAddress] = useState<{ slug: string | null }>();
   const [addressError, setAddressError] = useState("");
@@ -130,6 +135,11 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
           <div><QRCodeSVG value={refUrl("qr")} marginSize={4} size={200} /></div>
           <a href={publicUrl} target="_blank" rel="noopener">{publicUrl}</a>
           <div className="flex flex-wrap justify-center gap-2">
+            {typeof navigator !== "undefined" && typeof navigator.share === "function" && <button type="button" onClick={() => {
+              void navigator.share({ title: name, url: publicUrl }).catch(error => {
+                if (error.name !== "AbortError") void copy(publicUrl);
+              });
+            }}>Поделиться</button>}
             <button type="button" onClick={() => void copy(publicUrl)}>Скопировать ссылку</button>
             <button type="button" onClick={() => window.print()}>Распечатать QR-код</button>
           </div>
@@ -166,11 +176,11 @@ export function StorefrontTraffic({ business, app, name, url, mode = "stats", de
   }
 
   return <div className="space-y-4">
-    <div className="flex flex-wrap gap-2" aria-label="Период статистики">
+    {!selectedPeriod && <div className="flex flex-wrap gap-2" aria-label="Период статистики">
       {periods.map(([value, title]) => <button key={value} type="button"
         className={period === value ? "font-semibold text-tiyin-blue" : "tb-muted"}
         aria-pressed={period === value} onClick={() => setPeriod(value)}>{title}</button>)}
-    </div>
+    </div>}
     {periodError ? <Card><p role="alert">{periodError}</p>
       <button type="button" onClick={() => refresh((value) => value + 1)}>Повторить</button>
     </Card> : !data && !demo ? <p role="status">Загрузка статистики…</p>

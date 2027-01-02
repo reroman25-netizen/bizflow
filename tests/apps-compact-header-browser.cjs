@@ -14,7 +14,7 @@ const business = {
 const apps = [
   { id: "30000000-0000-4000-8000-000000000001", name: "Titan" },
   { id: "30000000-0000-4000-8000-000000000002", name: "Филиал" },
-].map((app) => ({ ...app, business: business.id, shop: true, blocksWorkspace: true, published: 1, revision: 1 }));
+].map((app) => ({ ...app, logoUrl: "/tiyin-mark-light.png", business: business.id, shop: true, blocksWorkspace: true, published: 1, revision: 1 }));
 const settings = { background: "#fff", accent: "#db4545", padding: 8, gap: 12, nav: "floating", navLabels: true, header: "compact", search: true };
 const logo = "/tiyin-mark-light.png";
 const studioPath = "/design-system/blocks-studio/catalog-live/data";
@@ -48,6 +48,15 @@ async function check(browser, width) {
         const action = url.searchParams.get("action");
         if (action === "list") return route.fulfill({ json: apps });
         if (action === "get" && app) return route.fulfill({ json: app });
+        if (action === "orders" && app) {
+          assert.equal(request.headers()["x-tiyin-business"], business.id);
+          const orders = app === apps[0] ? [{
+            id: "order-1", business_id: business.id, order_code: "TITAN-42", client_name: "Асель",
+            client_phone: "+77001234567", items: [], comment: "", status: "new", payment_status: "paid",
+            payment_method: "cash", source: "telegram", total_price: 700, created_at: new Date().toISOString(),
+          }] : [];
+          return route.fulfill({ json: { business: business.id, id: app.id, orders } });
+        }
         if (action === "management" && app) return route.fulfill({ json: {
           ...app, revision: 1, caps: {}, defaults: {}, profile: {}, payments: {}, delivery: {}, bonuses: {},
         } });
@@ -66,61 +75,65 @@ async function check(browser, width) {
           plan: { settings, blocks: [] }, published: true, revision: 1,
         } });
       }
+      if (url.pathname === "/api/dashboard/tracking-links") return route.fulfill({ json: { storefronts: [], links: [] } });
       if (url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
       return route.continue();
     });
 
-    await page.goto(base + "/business");
-    await page.getByRole("navigation", { name: "Разделы кабинета" }).getByRole("button", { name: "Сервисы", exact: true }).click();
-    await page.getByRole("button", { name: /Мои приложения/ }).click();
+    await page.goto(base + "/business?service=apps");
     await page.getByRole("button", { name: "Открыть Titan" }).click();
-    const dock = page.getByRole("navigation", { name: "Кабинет приложения" });
-    const openEditor = () => dock.getByRole("button", { name: "Витрина", exact: true }).click();
-    await openEditor();
+    const workspace = page.locator(".ta-space");
+    const os = page.getByRole("navigation", { name: "Разделы кабинета" });
+    const back = () => workspace.getByRole("button", { name: "Назад", exact: true }).click();
+    await workspace.locator(".ta-app-logo img").waitFor();
+    await os.waitFor({ state: "visible" });
+    assert.equal(await page.getByRole("navigation", { name: "Кабинет приложения" }).count(), 0);
 
-    const top = page.locator(".ta-app-header");
+    await workspace.getByRole("button", { name: /^Заказы/ }).click();
+    await page.getByText("TITAN-42", { exact: true }).waitFor();
+    assert.match(page.url(), /view=orders/);
+    await page.reload();
+    await page.getByText("TITAN-42", { exact: true }).waitFor();
+    await os.waitFor({ state: "hidden" });
+    await back();
+    await workspace.getByRole("button", { name: /^Аналитика/ }).click();
+    await page.getByRole("heading", { name: "Аналитика приложения" }).waitFor();
+    await workspace.getByText(/700\s*₸/).first().waitFor();
+    await back();
+
+    await workspace.getByRole("button", { name: "Вид покупателя", exact: true }).click();
     const header = page.locator("[data-workspace]:visible .app-header");
+    await header.getByRole("button", { name: "Редактировать", exact: true }).waitFor();
+    await os.waitFor({ state: "hidden" });
     const share = header.getByRole("button", { name: "Поделиться" });
-    await top.getByRole("button", { name: "Назад", exact: true }).waitFor();
-    await top.getByText("TIYIN APPS", { exact: true }).waitFor();
-    await top.locator(".ta-app-logo img").waitFor();
-    assert.equal(await page.getByRole("button", { name: "Клиентский предпросмотр" }).count(), 0);
-    assert.equal(await page.getByPlaceholder("Поиск по каталогу").count(), 0);
-    assert.equal(await page.locator("[data-workspace]:visible").locator("xpath=..").locator(".studio").count(), 0);
-    await header.getByRole("button", { name: "Редактировать" }).click();
-    await header.getByRole("button", { name: "Вид покупателя" }).waitFor();
-    await page.getByRole("navigation", { name: "Меню витрины" }).getByRole("button", { name: "Обзор" }).click();
-    await header.getByRole("button", { name: "Вид покупателя" }).click();
-    await header.getByRole("button", { name: "Редактировать" }).waitFor();
-    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await share.click();
     assert.equal(await page.evaluate(() => window.shared), base + "/titan-shop");
+    await back();
 
-    await dock.getByRole("button", { name: "Управление", exact: true }).click();
-    await page.getByRole("button", { name: /Информация о приложении/ }).click();
+    await workspace.getByRole("button", { name: /Информация о приложении/ }).click();
     const profile = page.getByRole("dialog", { name: "Информация о приложении" });
     await profile.getByRole("textbox", { name: /Короткий адрес витрины/ }).fill("titan-new");
     await profile.getByRole("button", { name: "Сохранить адрес" }).click();
     await profile.getByText("Адрес сохранён.").waitFor();
     await profile.getByRole("button", { name: "Закрыть" }).click();
     await profile.waitFor({ state: "hidden" });
-    await openEditor();
-    await page.evaluate(() => { Object.defineProperty(navigator, "share", { value: undefined }); });
-    await share.click();
-    assert.equal(await page.evaluate(() => window.copied), base + "/titan-new");
 
-    await top.getByRole("button", { name: "Titan", exact: true }).click();
+    await workspace.getByRole("button", { name: "Поделиться", exact: true }).click();
+    const links = page.getByRole("dialog", { name: "Поделиться" });
+    await links.getByRole("button", { name: "Скопировать ссылку" }).click();
+    assert.equal(await page.evaluate(() => window.copied), base + "/titan-new");
+    await links.getByRole("button", { name: "Закрыть" }).click();
+    await workspace.getByRole("button", { name: "Titan", exact: true }).click();
     await page.getByRole("dialog", { name: "Мои приложения" }).getByRole("button", { name: /Филиал/ }).click();
-    await page.getByRole("dialog", { name: "Мои приложения" }).waitFor({ state: "hidden" });
-    await openEditor();
-    await top.getByRole("button", { name: "Филиал", exact: true }).waitFor();
-    await share.click();
-    assert.equal(await page.evaluate(() => window.copied), base + "/apps/" + apps[1].id);
-    await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { value: undefined }); });
-    await share.click();
-    const manualLink = page.getByRole("dialog", { name: "Поделиться" }).getByRole("textbox", { name: "Ссылка на витрину" });
-    assert.equal(await manualLink.inputValue(), base + "/apps/" + apps[1].id);
-    console.log("PASS compact header, update and storefront switch", width);
+    await workspace.getByRole("button", { name: "Филиал", exact: true }).waitFor();
+    await workspace.getByRole("button", { name: /^Заказы/ }).click();
+    await page.getByRole("searchbox", { name: "Поиск заказов" }).waitFor();
+    assert.equal(await page.getByText("TITAN-42", { exact: true }).count(), 0);
+    await back();
+    await workspace.getByRole("button", { name: "Редактировать", exact: true }).click();
+    await header.getByRole("button", { name: "Вид покупателя", exact: true }).waitFor();
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    console.log("PASS app context after reload, orders, editor, address and sharing", width);
   } finally {
     await page.close();
   }

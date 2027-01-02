@@ -436,6 +436,7 @@ export type StorefrontConnection = {
   demo?: boolean;
   embedded?: boolean;
   initialProduct?: string;
+  entryMode?: "edit" | "buyer";
   initialAccount?: boolean;
   commerce?: {
     change: (
@@ -471,7 +472,10 @@ export default function Storefront({
 }) {
   const { settings, blocks } = connected.plan;
   const { commerce } = connected;
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(connected.entryMode === "edit");
+  useEffect(() => {
+    if (connected.entryMode) setEditing(connected.entryMode === "edit");
+  }, [connected.entryMode]);
   const [page, setPage] = useState<StorefrontPage>(connected.initialAccount ? "profile" : "home");
   const isOverview = page === "overview";
   const editablePage = page === "home" || isOverview;

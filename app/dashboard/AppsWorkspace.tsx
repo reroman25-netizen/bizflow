@@ -14,10 +14,8 @@ import { getSupabaseClient } from "@/lib/supabaseClient";
 import { useCallback, useState, useEffect, useRef } from "react";
 import {
   Bot,
-  Home,
   ShoppingBag,
   Smartphone,
-  Settings2,
   ChevronLeft,
   ChevronsUpDown,
   Plus,
@@ -41,21 +39,22 @@ import {
   Trash2,
   Undo2,
   Check,
+  MoreHorizontal,
+  Send,
+  Share2,
 } from "lucide-react";
 import {
   Card,
   MenuRow,
-  Metrics,
   PrimaryButton,
 } from "@/components/business-ui";
 import { Button } from "@/components/ui/Button";
-import { Navigation } from "@/components/ui/Navigation";
+import type { AppView } from "@/lib/tiyinAppsNavigation";
+import { AppAnalytics, AppSummary } from "./AppAnalytics";
 import { Sheet } from "@/components/ui/Sheet";
 import { useAppOrders } from "./useAppOrders";
-import { Change, Chart } from "./Finance";
-import { confirmed, summarize } from "./finance";
+import type { Order, OrderStatus } from "@/lib/types";
 import { formatKZT } from "@/lib/format";
-import type { Order } from "@/lib/types";
 import type { AppScope } from "@/lib/tiyinApps";
 import type { AppDesign, Block } from "@/lib/appDesign.server";
 import {
@@ -70,13 +69,7 @@ import { names } from "@/components/pwa/Collections";
 import type { Collection } from "@/lib/appDesign.server";
 import { getProductPhotos } from "@/lib/storeProduct";
 
-const tabs = [
-  { id: "home", label: "Главная", icon: <Home /> },
-  { id: "orders", label: "Заказы", icon: <ShoppingBag /> },
-  { id: "design", label: "Приложение", icon: <Smartphone /> },
-  { id: "manage", label: "Управление", icon: <Settings2 /> },
-] as const;
-type Route = "os" | "list" | (typeof tabs)[number]["id"];
+type Route = "os" | "list" | AppView;
 const photos = ["Чашка «Дюна»", "Ваза «Тень»", "Гостиная", "Студия"];
 function sample(id: string, name: string, shop: boolean, published = false) {
   const draft: AppDesign = {
@@ -158,6 +151,10 @@ export function useAppsWorkspace(
   const offsets = useRef(new Map<string, number>());
   const screen = id + ":" + route;
   const navigation = useRef(false);
+  const [blockPublication, setBlockPublication] = useState<Record<string, boolean>>({});
+  const recordPublication = useCallback((app: string, published: boolean) => {
+    setBlockPublication(previous => previous[app] === published ? previous : { ...previous, [app]: published });
+  }, []);
   const previewBack = useRef<(() => boolean) | null>(null);
   const connectPreviewBack = useCallback((handler: (() => boolean) | null) => {
     previewBack.current = handler;
@@ -182,13 +179,14 @@ export function useAppsWorkspace(
   const [busy, setBusy] = useState(false),
     [warning, warn] = useState("");
   const [query, search] = useState("");
+  const [orderStatus, setOrderStatus] = useState<OrderStatus | "all">("all");
   const [archive, setArchive] = useState(false),
     [source, setSource] = useState("all");
   const current = items.find((x) => x.id === id) ?? emptyItem;
   const scope: AppScope = { business_id: business, app_id: id };
   const feed = useAppOrders(
     scope,
-    !demo && !!current.id && (route === "home" || route === "orders"),
+    !demo && !!current.id && (["home", "analytics", "orders"].includes(route)),
     changes,
   );
   const orders = !demo
@@ -210,6 +208,7 @@ export function useAppsWorkspace(
       offsets.current.clear();
       select("");
       setItems([]);
+      setBlockPublication({});
     }
   }, [business, demo]);
   useEffect(() => {
@@ -221,7 +220,7 @@ export function useAppsWorkspace(
     window.addEventListener("beforeunload", prevent);
     return () => window.removeEventListener("beforeunload", prevent);
   }, [items]);
-  function enter(key: string) {
+  function enter(key: string, destination: AppView = "home") {
     if (integration) {
       offsets.current.set(screen, window.scrollY);
       navigation.current = true;
@@ -230,7 +229,8 @@ export function useAppsWorkspace(
     search("");
     setArchive(false);
     setSource("all");
-    setRoute("home");
+    setOrderStatus("all");
+    setRoute(destination);
   }
   function update(
     patch: Partial<Pick<Item, "draft" | "live" | "name" | "shop">>,
@@ -243,7 +243,7 @@ export function useAppsWorkspace(
       ),
     );
   }
-  async function request(action: string, args: Record<string, unknown> = {}) {
+  async function request(action: string, args: Record<string, unknown> = {}, destination: AppView = "home") {
     if (demo || running.current) return false;
     const stamp = epoch.current;
     running.current = true;
@@ -306,7 +306,7 @@ export function useAppsWorkspace(
           throw Error();
         const row = fromServer(body);
         setItems((old) =>
-          action === "create"
+          !old.some(item => item.id === row.id)
             ? [...old, row]
             : old.map((x) => {
                 if (x.id !== row.id) return x;
@@ -315,10 +315,10 @@ export function useAppsWorkspace(
                   x.draft !== current.draft
                 )
                   return { ...row, logoUrl: x.logoUrl, draft: x.draft, dirty: true };
-                return { ...row, logoUrl: x.logoUrl };
+                return { ...row, logoUrl: row.logoUrl ?? x.logoUrl };
               }),
         );
-        if (action === "create" || action === "get") enter(row.id);
+        if (action === "create" || action === "get") enter(row.id, destination);
       }
       return true;
     } catch {
@@ -334,13 +334,15 @@ export function useAppsWorkspace(
       }
     }
   }
-  async function choose(key: string) {
+  async function choose(key: string, destination: AppView = "home") {
     warn("");
     if (demo || items.find((x) => x.id === key && (x.dirty || x.conflict))) {
-      enter(key);
+      enter(key, destination);
       return true;
     }
-    return request("get", { id: key });
+    const selected = await request("get", { id: key }, destination);
+    if (!selected && route === "os") go("list");
+    return selected;
   }
   async function create(name: string, shop: boolean, starter: string) {
     if (!demo) return request("create", { name, shop, starter });
@@ -361,18 +363,20 @@ export function useAppsWorkspace(
     return true;
   }
   function back() {
-    if (route === "design" && previewBack.current?.()) return;
+    if ((route === "design" || route === "buyer") && previewBack.current?.()) return;
     go(route === "home" ? "list" : "home");
   }
   function openList() {
     go("list");
-    if (!demo) void request("list");
+    if (!demo) void request("list", { logos: "1" });
   }
   return {
     scope,
     integration,
     connectPreviewBack,
+    recordPublication,
     current,
+    blockPublication,
     items,
     route,
     go,
@@ -387,6 +391,8 @@ export function useAppsWorkspace(
     setArchive,
     source,
     setSource,
+    orderStatus,
+    setOrderStatus,
     back,
     openList,
     request,
@@ -441,8 +447,6 @@ export function AppsWorkspace({
   visible = true,
   startCreate,
   onCreateShown,
-  finance,
-  clients,
 }: {
   model: ReturnType<typeof useAppsWorkspace>;
   library: LibraryContext;
@@ -450,8 +454,6 @@ export function AppsWorkspace({
   visible?: boolean;
   startCreate?: boolean;
   onCreateShown?: () => void;
-  finance: () => void;
-  clients: () => void;
 }) {
   const previewHost =
     typeof window !== "undefined" && location.pathname.startsWith("/pwa51/");
@@ -470,7 +472,7 @@ export function AppsWorkspace({
   }, []);
   const [visited, visit] = useState<string[]>([]);
   useEffect(() => {
-    if (blocksMode && route === "design")
+    if (blocksMode && (route === "design" || route === "buyer"))
       visit((old) => old.includes(x.id) ? old : [...old, x.id]);
   }, [blocksMode, route, x.id]);
   useEffect(() => {
@@ -514,7 +516,7 @@ export function AppsWorkspace({
     context,
     !m.demo &&
       (!blocksMode && route === "design" ||
-        panel === "Предпросмотр" ||
+        route === "buyer" || panel === "Предпросмотр" ||
         panel === "Опубликованная версия"),
     true,
   );
@@ -531,7 +533,7 @@ export function AppsWorkspace({
     m.scope,
     ["Предпросмотр", "Опубликованная версия", "Каталог"].includes(panel)
       ? panel
-      : !blocksMode && route === "design"
+      : !blocksMode && (route === "design" || route === "buyer")
         ? "design"
         : "",
     m.demo,
@@ -546,18 +548,11 @@ export function AppsWorkspace({
     showIdentityLinks(false);
     notify("");
   };
-  const live = panel === "Опубликованная версия";
+  const live = panel === "Опубликованная версия" || (route === "buyer" && !!x.live);
   const doc = live && x.live ? x.live : d;
   const at = doc.pages[page] ? page : 0;
   const active = doc.pages[at],
     blocks = active.blocks;
-  const [days, period] = useState(7);
-  const now = Date.now();
-  const data = summarize(confirmed(m.orders, m.scope.business_id), days, now);
-  const recent = m.orders.filter((o) => {
-    const time = Date.parse(o.created_at);
-    return time >= data.bins[0].time && time <= now;
-  });
   const [undo, setUndo] = useState<{ draft: AppDesign; page: number }[]>([]);
   useEffect(() => {
     setUndo([]);
@@ -737,7 +732,7 @@ export function AppsWorkspace({
     <Renderer
       key={x.id}
       editor={
-        panel === "Предпросмотр" || live
+        panel === "Предпросмотр" || route === "buyer" || live
           ? undefined
           : {
               menu: () => {
@@ -769,7 +764,7 @@ export function AppsWorkspace({
               },
             }
       }
-      mode={panel === "Предпросмотр" || live ? "preview" : "edit"}
+      mode={panel === "Предпросмотр" || route === "buyer" || live ? "preview" : "edit"}
       page={at}
       onPage={select}
       view={{
@@ -788,92 +783,39 @@ export function AppsWorkspace({
     />
   );
   const [configBusy, lockConfig] = useState(false);
-  const publish = (
-    <MenuRow
-      icon={<Globe />}
-      title="Публикация"
-      description={status(x)}
-      onClick={() => tool("Публикация")}
-    />
-  );
+  const toolsFor = (title: string) => {
+    if (title === "Информация о приложении") {
+      input(x.name);
+      kind(x.shop);
+      open(title);
+    } else tool(title);
+  };
+  const logo = logos[x.id] ?? x.logoUrl;
+  const appLogo = <span className="ta-app-logo" aria-hidden="true">
+    {logo ? <img src={logo} alt="" /> : x.name.slice(0, 1)}
+  </span>;
+  const published = m.blockPublication[x.id] ?? !!(x.published || x.live);
+  const appStatus = blocksMode ? published ? "Опубликовано" : "Черновик" : status(x);
   return (
     <section className="ta-space tb-stack">
-      {blocksMode && route !== "list" ? (
-        <div className="ta-app-header">
-          <Button size="icon" variant="ghost" aria-label="Назад" onClick={back}>
-            <ChevronLeft size={20} />
-          </Button>
-          <Button variant="ghost" className="ta-name ta-app-switch" aria-haspopup="dialog"
-            onClick={() => tool("Мои приложения")}>
-            <span className="ta-app-logo" aria-hidden="true">
-              {logos[x.id] ? <img src={logos[x.id]} alt="" /> : x.name.slice(0, 1)}
-            </span>
-            <span className="ta-app-name">{x.name}</span>
-            <ChevronsUpDown size={16} />
-          </Button>
-          <small className="ta-app-brand">TIYIN APPS</small>
-        </div>
-      ) : (
-        <div className="tb-row">
-          <button className="tb-icon" aria-label="Назад" onClick={back}>
-            <ChevronLeft />
-          </button>
-          <div className="tb-grow">
-            <small>
-              {!blocksMode && route === "design" && !m.demo && x.revision && !x.dirty
-                ? "Сохранено · версия " + x.revision
-                : m.demo
-                  ? "TIYIN APPS · ДЕМО"
-                  : "TIYIN APPS"}
-            </small>
-            {route === "list" ? (
-              <h1>Мои приложения</h1>
-            ) : (
-              <button className="ta-name" onClick={() => tool("Мои приложения")}>
-                {x.name}
-                <ChevronsUpDown size={17} />
-              </button>
-            )}
-          </div>
-          {!blocksMode && route === "design" && undo.length > 0 && (
-            <button
-              className="tb-icon"
-              aria-label="Отменить изменение оформления"
-              disabled={m.busy}
-              onClick={() => {
-                const step = undo[undo.length - 1];
-                update({ draft: step.draft });
-                select(step.page);
-                setUndo(undo.slice(0, -1));
-              }}
-            >
-              <Undo2 size={17} />
-            </button>
-          )}
-          {route === "list" ? (
-            <button
-              className="tb-icon"
-              aria-label="Создать приложение"
-              onClick={() => tool("Создать приложение")}
-            >
-              <Plus />
-            </button>
-          ) : (
-            <button
-              className="tb-icon"
-              aria-label="Клиентский предпросмотр"
-              onClick={() => tool("Предпросмотр")}
-            >
-              <Eye />
-            </button>
-          )}
-          {!blocksMode && route === "design" && (
-            <button className="ta-publish" onClick={() => tool("Публикация")}>
-              Опубликовать
-            </button>
-          )}
-        </div>
-      )}
+      <header className="ta-workspace-top">
+        <Button size="icon" variant="ghost" aria-label="Назад" onClick={back}><ChevronLeft size={20} /></Button>
+        <span>{route === "list" || route === "home" ? "TIYIN APPS" : x.name}</span>
+        {route === "list" ? <Button size="icon" variant="ghost" aria-label="Создать приложение"
+          onClick={() => tool("Создать приложение")}><Plus size={20} /></Button> :
+          <Button size="icon" variant="ghost" aria-label="Действия приложения" aria-haspopup="dialog"
+            onClick={() => tool("Действия приложения")}><MoreHorizontal size={20} /></Button>}
+      </header>
+      {route === "list" && <h1>Мои приложения</h1>}
+      {route === "design" && !blocksMode && <div className="tb-row">
+        <h1 className="tb-grow">Редактор приложения</h1>
+        {undo.length > 0 && <Button size="icon" variant="ghost" aria-label="Отменить изменение оформления"
+          disabled={m.busy} onClick={() => {
+            const step = undo[undo.length - 1];
+            update({ draft: step.draft }); select(step.page); setUndo(undo.slice(0, -1));
+          }}><Undo2 size={17} /></Button>}
+        <Button size="sm" onClick={() => tool("Публикация")}>Опубликовать</Button>
+      </div>}
       {m.busy && <p role="status">Загрузка…</p>}
       {m.warning && (
         <p role="alert">
@@ -962,10 +904,10 @@ export function AppsWorkspace({
           </PrimaryButton>
         </>
       )}
-      {(route === "orders" || route === "home") && m.feed.loading && (
+      {(["orders", "home", "analytics"].includes(route)) && m.feed.loading && (
         <p role="status">Загрузка заказов…</p>
       )}
-      {(route === "orders" || route === "home") && m.feed.failed && (
+      {(["orders", "home", "analytics"].includes(route)) && m.feed.failed && (
         <Card>
           <p role="alert">Не удалось загрузить заказы приложения.</p>
           <button className="tb-link" onClick={m.feed.retry}>
@@ -973,104 +915,54 @@ export function AppsWorkspace({
           </button>
         </Card>
       )}
-      {route === "home" && (
-        <div className="finance tb-stack">
-          {!m.feed.loading && !m.feed.failed && (
-            <>
-              <Card>
-                <div className="ui-segments grid grid-cols-3">
-                  {[1, 7, 30].map((n, i) => (
-                    <button
-                      key={n}
-                      aria-pressed={days === n}
-                      onClick={() => period(n)}
-                    >
-                      {["Сегодня", "7 дней", "30 дней"][i]}
-                    </button>
-                  ))}
-                </div>
-                <span className="tb-muted">
-                  Подтверждённые продажи{m.demo ? " · демо" : ""}
-                </span>
-                <strong className="tb-amount">{formatKZT(data.total)}</strong>
-                <div>
-                  <Change value={data.change} />
-                  {data.change !== null && (
-                    <small> · к предыдущему периоду</small>
-                  )}
-                </div>
-                {data.rows.length ? (
-                  <Chart
-                    key={x.id + ":" + days + ":" + data.bins[0].time}
-                    bins={data.bins}
-                    days={days}
-                  />
-                ) : (
-                  <p className="tb-muted">
-                    {recent.length
-                      ? "За период нет подтверждённых оплат"
-                      : "За период нет заказов"}
-                  </p>
-                )}
-                <Metrics
-                  items={[
-                    { label: "Заказы", value: recent.length },
-                    { label: "Оплачено", value: data.rows.length },
-                    {
-                      label: "Средний чек",
-                      value: data.rows.length
-                        ? formatKZT(Math.round(data.total / data.rows.length))
-                        : "—",
-                    },
-                  ]}
-                />
-              </Card>
-              <Card>
-                <strong>Статусы заказов</strong>
-                <div className="ta-statuses">
-                  {[
-                    ["new", "Новые"],
-                    ["in_progress", "В работе"],
-                    ["done", "Выполнены"],
-                    ["cancelled", "Отменены"],
-                  ].map(([key, title]) => (
-                    <div className="tb-row" key={key}>
-                      <span className="tb-grow">{title}</span>
-                      <strong>
-                        {recent.filter((o) => o.status === key).length}
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            </>
-          )}
-          <Card>
-            <MenuRow
-              icon={<ShoppingBag />}
-              title="Все заказы"
-              count={
-                m.feed.loading || m.feed.failed ? undefined : m.orders.length
-              }
-              onClick={() => go("orders")}
-            />
-            <MenuRow
-              icon={<PenLine />}
-              title={blocksMode ? "Витрина" : "Редактор приложения"}
-              onClick={() => go("design")}
-            />
-            {blocksMode ? <>
-              <MenuRow icon={<Store />} title="Товары и услуги" onClick={() => tool("Общий каталог")} />
-              <MenuRow icon={<WalletCards />} title="Финансы" description="Финансы бизнеса" onClick={finance} />
-              <MenuRow icon={<Users />} title="Клиенты" description="База бизнеса" onClick={clients} />
-              {management.filter(([title]) => ["Оплата", "Доставка"].includes(title)).map(([title, Icon]) => (
-                <MenuRow key={title} icon={<Icon />} title={title}
-                  onClick={() => tool(title)} />
-              ))}
-            </> : publish}
-          </Card>
+      {route === "home" && <>
+        <div className="ta-workspace-identity">
+          {appLogo}
+          <div className="min-w-0">
+            <h1><button className="ta-name" aria-haspopup="dialog" onClick={() => tool("Мои приложения")}>
+              <span>{x.name}</span><ChevronsUpDown size={16} />
+            </button></h1>
+            <span className={published && !x.dirty && !x.conflict ? "ta-published" : "tb-muted"}>{appStatus}</span>
+          </div>
+          <Button variant="secondary" leftIcon={<Share2 size={17} />} onClick={() => tool("Поделиться")}>Поделиться</Button>
         </div>
-      )}
+        <AppSummary orders={m.orders} business={context.business} unavailable={m.feed.loading || m.feed.failed}
+          analytics={() => go("analytics")} ordersScreen={() => go("orders")} />
+        <section className="ta-section" aria-labelledby="ta-storefront-heading">
+          <Card>
+            <div className="ta-storefront-label"><span className="tb-icon"><Store size={20} /></span>
+              <div><h2 id="ta-storefront-heading">Витрина приложения</h2><p className="tb-muted">Оформление и содержимое</p></div>
+            </div>
+            <div className="ta-overview-actions">
+              <Button leftIcon={<PenLine size={17} />} onClick={() => go("design")}>Редактировать</Button>
+              <Button variant="secondary" leftIcon={<Eye size={17} />} onClick={() => go("buyer")}>Вид покупателя</Button>
+            </div>
+          </Card>
+        </section>
+        <section className="ta-section" aria-labelledby="ta-services-heading">
+          <h2 id="ta-services-heading">Сервисы приложения</h2>
+          <Card>
+            <MenuRow title="Telegram" description="Бот, канал и публикации" icon={<Send />} onClick={() => toolsFor("Telegram-бот")} />
+            {management.filter(([title]) => ["Оплата", "Доставка", "Бонусы", "Клиенты", "Продвижение"].includes(title))
+              .map(([title, Icon, description]) => <MenuRow key={title} title={title} icon={<Icon />} description={description}
+                onClick={() => toolsFor(title)} />)}
+          </Card>
+        </section>
+        <section className="ta-section" aria-labelledby="ta-settings-heading">
+          <h2 id="ta-settings-heading">Настройки</h2>
+          <Card>{management.filter(([title]) => ["Информация о приложении", "Регистрация", "Публикация"].includes(title))
+            .map(([title, Icon, description]) => <MenuRow key={title}
+              title={title === "Публикация" ? "Настройки публикации" : title === "Регистрация" ? "Регистрация клиентов" : title}
+              icon={<Icon />} description={description} onClick={() => toolsFor(title)} />)}</Card>
+        </section>
+      </>}
+      {route === "analytics" && <AppAnalytics key={x.id} orders={m.orders} business={context.business} app={x.id}
+        unavailable={m.feed.loading || m.feed.failed} visitsEnabled={!m.demo && !previewHost} />}
+      {route === "buyer" && !blocksMode && <>
+        <h1>Вид покупателя</h1>
+        {!published && <p className="tb-muted">Предпросмотр черновика</p>}
+        {preview}
+      </>}
       {!blocksMode && route === "design" && (
         <>
           <div className="ta-studio-bar">
@@ -1110,11 +1002,12 @@ export function AppsWorkspace({
         </>
       )}
       {m.items.filter((item) => item.blocksWorkspace && (visited.includes(item.id) ||
-        (item.id === x.id && route === "design"))).map((item) => {
-          const active = visible && item.id === x.id && route === "design";
+        (item.id === x.id && (route === "design" || route === "buyer")))).map((item) => {
+          const active = visible && item.id === x.id && (route === "design" || route === "buyer");
           return <div key={item.id} hidden={!active}>
             <BlocksWorkspace
-              app={item.id} embedded activeScreen={active && !panel}
+              app={item.id} embedded activeScreen={active && !panel} entryMode={active ? route === "design" ? "edit" : "buyer" : undefined}
+              onPublication={m.recordPublication}
               connectBack={active ? m.connectPreviewBack : undefined}
               onLogo={rememberLogo}
             />
@@ -1152,15 +1045,6 @@ export function AppsWorkspace({
           </Card>
         </>
       )}
-      {route !== "list" && (
-        <Navigation
-          label="Кабинет приложения"
-          items={blocksMode ? tabs.map((tab) => tab.id === "design" ? { ...tab, label: "Витрина" } : tab) : tabs}
-          current={route}
-          onSelect={go}
-          className="tb-nav ta-dock"
-        />
-      )}
       {form !== null && !m.demo && (
         <CatalogForm
           catalog={catalog}
@@ -1175,6 +1059,7 @@ export function AppsWorkspace({
       {panel && form === null && (
         <Sheet
           title={panel}
+          mode={["Информация о приложении", "Оплата", "Доставка", "Бонусы", "Telegram-бот", "Продвижение", "Клиенты", "Регистрация", "Публикация"].includes(panel) ? "full" : undefined}
           close={close}
           busy={
             configBusy ||
@@ -1191,6 +1076,17 @@ export function AppsWorkspace({
               {m.demo ? "Демо · " : ""}
               {route === "list" ? "TIYIN APPS" : x.name}
             </small>
+            {panel === "Действия приложения" && <Card>
+              <MenuRow title="Переключить приложение" icon={<Smartphone />} onClick={() => tool("Мои приложения")} />
+              <MenuRow title="Товары и услуги" icon={<Store />} onClick={() => tool("Общий каталог")} />
+              <MenuRow title="Статистика витрины" icon={<BarChart3 />} onClick={() => tool("Статистика витрины")} />
+              <MenuRow title="Настройки публикации" icon={<Globe />} onClick={() => tool("Публикация")} />
+            </Card>}
+            {(panel === "Поделиться" || (panel === "Продвижение" && link && published && !m.demo && !previewHost)) && (
+              link && published && !m.demo && !previewHost ? <StorefrontTraffic key={x.id + ":" + addressRevision} mode="links"
+                business={context.business} app={x.id} name={x.name} url={link} /> :
+              <p>Публичная ссылка появится после публикации приложения.</p>
+            )}
             {panel === "Инструменты" && (
               <>
                 <MenuRow
@@ -2050,7 +1946,13 @@ export function AppsWorkspace({
                 }}
               />
             )}
-            {panel === "Публикация" && (
+            {panel === "Публикация" && blocksMode && <>
+              <strong>{appStatus}</strong>
+              <p>Публикацией витрины управляет редактор.</p>
+              <PrimaryButton onClick={() => { close(); go("design"); }}>Открыть редактор</PrimaryButton>
+              {published && <MenuRow title="Публичная ссылка" icon={<Share2 />} onClick={() => tool("Поделиться")} />}
+            </>}
+            {panel === "Публикация" && !blocksMode && (
               <>
                 <strong>{status(x)}</strong>
                 {!m.demo && (
@@ -2115,9 +2017,13 @@ export function AppsWorkspace({
             {!m.demo && !previewHost && !x.legacy && panel === "Информация о приложении" && (
               <MenuRow title="Telegram-бот" icon={<Bot />} onClick={() => open("Telegram-бот")} />
             )}
-            {panel === "Telegram-бот" && (
-              <StorefrontTelegram key={x.id} business={context.business} appId={x.id} name={x.name} />
-            )}
+            {panel === "Telegram-бот" && (m.demo || previewHost || x.legacy || !published ? (
+              <p>Подключение доступно для опубликованного приложения с поддержкой Telegram.</p>
+            ) : <>
+              <MenuRow title="Каналы и публикации" icon={<Send />}
+                href={"/business/telegram?app=" + x.id + "&from=apps"} />
+              <StorefrontTelegram returnToApp key={x.id} business={context.business} appId={x.id} name={x.name} />
+            </>)}
             {panel === "Информация о приложении" && link && (
               <>
                 <MenuRow title="Ссылки, QR и установка" icon={<QrCode />} aria-expanded={identityLinks}
@@ -2178,7 +2084,10 @@ export function AppsWorkspace({
             {panel === "Статистика витрины" && (
               <StorefrontTraffic key={x.id} business={context.business} app={x.id} />
             )}
-            {pending[panel] && (
+            {panel === "Регистрация" && link && published && !m.demo && !previewHost && (
+              <MenuRow title="Открыть профиль покупателя" icon={<UserCheck />} href={link + "?account=1"} />
+            )}
+            {pending[panel] && !(panel === "Продвижение" && link && published && !m.demo && !previewHost) && (
               <Card>
                 <strong>Ожидает подключения</strong>
                 <p>{pending[panel]}</p>

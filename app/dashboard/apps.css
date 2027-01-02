@@ -631,3 +631,137 @@
   font-weight: 500;
   white-space: nowrap;
 }
+
+.ta-workspace-top {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.ta-workspace-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.ta-workspace-identity .ta-app-logo {
+  width: 56px;
+  height: 56px;
+}
+
+.ta-workspace-identity .ta-name {
+  min-height: 34px;
+}
+
+.ta-workspace-identity > button {
+  min-height: 48px;
+  padding-inline: 10px;
+}
+
+.ta-published {
+  color: var(--ui-success);
+  font-size: 13px;
+}
+
+.ta-section {
+  display: grid;
+  gap: 8px;
+}
+
+.ta-section h2,
+.ta-app-analytics h2 {
+  font-weight: 700;
+  font-size: 17px;
+}
+
+.ta-overview-actions,
+.ta-analytics-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ta-overview-actions > button:not(.ta-overview-tile) {
+  min-height: 48px;
+  white-space: normal;
+  padding-inline: 8px;
+}
+
+.ta-overview-tile {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  width: 100%;
+  text-align: left;
+}
+
+.ta-overview-tile strong {
+  font-size: 23px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ta-overview-tile > span:last-child {
+  font-size: 12px;
+}
+
+.ta-storefront-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ta-app-analytics {
+  display: grid;
+  gap: 12px;
+}
+
+.ta-analytics-hero {
+  border-radius: var(--ui-radius);
+  padding: 14px;
+  background: linear-gradient(145deg, var(--tiyin-ink), var(--tiyin-blue));
+  color: var(--surface);
+}
+
+.ta-analytics-hero h1 {
+  font-size: clamp(21px, 4vw, 27px);
+}
+
+.ta-analytics-hero > p {
+  margin-bottom: 12px;
+}
+
+.ta-analytics-hero .tb-card {
+  color: var(--tiyin-ink);
+  display: grid;
+  gap: 8px;
+}
+
+.ta-sales-label {
+  font-weight: 700;
+}
+
+.ta-analytics-metrics .tb-card {
+  display: grid;
+  gap: 4px;
+}
+
+.ta-analytics-lines > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 6px;
+}
+
+.ta-analytics-lines dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.business-workspace .os-apps-main {
+  padding-inline: 12px;
+}

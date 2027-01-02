@@ -37,13 +37,14 @@ function makeRefCode(label: string): string {
   return `${base}-${suffix}`;
 }
 
-function getSinceIso(period: string): string | null {
+function getSinceIso(period: string, calendar = false): string | null {
   const now = Date.now();
-  if (period === "today") {
+  if (period === "today" || (calendar && ["7d", "30d"].includes(period))) {
     const kzOffsetMs = 5 * 60 * 60 * 1000;
     const kzNow = new Date(now + kzOffsetMs);
     kzNow.setUTCHours(0, 0, 0, 0);
-    return new Date(kzNow.getTime() - kzOffsetMs).toISOString();
+    const previousDays = period === "7d" ? 6 : period === "30d" ? 29 : 0;
+    return new Date(kzNow.getTime() - kzOffsetMs - previousDays * 86400000).toISOString();
   }
   if (period === "7d") {
     return new Date(now - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -78,7 +79,7 @@ export async function GET(req: NextRequest) {
     }
 
     const period = req.nextUrl.searchParams.get("period") || "7d";
-    const sinceIso = getSinceIso(period);
+    const sinceIso = getSinceIso(period, req.nextUrl.searchParams.get("calendar") === "1");
     const { admin, business } = owned;
     const app = req.nextUrl.searchParams.get("app");
     if (app !== null && !uuid.test(app)) return invalid();
