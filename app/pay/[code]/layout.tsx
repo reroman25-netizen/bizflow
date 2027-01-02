@@ -10,9 +10,9 @@ function formatSum(val: number): string {
 export async function generateMetadata({
   params,
 }: {
-  params: Promise<{ code: string }> | { code: string };
+  params: Promise<{ code: string }>;
 }): Promise<Metadata> {
-  const resolved = await Promise.resolve(params);
+  const resolved = await params;
   const code = decodeURIComponent(resolved.code || "").trim().toUpperCase();
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
