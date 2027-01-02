@@ -96,17 +96,18 @@ async function verify() {
       await desktop.locator(".os-header").waitFor();
       assert(await desktop.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
-    const manifest = await (await desktop.request.get(origin + "/manifest.webmanifest")).json();
+    const launchOrigin = process.env.TIYIN_OS_LAUNCH_TEST_ORIGIN ?? origin;
+    const manifest = await (await desktop.request.get(launchOrigin + "/manifest.webmanifest")).json();
     assert.deepEqual([manifest.id, manifest.start_url, manifest.scope], ["/dashboard", "/business/os", "/business/"]);
     for (const entry of [manifest.start_url, "/business/launch"]) {
-      await desktop.goto(origin + entry);
-      await desktop.waitForURL(origin + "/business/os");
+      await desktop.goto(launchOrigin + entry);
+      await desktop.waitForURL(launchOrigin + "/business/os");
       await desktop.getByRole("link", { name: "Войти или создать бизнес" }).waitFor();
     }
     await desktop.getByRole("link", { name: /^TIYIN DELIVERY/ }).click();
     await desktop.waitForURL((url) => url.pathname === "/auth");
     assert.equal(new URL(desktop.url()).searchParams.get("returnTo"), "/business?service=delivery");
-    const previousOrderLink = await desktop.request.get(origin + "/business/launch?tab=orders", { maxRedirects: 0 });
+    const previousOrderLink = await desktop.request.get(launchOrigin + "/business/launch?tab=orders", { maxRedirects: 0 });
     assert.equal(previousOrderLink.headers().location, "/business?tab=orders");
     const ownerPage = await browser.newPage({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
     const owner = { id: "10000000-0000-4000-8000-000000000001", aud: "authenticated", role: "authenticated", user_metadata: {}, app_metadata: {} };
@@ -139,10 +140,10 @@ async function verify() {
         return route.fulfill({ json: [] });
       }
       if (url.pathname === "/api/dashboard/apps") return route.fulfill({ json: [] });
-      if (url.origin === origin && url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
+      if (url.origin === launchOrigin && url.pathname.startsWith("/api/")) return route.fulfill({ json: {} });
       return route.continue();
     });
-    await ownerPage.goto(origin + manifest.start_url);
+    await ownerPage.goto(launchOrigin + manifest.start_url);
     await ownerPage.locator(".os-turnover-amount").filter({ hasText: /19\s700/ }).waitFor();
     assert.deepEqual(pageCalls.slice(0, 3), [null, "gt.b", "gt.c"]);
     assert.match(await ownerPage.locator(".os-trend").innerText(), /12,8%/);

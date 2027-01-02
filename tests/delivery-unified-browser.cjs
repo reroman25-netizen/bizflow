@@ -27,7 +27,7 @@ const { chromium } = require("playwright-core");
     await order("T-101").click();
     await page.getByRole("dialog", { name: "T-101" }).getByText("Доставка", { exact: false }).first().waitFor();
     await page.getByRole("dialog", { name: "T-101" }).getByRole("button", { name: "Закрыть" }).click();
-    await page.getByRole("button", { name: "Назначить", exact: true }).first().click();
+    await page.locator(".ds-order").filter({ has: order("T-101") }).getByRole("button", { name: "Назначить", exact: true }).click();
     const picker = page.getByRole("dialog", { name: "Назначить курьера" });
     await picker.getByText("Рекомендуем").waitFor();
     await picker.getByRole("button", { name: "Закрыть" }).click();
