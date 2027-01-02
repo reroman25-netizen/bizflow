@@ -104,9 +104,11 @@ begin
     join public.businesses o on o.id=b.business_id and o.is_active
     join tiyin_apps.apps a on (a.business_id,a.id)=(b.business_id,b.app_id) and not a.legacy
     left join public.telegram_shop_settings s on s.bot_id=b.bot_id
-    where b.webhook_id=p_webhook and b.active and coalesce(s.enabled,true)
+    where b.webhook_id=p_webhook and coalesce(s.enabled,true)
       and exists(select from tiyin_apps.designs d where (d.business_id,d.app_id)=(b.business_id,b.app_id) and d.state='published');
   if not found then return false; end if;
+  -- Telegram may deliver a queued /start between setWebhook and activation.
+  if not m.active then raise exception using errcode='55000', message='Telegram bot provisioning'; end if;
   -- Serialize updates for this bot/user before changing opt-in or enqueuing a response.
   perform pg_advisory_xact_lock(hashtextextended(m.bot_id::text||':'||p_user::text,90230));
   if exists(select 1 from public.telegram_shop_jobs where bot_id=m.bot_id and recipient=p_user

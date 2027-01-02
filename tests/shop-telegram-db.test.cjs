@@ -103,6 +103,8 @@ test("Telegram v2 isolates bots, deduplicates updates, respects consent and prio
     await read("select telegram_shop_disable(101)");
     assert.equal((await execute("select state from telegram_shop_jobs where id=$1",[reply.id])).rows[0].state,"skipped");
     assert.equal(await ingest(hookA,4,"start"),false);
+    await execute("update tiyin_telegram.managed_bots set active=false where bot_id=102");
+    await assert.rejects(ingest(hookB,4,"start"),/Telegram bot provisioning/);
     await db.exec("set role authenticated");
     await assert.rejects(execute("select * from telegram_shop_audience"),/permission denied/);
     await assert.rejects(read("select telegram_shop_claim()"),/permission denied/);
